@@ -1,0 +1,702 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Microsoft.Data.Sqlite;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Remote.Core.Connections;
+using Remote.Core.Files;
+using Remote.Core.Hosts;
+using Remote.Data.Hosts;
+using Remote.Services.Hosts;
+using Remote.Sftp;
+using Remote.UI.Resources;
+using Remote.UI.Models.Sftp;
+using Remote.UI.Platform;
+using Remote.UI.Styles;
+using Remote.UI.ViewModels.Sftp;
+using Remote.UI.ViewModels.Workspace;
+using Remote.UI.Views.Launcher;
+using Remote.UI.Views.Workspace;
+using TKCode.Terminal.Avalonia;
+
+namespace Remote.UI.Tests;
+
+[TestClass]
+public sealed class QuickLauncherIntegrationTests
+{
+    private string _testDirectory = null!;
+    private SqliteHostStore _hostStore = null!;
+    private UiMemorySecretStore _secretStore = null!;
+    private HostLibraryService _service = null!;
+
+    [TestInitialize]
+    public void Initialize()
+    {
+        _testDirectory = Path.Combine(
+            Path.GetTempPath(),
+            "Remote.UI.Tests",
+            Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_testDirectory);
+        _hostStore = new SqliteHostStore(Path.Combine(_testDirectory, "remote.db"));
+        _secretStore = new UiMemorySecretStore();
+        _service = new HostLibraryService(_hostStore, _secretStore);
+    }
+
+    [TestCleanup]
+    public void Cleanup()
+    {
+        _service.Dispose();
+        _hostStore.Dispose();
+        _secretStore.Dispose();
+        SqliteConnection.ClearAllPools();
+        if (Directory.Exists(_testDirectory))
+        {
+            Directory.Delete(_testDirectory, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task HostPageEntry_OpensOneLauncherAndWorkspaceCloseClosesIt()
+    {
+        var host = await CreateSshHostAsync("Atlas", "192.0.2.20");
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var workspace = new WorkspaceViewModel(_service, new UiSshConnectionFactory());
+            var window = new WorkspaceWindow(workspace);
+            var closed = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            window.Closed += (_, _) => closed.TrySetResult();
+
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+
+                workspace.HostLibrary.ShowQuickLauncherCommand.Execute(null);
+                workspace.HostLibrary.ShowQuickLauncherCommand.Execute(null);
+                var launcher = window.LauncherWindow;
+                Assert.IsNotNull(launcher);
+                await WaitUntilAsync(
+                    () => workspace.QuickLauncher.IsLoaded &&
+                          workspace.QuickLauncher.Results.Count == 1 &&
+                          workspace.QuickLauncher.SelectedResult?.HostId == host.Id,
+                    "The launcher did not load the host.");
+
+                workspace.QuickLauncher.Query = "atlas";
+                workspace.HostLibrary.ShowQuickLauncherCommand.Execute(null);
+                Assert.AreSame(launcher, window.LauncherWindow);
+                Assert.AreEqual("atlas", workspace.QuickLauncher.Query);
+
+                window.Close();
+                await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.IsFalse(launcher.IsVisible);
+                Assert.IsNull(window.LauncherWindow);
+            }
+            finally
+            {
+                await workspace.DisposeAsync();
+                if (window.IsVisible)
+                {
+                    window.Close();
+                    await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                }
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task LauncherCommit_RestoresWorkspaceAndConnectsSelectedHost()
+    {
+        var host = await CreateSshHostAsync("Atlas", "192.0.2.21");
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(
+            new FakeSshSessionConnection(new FakeSshTerminalChannel()));
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var workspace = new WorkspaceViewModel(_service, factory);
+            var window = new WorkspaceWindow(workspace);
+            var closed = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            window.Closed += (_, _) => closed.TrySetResult();
+
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                workspace.HostLibrary.ShowQuickLauncherCommand.Execute(null);
+                var launcher = window.LauncherWindow;
+                Assert.IsNotNull(launcher);
+                await WaitUntilAsync(
+                    () => workspace.QuickLauncher.IsLoaded &&
+                          workspace.QuickLauncher.SelectedResult?.HostId == host.Id,
+                    "The launcher did not select the host.");
+
+                PressKey(launcher, Key.Enter, PhysicalKey.Enter);
+                await WaitUntilAsync(
+                    () => factory.ConnectCount == 1 &&
+                          workspace.SelectedSession?.IsConnected == true,
+                    "The launcher did not run the shared SSH connection flow.");
+
+                Assert.IsTrue(window.IsVisible);
+                Assert.AreEqual(host.Id, workspace.SelectedSession!.Host.Id);
+                Assert.IsTrue(workspace.IsSessionVisible);
+                Assert.IsFalse(launcher.IsVisible);
+            }
+            finally
+            {
+                await workspace.DisposeAsync();
+                if (window.IsVisible)
+                {
+                    window.Close();
+                    await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                }
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task LauncherOpen_ReusesMatchingTerminalAndReplacesChangedEndpoint()
+    {
+        var host = await CreateSshHostAsync("Atlas", "192.0.2.22");
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(
+            new FakeSshSessionConnection(new FakeSshTerminalChannel()));
+        factory.EnqueueConnection(
+            new FakeSshSessionConnection(new FakeSshTerminalChannel()));
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var workspace = new WorkspaceViewModel(_service, factory);
+            try
+            {
+                await workspace.OpenHostFromLauncherAsync(host.Id);
+                var first = workspace.SelectedSession;
+                Assert.IsNotNull(first);
+                Assert.AreEqual(1, factory.ConnectCount);
+
+                await workspace.OpenHostFromLauncherAsync(host.Id);
+                Assert.AreSame(first, workspace.SelectedSession);
+                Assert.AreEqual(1, factory.ConnectCount);
+                Assert.AreEqual(1, workspace.Sessions.Count);
+
+                var current = await _service.GetAsync(host.Id);
+                Assert.IsNotNull(current);
+                var changed = await _service.UpdateAsync(current with
+                {
+                    Address = "192.0.2.23"
+                });
+                await workspace.OpenHostFromLauncherAsync(changed.Id);
+
+                Assert.AreEqual(2, factory.ConnectCount);
+                Assert.AreEqual(2, workspace.Sessions.Count);
+                Assert.AreNotSame(first, workspace.SelectedSession);
+            }
+            finally
+            {
+                await workspace.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task LauncherOpen_WhileConnecting_ReusesBusySession()
+    {
+        var host = await CreateSshHostAsync("Atlas", "192.0.2.26");
+        var release = new TaskCompletionSource<ISshSessionConnection>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var factory = new UiSshConnectionFactory();
+        factory.Enqueue((_, _, _, _) => new ValueTask<ISshSessionConnection>(release.Task));
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var workspace = new WorkspaceViewModel(_service, factory);
+            try
+            {
+                var firstOpen = workspace.OpenHostFromLauncherAsync(host.Id);
+                await WaitUntilAsync(
+                    () => workspace.Sessions.Count == 1 &&
+                          workspace.Sessions[0].IsBusy,
+                    "The first launcher connection did not start.");
+                var first = workspace.Sessions[0];
+
+                await workspace.OpenHostFromLauncherAsync(host.Id);
+
+                Assert.AreSame(first, workspace.SelectedSession);
+                Assert.AreEqual(1, factory.ConnectCount);
+                Assert.AreEqual(1, workspace.Sessions.Count);
+
+                release.SetResult(
+                    new FakeSshSessionConnection(new FakeSshTerminalChannel()));
+                await firstOpen;
+                Assert.IsTrue(first.IsConnected);
+            }
+            finally
+            {
+                release.TrySetCanceled();
+                await workspace.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task LauncherOpen_ReusesMatchingSftpPane()
+    {
+        var localDirectory = Path.Combine(_testDirectory, "sftp-local");
+        Directory.CreateDirectory(localDirectory);
+        var host = await CreateSshHostAsync(
+            "Files",
+            "192.0.2.24",
+            new SshOptions
+            {
+                DefaultEntry = SshDefaultEntry.Sftp,
+                SftpStartupPath = "/srv/app"
+            });
+        var factory = new LauncherTestSftpFactory();
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var browser = new SftpBrowserViewModel(
+                _service,
+                new LocalFileSystem(),
+                factory,
+                localDirectory);
+            var workspace = new WorkspaceViewModel(
+                _service,
+                new UiSshConnectionFactory(),
+                sftpBrowser: browser);
+            try
+            {
+                await workspace.OpenHostFromLauncherAsync(host.Id);
+                var pane = browser.Panes.Single(
+                    candidate => candidate.Host?.Id == host.Id);
+                var session = factory.LastSession;
+                Assert.IsNotNull(session);
+                Assert.IsTrue(pane.IsReady);
+                Assert.IsFalse(session.IsDisposed);
+
+                await workspace.OpenHostFromLauncherAsync(host.Id);
+
+                Assert.AreEqual(1, factory.ConnectCount);
+                Assert.IsTrue(pane.IsReady);
+                Assert.IsFalse(session.IsDisposed);
+            }
+            finally
+            {
+                await workspace.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task LauncherOpen_SameEndpointDifferentHostIds_UsesSeparateSftpPanes()
+    {
+        var localDirectory = Path.Combine(_testDirectory, "sftp-local-distinct");
+        Directory.CreateDirectory(localDirectory);
+        var firstHost = await CreateSshHostAsync(
+            "First files",
+            "192.0.2.28",
+            new SshOptions
+            {
+                DefaultEntry = SshDefaultEntry.Sftp,
+                SftpStartupPath = "/srv/app"
+            });
+        var secondHost = await CreateSshHostAsync(
+            "Second files",
+            "192.0.2.28",
+            new SshOptions
+            {
+                DefaultEntry = SshDefaultEntry.Sftp,
+                SftpStartupPath = "/srv/app"
+            });
+        var factory = new LauncherTestSftpFactory();
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var browser = new SftpBrowserViewModel(
+                _service,
+                new LocalFileSystem(),
+                factory,
+                localDirectory);
+            var workspace = new WorkspaceViewModel(
+                _service,
+                new UiSshConnectionFactory(),
+                sftpBrowser: browser);
+            try
+            {
+                await workspace.OpenHostFromLauncherAsync(firstHost.Id);
+                var firstPane = browser.Panes.Single(
+                    pane => pane.Host?.Id == firstHost.Id);
+
+                await workspace.OpenHostFromLauncherAsync(secondHost.Id);
+                var secondPane = browser.Panes.Single(
+                    pane => pane.Host?.Id == secondHost.Id);
+
+                Assert.AreNotSame(firstPane, secondPane);
+                Assert.AreEqual(2, factory.ConnectCount);
+                Assert.IsTrue(firstPane.IsReady);
+                Assert.IsTrue(secondPane.IsReady);
+            }
+            finally
+            {
+                await workspace.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task LauncherOpen_WhenSftpPanesFull_KeepsSessionsAndShowsNotice()
+    {
+        var localDirectory = Path.Combine(_testDirectory, "sftp-local-full");
+        Directory.CreateDirectory(localDirectory);
+        var hosts = new List<HostProfile>();
+        for (var index = 0; index < 4; index++)
+        {
+            hosts.Add(await CreateSshHostAsync(
+                $"Files {index + 1}",
+                $"192.0.2.{40 + index}",
+                new SshOptions
+                {
+                    DefaultEntry = SshDefaultEntry.Sftp,
+                    SftpStartupPath = "/srv/app"
+                }));
+        }
+
+        var factory = new LauncherTestSftpFactory();
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var browser = new SftpBrowserViewModel(
+                _service,
+                new LocalFileSystem(),
+                factory,
+                localDirectory);
+            var workspace = new WorkspaceViewModel(
+                _service,
+                new UiSshConnectionFactory(),
+                sftpBrowser: browser);
+            try
+            {
+                await workspace.OpenHostFromLauncherAsync(hosts[0].Id);
+                await workspace.OpenHostFromLauncherAsync(hosts[1].Id);
+                await workspace.OpenHostFromLauncherAsync(hosts[2].Id);
+
+                Assert.AreEqual(3, factory.ConnectCount);
+                Assert.AreEqual(4, browser.Panes.Count);
+                var sessions = factory.Sessions.ToArray();
+                var remotePanes = browser.Panes
+                    .Where(pane => pane.Host is not null)
+                    .ToArray();
+                Assert.AreEqual(3, remotePanes.Length);
+                Assert.IsTrue(remotePanes.All(pane => pane.IsReady));
+                Assert.IsTrue(sessions.All(session => !session.IsDisposed));
+
+                await workspace.OpenHostFromLauncherAsync(hosts[3].Id);
+
+                Assert.AreEqual(3, factory.ConnectCount);
+                Assert.AreEqual(4, browser.Panes.Count);
+                Assert.AreEqual(SftpText.PaneLimit, browser.Notice);
+                Assert.IsTrue(remotePanes.All(pane => pane.IsReady));
+                Assert.IsTrue(sessions.All(session => !session.IsDisposed));
+                Assert.IsFalse(browser.Panes.Any(pane => pane.Host?.Id == hosts[3].Id));
+            }
+            finally
+            {
+                await workspace.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task DeletedLauncherHost_ReturnsToHostPageWithNotice()
+    {
+        var host = await CreateSshHostAsync("Atlas", "192.0.2.25");
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var workspace = new WorkspaceViewModel(_service, new UiSshConnectionFactory());
+            try
+            {
+                await workspace.HostLibrary.InitializeAsync();
+                await _service.DeleteAsync(host.Id, host.Revision);
+
+                await workspace.OpenHostFromLauncherAsync(host.Id);
+
+                Assert.IsTrue(workspace.IsHostLibraryVisible);
+                Assert.AreEqual(
+                    Strings.Get("HostDeleted"),
+                    workspace.HostLibrary.ErrorMessage);
+                Assert.AreEqual(0, workspace.Sessions.Count);
+            }
+            finally
+            {
+                await workspace.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task AltM_FromFocusedTerminal_OpensSingleLauncherWithoutTerminalInput()
+    {
+        var host = await CreateSshHostAsync("Atlas", "192.0.2.27");
+        var channel = new FakeSshTerminalChannel();
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(new FakeSshSessionConnection(channel));
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var workspace = new WorkspaceViewModel(_service, factory);
+            var window = new WorkspaceWindow(workspace);
+            var closed = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            window.Closed += (_, _) => closed.TrySetResult();
+
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await workspace.ConnectHostAsync(host);
+                await WaitUntilAsync(
+                    () => workspace.SelectedSession?.IsConnected == true &&
+                          window.GetVisualDescendants()
+                              .OfType<TerminalView>()
+                              .Any(terminal => terminal.IsFocused),
+                    "The terminal did not receive focus.");
+                var writesBefore = channel.Writes.Count;
+
+                PressKey(
+                    window,
+                    Key.M,
+                    PhysicalKey.M,
+                    RawInputModifiers.Alt,
+                    string.Empty);
+                await WaitUntilAsync(
+                    () => window.LauncherWindow?.IsVisible == true &&
+                          workspace.QuickLauncher.IsLoaded,
+                    "Alt+M did not open the launcher.");
+                var launcher = window.LauncherWindow;
+                Assert.IsNotNull(launcher);
+                AssertOnlyFocusReportsSince(channel, writesBefore);
+
+                workspace.QuickLauncher.Query = "atlas";
+                PressKey(
+                    window,
+                    Key.M,
+                    PhysicalKey.M,
+                    RawInputModifiers.Alt,
+                    string.Empty);
+
+                Assert.AreSame(launcher, window.LauncherWindow);
+                Assert.AreEqual("atlas", workspace.QuickLauncher.Query);
+                AssertOnlyFocusReportsSince(channel, writesBefore);
+            }
+            finally
+            {
+                await workspace.DisposeAsync();
+                if (window.IsVisible)
+                {
+                    window.Close();
+                    await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                }
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task ConfiguredForegroundShortcut_ReplacesDefault()
+    {
+        var host = await CreateSshHostAsync("Configured search", "192.0.2.28");
+        var channel = new FakeSshTerminalChannel();
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(new FakeSshSessionConnection(channel));
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var workspace = new WorkspaceViewModel(
+                _service,
+                factory);
+            using var hotkey = new LauncherHotkeyService(
+                registrar: null,
+                isWindows: false);
+            hotkey.ApplySaved("Ctrl+K");
+            var window = new WorkspaceWindow(workspace, hotkey);
+            var closed = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            window.Closed += (_, _) => closed.TrySetResult();
+
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await workspace.ConnectHostAsync(host);
+                await WaitUntilAsync(
+                    () => window.GetVisualDescendants()
+                        .OfType<TerminalView>()
+                        .Any(terminal => terminal.IsFocused),
+                    "The terminal did not receive focus.");
+
+                PressKey(
+                    window,
+                    Key.M,
+                    PhysicalKey.M,
+                    RawInputModifiers.Alt);
+                Assert.IsNull(window.LauncherWindow);
+
+                PressKey(
+                    window,
+                    Key.K,
+                    PhysicalKey.K,
+                    RawInputModifiers.Control);
+                await WaitUntilAsync(
+                    () => window.LauncherWindow?.IsVisible == true,
+                    "The configured foreground shortcut did not open the launcher.");
+            }
+            finally
+            {
+                await workspace.DisposeAsync();
+                if (window.IsVisible)
+                {
+                    window.Close();
+                    await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                }
+            }
+        });
+    }
+
+    private async Task<HostProfile> CreateSshHostAsync(
+        string name,
+        string address,
+        SshOptions? sshOptions = null)
+    {
+        return await _service.CreateAsync(new HostProfile
+        {
+            Name = name,
+            Address = address,
+            Port = 22,
+            Username = "operator",
+            Protocol = ConnectionProtocol.Ssh,
+            GroupPath = "Lab",
+            Tags = ["launcher"],
+            Notes = string.Empty,
+            SshOptions = sshOptions ?? new SshOptions()
+        });
+    }
+
+    private static void UseTestTheme()
+    {
+        Strings.UseCulture(CultureInfo.GetCultureInfo("en"));
+        Palette.Apply(dark: false);
+    }
+
+    private static void PressKey(
+        Window window,
+        Key key,
+        PhysicalKey physicalKey,
+        RawInputModifiers modifiers = RawInputModifiers.None,
+        string text = "")
+    {
+        window.KeyPress(key, modifiers, physicalKey, text);
+        if (window.IsVisible)
+        {
+            window.KeyRelease(key, modifiers, physicalKey, text);
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    private static void AssertOnlyFocusReportsSince(
+        FakeSshTerminalChannel channel,
+        int writesBefore)
+    {
+        var newWrites = channel.Writes.Skip(writesBefore).ToArray();
+        Assert.IsTrue(
+            newWrites.All(IsFocusReport),
+            string.Join(
+                " | ",
+                newWrites.Select(write => BitConverter.ToString(write))));
+    }
+
+    private static bool IsFocusReport(byte[] write)
+    {
+        return write is [0x1B, 0x5B, 0x49] or [0x1B, 0x5B, 0x4F];
+    }
+
+    private static async Task WaitUntilAsync(
+        Func<bool> condition,
+        string failureMessage)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
+        while (!condition())
+        {
+            if (DateTimeOffset.UtcNow >= deadline)
+            {
+                Assert.Fail(failureMessage);
+            }
+
+            await Task.Delay(25);
+        }
+    }
+
+    private static Task RunUiAsync(Func<Task> action)
+    {
+        return UiTestRunner.RunAsync(action);
+    }
+
+    private sealed class LauncherTestSftpFactory : ISftpConnectionFactory
+    {
+        public int ConnectCount { get; private set; }
+
+        public LauncherTestSftpSession? LastSession { get; private set; }
+
+        public List<LauncherTestSftpSession> Sessions { get; } = [];
+
+        public ValueTask<ISftpDirectorySession> ConnectSftpAsync(
+            HostProfile host,
+            ISshConnectionInteraction interaction,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ConnectCount++;
+            LastSession = new LauncherTestSftpSession();
+            Sessions.Add(LastSession);
+            return ValueTask.FromResult<ISftpDirectorySession>(LastSession);
+        }
+    }
+
+    private sealed class LauncherTestSftpSession : ISftpDirectorySession
+    {
+        public string WorkingDirectory => "/srv/app";
+
+        public bool IsConnected => !IsDisposed;
+
+        public bool IsDisposed { get; private set; }
+
+        public ValueTask<IReadOnlyList<FileEntry>> ListAsync(
+            string path,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult<IReadOnlyList<FileEntry>>([]);
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            IsDisposed = true;
+            return ValueTask.CompletedTask;
+        }
+    }
+}

@@ -1,0 +1,115 @@
+using Remote.Services.Ai;
+using Remote.Ssh.OhMyPosh;
+
+namespace Remote.UI.Models.Settings;
+
+public enum AppearanceTheme
+{
+    Light,
+    Dark
+}
+
+public sealed record AppearancePreferences(
+    int Version,
+    AppearanceTheme Theme,
+    int? Transparency,
+    string? UiLanguage = AppearancePreferences.SystemLanguage,
+    string? QuickLauncherShortcut = null,
+    string SshPromptTheme = AppearancePreferences.NativePromptTheme,
+    string? UiFontFamily = null,
+    int UiFontSize = AppearancePreferences.DefaultUiFontSize,
+    string? TerminalFontFamily = null,
+    int TerminalFontSize = AppearancePreferences.DefaultTerminalFontSize,
+    bool TranslatePublicDescriptions = false,
+    string TranslationProvider = PublicDescriptionTranslationService.MyMemory)
+{
+    public const int CurrentVersion = 1;
+    public const string SystemLanguage = SupportedLanguages.SystemValue;
+    public const string NativePromptTheme = "native";
+    public const string SimplePromptTheme = "simple";
+    public const string PowerlinePromptTheme = "powerline";
+    public const int DefaultUiFontSize = 14;
+    public const int DefaultTerminalFontSize = 15;
+    public const double MinimumFontSize = 10;
+    public const double MaximumFontSize = 24;
+    public const string EnglishLanguage =
+        SupportedLanguages.EnglishCultureName;
+    public const string SimplifiedChineseLanguage =
+        SupportedLanguages.SimplifiedChineseCultureName;
+
+    public static AppearancePreferences Default(AppearanceTheme theme)
+    {
+        return new AppearancePreferences(
+            CurrentVersion,
+            theme,
+            Transparency: null,
+            UiLanguage: SystemLanguage);
+    }
+
+    public AppearancePreferences Validate()
+    {
+        if (Version != CurrentVersion)
+        {
+            throw new InvalidDataException(
+                $"Unsupported appearance settings version {Version}.");
+        }
+
+        if (!Enum.IsDefined(typeof(AppearanceTheme), Theme))
+        {
+            throw new InvalidDataException(
+                $"Unknown appearance theme {Theme}.");
+        }
+
+        if (Transparency is < 0 or > 100)
+        {
+            throw new InvalidDataException(
+                "Appearance transparency must be between 0 and 100.");
+        }
+
+        if (UiLanguage is null)
+        {
+            throw new InvalidDataException(
+                "UI language is required.");
+        }
+
+        if (!string.Equals(UiLanguage, SystemLanguage, StringComparison.Ordinal) &&
+            SupportedLanguages.Find(UiLanguage) is null)
+        {
+            throw new InvalidDataException(
+                $"Unsupported UI language '{UiLanguage}'.");
+        }
+
+        if (QuickLauncherShortcut is not null)
+        {
+            _ = LauncherShortcut.Parse(QuickLauncherShortcut);
+        }
+
+        if (SshPromptTheme is not (NativePromptTheme or SimplePromptTheme or PowerlinePromptTheme) &&
+            !OhMyPoshThemeStore.TryReadDownloadedName(SshPromptTheme, out _))
+        {
+            throw new InvalidDataException("Unknown SSH prompt theme.");
+        }
+
+        if (TranslationProvider is not (PublicDescriptionTranslationService.MyMemory or PublicDescriptionTranslationService.CurrentAi))
+        {
+            throw new InvalidDataException("Unknown translation provider.");
+        }
+
+        if (UiFontSize < MinimumFontSize || UiFontSize > MaximumFontSize ||
+            TerminalFontSize < MinimumFontSize || TerminalFontSize > MaximumFontSize)
+        {
+            throw new InvalidDataException("Appearance font size is out of range.");
+        }
+
+        if ((UiFontFamily is not null && !IsValidFontFamilyName(UiFontFamily)) ||
+            (TerminalFontFamily is not null && !IsValidFontFamilyName(TerminalFontFamily)))
+        {
+            throw new InvalidDataException("Appearance font family is invalid.");
+        }
+
+        return this;
+    }
+
+    internal static bool IsValidFontFamilyName(string name) =>
+        !string.IsNullOrWhiteSpace(name) && !name.Any(char.IsControl);
+}

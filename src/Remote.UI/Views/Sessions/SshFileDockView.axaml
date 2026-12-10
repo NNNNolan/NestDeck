@@ -1,0 +1,260 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:files="using:Remote.UI.Views.Sftp"
+             xmlns:res="using:Remote.UI.Resources"
+             xmlns:vm="using:Remote.UI.ViewModels.Sessions"
+             x:Class="Remote.UI.Views.Sessions.SshFileDockView"
+             x:DataType="vm:SshFileDockViewModel"
+             ClipToBounds="True">
+  <Grid RowDefinitions="Auto,Auto,*"
+        Background="{DynamicResource FileGlass}">
+    <Grid ColumnDefinitions="Auto,*,Auto"
+          ColumnSpacing="4"
+          Margin="4">
+      <StackPanel Orientation="Horizontal"
+                  Height="28">
+        <arc:Button x:Name="BackButton"
+                    Variant="Ghost"
+                    Size="Small"
+                    Width="28"
+                    Height="28"
+                    MinWidth="0"
+                    MinHeight="0"
+                    Padding="0"
+                    IsEnabled="{Binding Pane.CanGoBack}"
+                    AutomationProperties.Name="{res:Loc Key=SftpBack}"
+                    ToolTip.Tip="{res:Loc Key=SftpBack}">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowLeft}" Size="16" />
+        </arc:Button>
+        <arc:Button x:Name="ForwardButton"
+                    Variant="Ghost"
+                    Size="Small"
+                    Width="28"
+                    Height="28"
+                    MinWidth="0"
+                    MinHeight="0"
+                    Padding="0"
+                    IsEnabled="{Binding Pane.CanGoForward}"
+                    AutomationProperties.Name="{res:Loc Key=SftpForward}"
+                    ToolTip.Tip="{res:Loc Key=SftpForward}">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowRight}" Size="16" />
+        </arc:Button>
+        <arc:Button x:Name="UpButton"
+                    Variant="Ghost"
+                    Size="Small"
+                    Width="28"
+                    Height="28"
+                    MinWidth="0"
+                    MinHeight="0"
+                    Padding="0"
+                    IsEnabled="{Binding Pane.CanGoUp}"
+                    AutomationProperties.Name="{res:Loc Key=SftpUp}"
+                    ToolTip.Tip="{res:Loc Key=SftpUp}">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowUp}" Size="16" />
+        </arc:Button>
+      </StackPanel>
+
+      <files:PathBar x:Name="PathBar"
+                     Grid.Column="1"
+                     VerticalAlignment="Center" />
+
+      <StackPanel Grid.Column="2"
+                  Orientation="Horizontal"
+                  Spacing="0"
+                  VerticalAlignment="Center">
+        <arc:SearchField x:Name="FilterField"
+                         Label="{res:Loc Key=SftpFilterFiles}"
+                         IsLabelVisible="False"
+                         Size="Small"
+                         Placeholder="{res:Loc Key=SftpFilter}"
+                         ClearText="{res:Loc Key=SftpClearFilter}"
+                         Text="{Binding Pane.FilterText, Mode=TwoWay}"
+                         Width="120"
+                         Height="28"
+                         IsEnabled="{Binding Pane.IsReady}"
+                         VerticalAlignment="Center" />
+        <arc:Button x:Name="RefreshButton"
+                    Variant="Ghost"
+                    Size="Small"
+                    Width="28"
+                    Height="28"
+                    MinWidth="0"
+                    MinHeight="0"
+                    Padding="0"
+                    AutomationProperties.Name="{res:Loc Key=Reload}"
+                    ToolTip.Tip="{res:Loc Key=Reload}">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.RefreshCw}" Size="16" />
+        </arc:Button>
+        <arc:DropdownMenu x:Name="UploadMenu"
+                          Label="{res:Loc Key=SftpFileUpload}"
+                          Alignment="End"
+                          Side="Bottom"
+                          IsEnabled="{Binding CanUpload}"
+                          Opened="OnUploadMenuOpened">
+          <arc:DropdownMenu.Trigger>
+            <arc:Button x:Name="UploadButton"
+                        Classes.expanded="{Binding #UploadMenu.IsOpen}"
+                        Variant="Ghost"
+                        Size="Small"
+                        Width="28"
+                        Height="28"
+                        MinWidth="0"
+                        MinHeight="0"
+                        Padding="0"
+                        IsEnabled="{Binding CanUpload}"
+                        AutomationProperties.Name="{res:Loc Key=SftpFileUpload}"
+                        ToolTip.ShowOnDisabled="True"
+                        ToolTip.Tip="{res:Loc Key=SftpFileUpload}">
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Upload}" Size="16" />
+            </arc:Button>
+          </arc:DropdownMenu.Trigger>
+        </arc:DropdownMenu>
+        <arc:Button x:Name="DownloadButton"
+                    Variant="Ghost"
+                    Size="Small"
+                    Width="28"
+                    Height="28"
+                    MinWidth="0"
+                    MinHeight="0"
+                    Padding="0"
+                    IsEnabled="{Binding CanDownload}"
+                    AutomationProperties.Name="{res:Loc Key=TransferDownload}"
+                    ToolTip.ShowOnDisabled="True"
+                    ToolTip.Tip="{res:Loc Key=TransferDownload}">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Download}" Size="16" />
+        </arc:Button>
+        <arc:Button x:Name="CloseButton"
+                    Variant="Ghost"
+                    Size="Small"
+                    Width="28"
+                    Height="28"
+                    MinWidth="0"
+                    MinHeight="0"
+                    Padding="0"
+                    AutomationProperties.Name="{res:Loc Key=SftpClosePane}"
+                    ToolTip.Tip="{res:Loc Key=SftpClosePane}">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.X}" Size="16" />
+        </arc:Button>
+      </StackPanel>
+    </Grid>
+
+    <Border Grid.Row="1"
+            Height="1"
+            Background="{DynamicResource Line}" />
+
+    <Grid x:Name="PaneLayout"
+          Grid.Row="2"
+          ColumnDefinitions="240,*">
+      <arc:ScrollArea x:Name="TreePane"
+                      Label="{res:Loc Key=SftpFileBrowser}"
+                      Margin="0">
+        <arc:TreeView x:Name="DirectoryTree"
+                      ShowIcons="False"
+                      RowHeight="26"
+                      AutomationProperties.Name="{res:Loc Key=SftpFileBrowser}" />
+      </arc:ScrollArea>
+
+      <Border Grid.Column="0"
+              Width="1"
+              HorizontalAlignment="Right"
+              Background="{DynamicResource Line}" />
+
+      <Grid Grid.Column="1">
+        <arc:Table x:Name="FileTable"
+                   IsVisible="{Binding Pane.IsReady}"
+                   IsSelectable="True"
+                   SelectsOnRowClick="True"
+                   ItemNameOne="{res:Loc Key=SftpItemOne}"
+                   ItemNameOther="{res:Loc Key=SftpItemOther}"
+                   SelectedNoun="{res:Loc Key=SftpSelected}"
+                   ClearSelectionLabel="{res:Loc Key=SftpClearSelection}"
+                   SelectAllLabel="{res:Loc Key=SftpSelectAll}"
+                   EmptyMessage="{Binding Pane.EmptyMessage}" />
+
+        <Border x:Name="LoadingPanel"
+                IsVisible="{Binding Pane.IsLoading}">
+          <StackPanel Spacing="12"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center">
+            <arc:ProgressRing IsIndeterminate="True"
+                              IsValueVisible="False"
+                              Width="24"
+                              Height="24"
+                              HorizontalAlignment="Center" />
+            <TextBlock Text="{Binding Pane.LoadingMessage}"
+                       FontSize="{DynamicResource UiFontSize13}"
+                       Foreground="{DynamicResource Muted}"
+                       HorizontalAlignment="Center" />
+          </StackPanel>
+        </Border>
+
+        <Border x:Name="ErrorPanel"
+                IsVisible="{Binding Pane.HasError}">
+          <StackPanel Width="340"
+                      Spacing="10"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.TriangleAlert}"
+                          Size="22"
+                          Foreground="{DynamicResource Amber}" />
+            <TextBlock Text="{Binding Pane.ErrorTitle}"
+                       FontSize="{DynamicResource UiFontSize18}"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource Ink}" />
+            <TextBlock Text="{Binding Pane.ErrorMessage}"
+                       FontSize="{DynamicResource UiFontSize13}"
+                       Foreground="{DynamicResource Muted}"
+                       TextWrapping="Wrap" />
+            <TextBlock x:Name="ErrorPathText"
+                       Text="{Binding Pane.ErrorPath}"
+                       FontSize="{DynamicResource UiFontSize12}"
+                       FontFamily="Cascadia Mono,Consolas,monospace"
+                       Foreground="{DynamicResource Muted}"
+                       TextWrapping="Wrap" />
+            <TextBlock x:Name="ErrorDetailText"
+                       Text="{Binding Pane.ErrorDetail}"
+                       FontSize="{DynamicResource UiFontSize11}"
+                       Foreground="{DynamicResource Muted}"
+                       TextWrapping="Wrap" />
+            <arc:Button x:Name="RetryButton"
+                        Content="{res:Loc Key=SftpRetry}"
+                        HorizontalAlignment="Left"
+                        IsVisible="{Binding Pane.CanRetry}" />
+          </StackPanel>
+        </Border>
+      </Grid>
+    </Grid>
+
+    <Border Grid.RowSpan="2"
+            IsVisible="{Binding HasNotice}"
+            MaxWidth="440"
+            Margin="14"
+            Padding="12,9"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Top"
+            Background="{DynamicResource Raised}"
+            BorderBrush="{DynamicResource Line}"
+            BorderThickness="1"
+            CornerRadius="8">
+      <Grid ColumnDefinitions="*,Auto"
+            ColumnSpacing="10">
+        <TextBlock Text="{Binding Notice}"
+                   Foreground="{DynamicResource Ink}"
+                   TextWrapping="Wrap" />
+        <arc:Button Grid.Column="1"
+                    Variant="Ghost"
+                    Size="Small"
+                    Width="26"
+                    Height="26"
+                    MinWidth="0"
+                    MinHeight="0"
+                    Padding="0"
+                    Command="{Binding DismissNoticeCommand}"
+                    AutomationProperties.Name="{res:Loc Key=SftpDismiss}">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.X}" Size="12" />
+        </arc:Button>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

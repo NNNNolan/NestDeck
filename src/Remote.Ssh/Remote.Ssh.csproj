@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\Remote.Core\Remote.Core.csproj" />
+    <ProjectReference Include="..\Remote.Security\Remote.Security.csproj" />
+    <PackageReference Include="Remote.SSH.NET" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="Assets/OhMyPosh/LICENSE.txt;Assets/OhMyPosh/*.omp.json"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

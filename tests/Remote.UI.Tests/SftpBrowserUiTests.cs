@@ -1,0 +1,1221 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Microsoft.Data.Sqlite;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Remote.Core.Connections;
+using Remote.Core.Files;
+using Remote.Core.Hosts;
+using Remote.Core.Security;
+using Remote.Data.Hosts;
+using Remote.Services.Files;
+using Remote.Services.Hosts;
+using Remote.Sftp;
+using Remote.Transfers;
+using Remote.UI.Models.Sftp;
+using Remote.UI.Resources;
+using Remote.UI.Styles;
+using Remote.UI.ViewModels.Sessions;
+using Remote.UI.ViewModels.Sftp;
+using Remote.UI.ViewModels.Workspace;
+using Remote.UI.Views.Sftp;
+using Remote.UI.Views.Workspace;
+using Arc = TKCode.Arc;
+
+namespace Remote.UI.Tests;
+
+[TestClass]
+public sealed class SftpBrowserUiTests
+{
+    private string _testDirectory = null!;
+    private string _databasePath = null!;
+    private SqliteHostStore _hostStore = null!;
+    private UiMemorySecretStore _secretStore = null!;
+    private HostLibraryService _service = null!;
+
+    [TestInitialize]
+    public void Initialize()
+    {
+        _testDirectory = Path.Combine(
+            Path.GetTempPath(),
+            "Remote.UI.Tests",
+            Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_testDirectory);
+        _databasePath = Path.Combine(_testDirectory, "remote.db");
+        _hostStore = new SqliteHostStore(_databasePath);
+        _secretStore = new UiMemorySecretStore();
+        _service = new HostLibraryService(_hostStore, _secretStore);
+    }
+
+    [TestCleanup]
+    public void Cleanup()
+    {
+        _service.Dispose();
+        _hostStore.Dispose();
+        _secretStore.Dispose();
+        SqliteConnection.ClearAllPools();
+        if (Directory.Exists(_testDirectory))
+        {
+            Directory.Delete(_testDirectory, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task ShowSftp_LeaveKeepsReadyRemotePanes()
+    {
+        var localDirectory = Path.Combine(_testDirectory, "local");
+        Directory.CreateDirectory(localDirectory);
+        await File.WriteAllTextAsync(
+            Path.Combine(localDirectory, "local-sample.txt"),
+            "local");
+        var sshHost = await _service.CreateAsync(
+            CreateSshHost("SFTP host", "192.0.2.80") with
+            {
+                SshOptions = new SshOptions
+                {
+                    DefaultEntry = SshDefaultEntry.Sftp,
+                    SftpStartupPath = "/srv/app",
+                },
+            });
+        var rdpHost = await _service.CreateAsync(new HostProfile
+        {
+            Name = "RDP host",
+            Address = "192.0.2.81",
+            Port = 3389,
+            Username = "operator",
+            Protocol = ConnectionProtocol.Rdp,
+            Tags = [],
+            Notes = string.Empty,
+        });
+        var factory = new RecordingSftpConnectionFactory();
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var browser = new SftpBrowserViewModel(
+                _service,
+                new LocalFileSystem(),
+                factory,
+                localDirectory);
+            var workspace = new WorkspaceViewModel(
+                _service,
+                new UiSshConnectionFactory(),
+                sftpBrowser: browser);
+            var window = new WorkspaceWindow(workspace);
+            var closed = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            window.Closed += (_, _) => closed.TrySetResult();
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await Task.Delay(100);
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.IsTrue(browser.Panes.All(pane => pane.IsPending));
+                Assert.AreEqual(0, browser.SshHosts.Count);
+                Assert.AreEqual(0, factory.ConnectCount);
+
+                await workspace.ShowSftpCommand.ExecuteAsync(null);
+                await WaitUntilAsync(
+                    () => workspace.IsSftpVisible && browser.Panes[0].IsReady,
+                    "The explicit SFTP command did not initialize the local pane.");
+
+                Assert.AreEqual(localDirectory, browser.Panes[0].CurrentPath);
+                Assert.IsTrue(
+                    browser.Panes[0].VisibleFiles.Any(
+                        file => file.Name == "local-sample.txt"));
+                Assert.IsTrue(browser.SshHosts.Any(host => host.Id == sshHost.Id));
+                Assert.IsFalse(browser.SshHosts.Any(host => host.Id == rdpHost.Id));
+
+                await workspace.ConnectHostAsync(sshHost);
+                var remotePane = browser.Panes.Single(
+                    pane => pane.Host?.Id == sshHost.Id);
+                await WaitUntilAsync(
+                    () => remotePane.IsReady,
+                    "The SFTP host did not finish opening its startup path.");
+
+                Assert.AreEqual("/srv/app", remotePane.CurrentPath);
+                Assert.AreEqual(1, factory.ConnectCount);
+                var session = factory.LastSession!;
+                Assert.IsFalse(session.IsDisposed);
+
+                workspace.ShowHostsCommand.Execute(null);
+                await WaitUntilAsync(
+                    () => !workspace.IsSftpVisible,
+                    "SFTP remained visible after returning to hosts.");
+
+                Assert.IsTrue(remotePane.IsReady);
+                Assert.AreEqual(sshHost.Id, remotePane.Host?.Id);
+                Assert.AreEqual("/srv/app", remotePane.CurrentPath);
+                Assert.IsFalse(session.IsDisposed);
+            }
+            finally
+            {
+                await workspace.DisposeAsync();
+                window.Close();
+                await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task WindowClose_ReleasesReadyRemoteSession()
+    {
+        var localDirectory = Path.Combine(_testDirectory, "close-local");
+        Directory.CreateDirectory(localDirectory);
+        var host = await _service.CreateAsync(
+            CreateSshHost("Close release host", "192.0.2.83") with
+            {
+                SshOptions = new SshOptions
+                {
+                    DefaultEntry = SshDefaultEntry.Sftp,
+                },
+            });
+        var factory = new RecordingSftpConnectionFactory();
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var browser = new SftpBrowserViewModel(
+                _service,
+                new LocalFileSystem(),
+                factory,
+                localDirectory);
+            var workspace = new WorkspaceViewModel(
+                _service,
+                new UiSshConnectionFactory(),
+                sftpBrowser: browser);
+            var window = new WorkspaceWindow(workspace);
+            var closed = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            window.Closed += (_, _) => closed.TrySetResult();
+
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await workspace.ShowSftpCommand.ExecuteAsync(null);
+                await workspace.ConnectHostAsync(host);
+                await WaitUntilAsync(
+                    () => browser.Panes.Any(
+                        pane => pane.IsReady && pane.Host?.Id == host.Id),
+                    $"The SFTP host did not become ready. " +
+                    $"Connects={factory.ConnectCount}; " +
+                    string.Join(
+                        " | ",
+                        browser.Panes.Select(pane =>
+                            $"{pane.State}; Host={pane.Host?.Id}; " +
+                            $"Error={pane.ErrorTitle}/{pane.ErrorMessage}/{pane.ErrorDetail}")));
+                var session = factory.LastSession!;
+
+                window.Close();
+                await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.IsTrue(session.IsDisposed);
+            }
+            finally
+            {
+                if (window.IsVisible)
+                {
+                    window.Close();
+                }
+
+                if (!closed.Task.IsCompleted)
+                {
+                    await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                }
+
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task SftpSuccess_RecordsRecentConnectionOnHostCard()
+    {
+        var localDirectory = Path.Combine(_testDirectory, "recent-local");
+        Directory.CreateDirectory(localDirectory);
+        var host = await _service.CreateAsync(
+            CreateSshHost("Recent SFTP host", "192.0.2.84") with
+            {
+                SshOptions = new SshOptions
+                {
+                    DefaultEntry = SshDefaultEntry.Sftp,
+                },
+            });
+        var before = await _service.GetAsync(host.Id);
+        var connectedAt = new DateTimeOffset(
+            2026,
+            12,
+            6,
+            6,
+            45,
+            0,
+            TimeSpan.Zero);
+        var factory = new RecordingSftpConnectionFactory();
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var browser = new SftpBrowserViewModel(
+                _service,
+                new LocalFileSystem(),
+                factory,
+                localDirectory);
+            var workspace = new WorkspaceViewModel(
+                _service,
+                new UiSshConnectionFactory(),
+                new FixedTimeProvider(connectedAt),
+                browser);
+            try
+            {
+                await workspace.HostLibrary.InitializeAsync();
+                await workspace.ConnectHostAsync(host);
+
+                var after = await _service.GetAsync(host.Id);
+                Assert.IsNotNull(after);
+                Assert.AreEqual(connectedAt, after.LastConnectedUtc);
+                Assert.AreEqual(before!.Revision + 1, after.Revision);
+
+                var card = workspace.HostLibrary.Hosts.Single(
+                    candidate => candidate.Profile.Id == host.Id);
+                Assert.AreEqual(connectedAt, card.Profile.LastConnectedUtc);
+            }
+            finally
+            {
+                await workspace.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task ClosePane_ReleaseFailureStillRemovesPaneAndReports()
+    {
+        var localDirectory = Path.Combine(_testDirectory, "close-pane-local");
+        Directory.CreateDirectory(localDirectory);
+        var host = await _service.CreateAsync(
+            CreateSshHost("Release failure host", "192.0.2.85"));
+        var factory = new RecordingSftpConnectionFactory();
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var browser = new SftpBrowserViewModel(
+                _service,
+                new LocalFileSystem(),
+                factory,
+                localDirectory);
+            try
+            {
+                await browser.InitializeAsync();
+                Assert.IsTrue(await browser.OpenHostAsync(host));
+                var remotePane = browser.Panes.Single(
+                    pane => pane.Host?.Id == host.Id);
+                Assert.IsTrue(remotePane.IsReady);
+                factory.LastSession!.DisposeException =
+                    new IOException("The SFTP release failed.");
+
+                await browser.ClosePaneAsync(remotePane);
+
+                Assert.IsFalse(browser.Panes.Contains(remotePane));
+                Assert.AreEqual(1, browser.Panes.Count);
+                Assert.AreEqual(SftpText.CloseSessionFailed, browser.Notice);
+            }
+            finally
+            {
+                await browser.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task BrowserDispose_WaitsForClosingPaneRelease()
+    {
+        var localDirectory = Path.Combine(_testDirectory, "closing-pane-local");
+        Directory.CreateDirectory(localDirectory);
+        var host = await _service.CreateAsync(
+            CreateSshHost("Close wait host", "192.0.2.86"));
+        var factory = new RecordingSftpConnectionFactory();
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var browser = new SftpBrowserViewModel(
+                _service,
+                new LocalFileSystem(),
+                factory,
+                localDirectory);
+            var release = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            Task? closeTask = null;
+            Task? disposeTask = null;
+            try
+            {
+                await browser.InitializeAsync();
+                Assert.IsTrue(await browser.OpenHostAsync(host));
+                var remotePane = browser.Panes.Single(
+                    pane => pane.Host?.Id == host.Id);
+                factory.LastSession!.DisposeGate = release;
+
+                closeTask = browser.ClosePaneAsync(remotePane);
+                Assert.IsFalse(browser.Panes.Contains(remotePane));
+                disposeTask = browser.DisposeAsync().AsTask();
+                await Task.Delay(50);
+
+                Assert.IsFalse(disposeTask.IsCompleted);
+                release.SetResult();
+                await closeTask.WaitAsync(TimeSpan.FromSeconds(5));
+                await disposeTask.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            finally
+            {
+                release.TrySetResult();
+                if (closeTask is not null)
+                {
+                    await closeTask.WaitAsync(TimeSpan.FromSeconds(5));
+                }
+
+                if (disposeTask is not null)
+                {
+                    await disposeTask.WaitAsync(TimeSpan.FromSeconds(5));
+                }
+                else
+                {
+                    await browser.DisposeAsync();
+                }
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task ConnectionFailure_UsesLocalizedMessageWithoutExceptionText()
+    {
+        const string sensitiveDetail =
+            "The username and secret were rejected by the server.";
+        var host = await _service.CreateAsync(
+            CreateSshHost("Failing SFTP host", "192.0.2.82") with
+            {
+                SshOptions = new SshOptions
+                {
+                    DefaultEntry = SshDefaultEntry.Sftp,
+                },
+            });
+        var connectedAt = new DateTimeOffset(
+            2026,
+            12,
+            6,
+            6,
+            50,
+            0,
+            TimeSpan.Zero);
+        var factory = new RecordingSftpConnectionFactory
+        {
+            ConnectHandler = (_, _, _) =>
+            {
+                throw new HostConnectionException(
+                    HostConnectionError.Authentication,
+                    sensitiveDetail);
+            },
+        };
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var localDirectory = Path.Combine(_testDirectory, "failure-local");
+            Directory.CreateDirectory(localDirectory);
+            var browser = new SftpBrowserViewModel(
+                _service,
+                new LocalFileSystem(),
+                factory,
+                localDirectory);
+            var workspace = new WorkspaceViewModel(
+                _service,
+                new UiSshConnectionFactory(),
+                new FixedTimeProvider(connectedAt),
+                browser);
+            try
+            {
+                await workspace.ConnectHostAsync(host);
+                var pane = browser.Panes.Single(
+                    candidate => candidate.Host?.Id == host.Id);
+
+                Assert.IsTrue(pane.HasError);
+                Assert.AreEqual(SftpText.AuthenticationFailed, pane.ErrorTitle);
+                Assert.AreEqual(
+                    SftpText.AuthenticationFailedMessage,
+                    pane.ErrorMessage);
+                Assert.IsFalse(
+                    string.Join(
+                        "\n",
+                        pane.ErrorTitle,
+                        pane.ErrorMessage,
+                        pane.ErrorDetail,
+                        pane.ErrorPath)
+                    .Contains(sensitiveDetail, StringComparison.Ordinal));
+
+                var after = await _service.GetAsync(host.Id);
+                Assert.IsNotNull(after);
+                Assert.IsNull(after.LastConnectedUtc);
+            }
+            finally
+            {
+                await workspace.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task FileContextMenu_RenamesDeletesAndRefusesDirectories()
+    {
+        var localDirectory = Path.Combine(_testDirectory, "file-actions-local");
+        Directory.CreateDirectory(localDirectory);
+        var host = await _service.CreateAsync(
+            CreateSshHost("File actions", "192.0.2.230") with
+            {
+                SshOptions = new SshOptions
+                {
+                    DefaultEntry = SshDefaultEntry.Sftp,
+                    SftpStartupPath = "/work",
+                },
+            });
+        var remote = new UiSftpDirectorySession
+        {
+            WorkingDirectory = "/work",
+        };
+        remote.SetEntries(
+            "/work",
+            FileEntryFor("/work/one.txt", "one.txt", 10),
+            FileEntryFor("/work/two.txt", "two.txt", 20),
+            DirectoryEntryFor("/work/tools", "tools"));
+        remote.SetFile("/work/one.txt", 1, 2, 3, 4, 5);
+        var factory = new UiSftpConnectionFactory();
+        factory.EnqueueSession(remote);
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var browser = new SftpBrowserViewModel(
+                _service,
+                new LocalFileSystem(),
+                factory,
+                localDirectory,
+                new SftpFileOperations(new FileCopier()));
+            var pane = browser.Panes[1];
+            var prompt = new UiFileOperationPrompt();
+            var view = new SftpPaneView(browser, pane)
+            {
+                FileOperationPrompt = prompt,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 600,
+                Content = new Grid
+                {
+                    Children = { view },
+                },
+            };
+            Arc.MenuSurface? surface = null;
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await pane.OpenHostAsync(host);
+                await WaitUntilAsync(
+                    () => pane.IsReady && pane.VisibleFiles.Count == 3,
+                    "The writable file rows did not render.");
+                surface = Arc.ContextMenu.GetMenu(view.TableControl);
+                Assert.IsNotNull(surface);
+                var menu = surface;
+
+                var one = pane.VisibleFiles.Single(
+                    file => file.Name == "one.txt");
+                await SelectFileRowAsync(
+                    window,
+                    view.TableControl,
+                    one,
+                    RawInputModifiers.None,
+                    () =>
+                        pane.SelectedItems.Count == 1 &&
+                        pane.SelectedItems.Contains(one),
+                    "The first file row was not selected.");
+                prompt.RenameName = "one-renamed.txt";
+                await RaiseMenuAsync(
+                    menu,
+                    () => RaiseContextRequested(view.TableControl),
+                    () => Entry(menu, SftpText.Rename).IsEnabled,
+                    "The writable file menu did not open.");
+                var menuEntries = menu.Items
+                    .OfType<Arc.MenuEntry>()
+                    .ToArray();
+                Assert.AreEqual(9, menuEntries.Length);
+                Assert.AreEqual(SftpText.Open, menuEntries[0].Header);
+                Assert.AreEqual(SftpText.Rename, menuEntries[2].Header);
+                Assert.AreEqual(
+                    SftpText.Permissions,
+                    menuEntries[3].Header);
+                Assert.AreEqual(SftpText.CopyPath, menuEntries[4].Header);
+                Assert.AreEqual(SftpText.Delete, menuEntries[5].Header);
+                Assert.AreEqual(
+                    SftpText.NewFolder,
+                    menuEntries[6].Header);
+                Assert.AreEqual(
+                    SftpText.UploadMenu,
+                    menuEntries[7].Header);
+                Assert.AreEqual(SftpText.Refresh, menuEntries[8].Header);
+                Assert.IsInstanceOfType<Arc.MenuEntrySeparator>(
+                    menu.Items[6]);
+                Entry(menu, SftpText.Rename).PerformClick();
+                await WaitUntilAsync(
+                    () =>
+                        pane.IsReady &&
+                        remote.Renames.Any(rename =>
+                            rename.SourcePath == "/work/one.txt" &&
+                            rename.DestinationPath == "/work/one-renamed.txt" &&
+                            rename.Mode == FilePublishMode.FailIfExists) &&
+                        pane.VisibleFiles.Any(file =>
+                            file.Name == "one-renamed.txt"),
+                    "The single selected file was not renamed.");
+
+                menu.Close(false);
+                await WaitUntilAsync(
+                    () => !menu.IsOpen,
+                    "The rename menu did not close.");
+                var two = pane.VisibleFiles.Single(
+                    file => file.Name == "two.txt");
+                var renamed = pane.VisibleFiles.Single(
+                    file => file.Name == "one-renamed.txt");
+                await SelectFileRowAsync(
+                    window,
+                    view.TableControl,
+                    renamed,
+                    RawInputModifiers.None,
+                    () =>
+                        pane.SelectedItems.Count == 1 &&
+                        pane.SelectedItems.Contains(renamed),
+                    "The renamed file row was not selected.");
+                await SelectFileRowAsync(
+                    window,
+                    view.TableControl,
+                    two,
+                    RawInputModifiers.Control,
+                    () =>
+                        pane.SelectedItems.Count == 2 &&
+                        pane.SelectedItems.Contains(renamed) &&
+                        pane.SelectedItems.Contains(two),
+                    "The second file row was not added to the selection.");
+                await RaiseMenuAsync(
+                    menu,
+                    () => RaiseContextRequested(view.TableControl),
+                    () => menu.Items.Count == 10,
+                    "The multi-selection file menu did not open.");
+                Assert.IsTrue(Entry(menu, SftpText.Delete).IsEnabled);
+                Entry(menu, SftpText.Delete).PerformClick();
+                await WaitUntilAsync(
+                    () =>
+                        pane.IsReady &&
+                        remote.DeletedPaths.Count == 2 &&
+                        pane.VisibleFiles.Count == 1,
+                    "The multi-selection delete did not remove both files.");
+
+                menu.Close(false);
+                await WaitUntilAsync(
+                    () => !menu.IsOpen,
+                    "The delete menu did not close.");
+                var tools = pane.VisibleFiles.Single(
+                    file => file.Name == "tools");
+                await SelectFileRowAsync(
+                    window,
+                    view.TableControl,
+                    tools,
+                    RawInputModifiers.None,
+                    () =>
+                        pane.SelectedItems.Count == 1 &&
+                        pane.SelectedItems.Contains(tools),
+                    "The directory row was not selected.");
+                await RaiseMenuAsync(
+                    menu,
+                    () => RaiseContextRequested(view.TableControl),
+                    () => menu.Items.Count == 10,
+                    "The directory menu did not open.");
+                Assert.IsTrue(Entry(menu, SftpText.Open).IsEnabled);
+                Assert.IsTrue(Entry(menu, SftpText.Delete).IsEnabled);
+                Assert.IsTrue(Entry(menu, SftpText.Rename).IsEnabled);
+                prompt.RenameName = "tools-renamed";
+                Entry(menu, SftpText.Rename).PerformClick();
+                await WaitUntilAsync(
+                    () =>
+                        pane.IsReady &&
+                        remote.Renames.Any(rename =>
+                            rename.SourcePath == "/work/tools" &&
+                            rename.DestinationPath == "/work/tools-renamed" &&
+                            rename.Mode == FilePublishMode.FailIfExists) &&
+                        pane.VisibleFiles.Any(file =>
+                            file.Name == "tools-renamed"),
+                    "The selected directory was not renamed.");
+
+                menu.Close(false);
+                await WaitUntilAsync(
+                    () => !menu.IsOpen,
+                    "The directory rename menu did not close.");
+                var renamedTools = pane.VisibleFiles.Single(
+                    file => file.Name == "tools-renamed");
+                await SelectFileRowAsync(
+                    window,
+                    view.TableControl,
+                    renamedTools,
+                    RawInputModifiers.None,
+                    () =>
+                        pane.SelectedItems.Count == 1 &&
+                        pane.SelectedItems.Contains(renamedTools),
+                    "The renamed directory row was not selected.");
+                await RaiseMenuAsync(
+                    menu,
+                    () => RaiseContextRequested(view.TableControl),
+                    () => Entry(menu, SftpText.Delete).IsEnabled,
+                    "The renamed directory menu did not open.");
+                Entry(menu, SftpText.Delete).PerformClick();
+                await WaitUntilAsync(
+                    () =>
+                        pane.IsReady &&
+                        remote.DeletedPaths.Count == 3 &&
+                        pane.VisibleFiles.Count == 0,
+                    "The selected directory was not deleted.");
+
+                Assert.IsTrue(
+                    remote.Renames.Any(rename =>
+                        rename.SourcePath == "/work/one.txt" &&
+                        rename.DestinationPath == "/work/one-renamed.txt" &&
+                        rename.Mode == FilePublishMode.FailIfExists));
+
+                menu.Close(false);
+                await WaitUntilAsync(
+                    () => !menu.IsOpen,
+                    "The directory menu did not close.");
+                pane.ClearSelectionForContextMenu();
+                await RaiseMenuAsync(
+                    menu,
+                    () => RaiseContextRequested(view.TableControl),
+                    () => menu.Items.Count == 3,
+                    "The blank menu did not open.");
+                CollectionAssert.AreEqual(
+                    new object?[]
+                    {
+                        SftpText.NewFolder,
+                        SftpText.UploadMenu,
+                        SftpText.Refresh,
+                    },
+                    menu.Items
+                        .OfType<Arc.MenuEntry>()
+                        .Select(entry => entry.Header)
+                        .ToArray());
+                Assert.IsTrue(
+                    Entry(menu, SftpText.NewFolder).IsEnabled);
+                Assert.IsTrue(Entry(menu, SftpText.Refresh).IsEnabled);
+
+                remote.SetEntries(
+                    "/work",
+                    DirectoryEntryFor("/work/tools", "tools"),
+                    FileEntryFor("/work/refreshed.txt", "refreshed.txt", 30));
+                var listCount = remote.ListCallCount("/work");
+                Entry(menu, SftpText.Refresh).PerformClick();
+                await WaitUntilAsync(
+                    () =>
+                        remote.ListCallCount("/work") > listCount &&
+                        pane.VisibleFiles.Any(file =>
+                            file.Name == "refreshed.txt"),
+                    "The refresh command did not reload the current pane.");
+            }
+            finally
+            {
+                surface?.Close(false);
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+                view.Dispose();
+                await browser.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task LocalPane_CreatesFolderWithInjectedStorage()
+    {
+        var localDirectory = Path.Combine(_testDirectory, "local-create");
+        Directory.CreateDirectory(localDirectory);
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var browser = new SftpBrowserViewModel(
+                _service,
+                new LocalFileSystem(),
+                new UiSftpConnectionFactory(),
+                localDirectory,
+                localFileStorage: new LocalFileStorage());
+            try
+            {
+                await browser.InitializeAsync();
+                var pane = browser.Panes[0];
+                var context = pane.CaptureFileOperationContext();
+                Assert.IsTrue(pane.CanCreateFolder(context));
+
+                var notices = new List<(string Title, string? Detail)>();
+                await FileOperationActions.NewFolderAsync(
+                    new Grid(),
+                    pane,
+                    context,
+                    static () => true,
+                    () => pane.IsFileOperationContextCurrent(context),
+                    static () => true,
+                    new UiFileOperationPrompt
+                    {
+                        NewFolderName = "archive",
+                    },
+                    (title, detail) => notices.Add((title, detail)));
+
+                Assert.IsTrue(
+                    Directory.Exists(
+                        Path.Combine(localDirectory, "archive")));
+                Assert.AreEqual(1, notices.Count);
+                Assert.IsTrue(
+                    pane.VisibleFiles.Any(file =>
+                        file.Name == "archive" &&
+                        file.Kind == FileEntryKind.Directory));
+
+                context = pane.CaptureFileOperationContext();
+                notices.Clear();
+                await FileOperationActions.NewFolderAsync(
+                    new Grid(),
+                    pane,
+                    context,
+                    static () => true,
+                    () => pane.IsFileOperationContextCurrent(context),
+                    static () => true,
+                    new UiFileOperationPrompt
+                    {
+                        NewFolderName = "archive",
+                    },
+                    (title, detail) => notices.Add((title, detail)));
+
+                Assert.AreEqual(1, notices.Count);
+                Assert.IsTrue(
+                    Directory.Exists(
+                        Path.Combine(localDirectory, "archive")));
+            }
+            finally
+            {
+                await browser.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task LocalPane_WithoutInjectedStorageDisablesCreateFolder()
+    {
+        var localDirectory = Path.Combine(_testDirectory, "local-no-storage");
+        Directory.CreateDirectory(localDirectory);
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var browser = new SftpBrowserViewModel(
+                _service,
+                new LocalFileSystem(),
+                new UiSftpConnectionFactory(),
+                localDirectory);
+            try
+            {
+                await browser.InitializeAsync();
+                var pane = browser.Panes[0];
+                Assert.IsFalse(
+                    pane.CanCreateFolder(
+                        pane.CaptureFileOperationContext()));
+            }
+            finally
+            {
+                await browser.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
+    public void PosixCombine_AllowsBackslashAndRejectsPathSegments()
+    {
+        Assert.AreEqual(
+            "/srv/app/back\\slash",
+            SftpPathRules.Combine("/srv/app", "back\\slash", FilePathStyle.Posix));
+        Assert.AreEqual(
+            "/back\\slash",
+            SftpPathRules.Combine("/", "back\\slash", FilePathStyle.Posix));
+
+        foreach (var invalid in new[] { ".", "..", "folder/name", "bad\nname" })
+        {
+            Assert.ThrowsExactly<ArgumentException>(
+                () => SftpPathRules.Combine("/srv", invalid, FilePathStyle.Posix));
+        }
+
+        Assert.ThrowsExactly<ArgumentException>(
+            () => SftpPathRules.Combine(
+                "C:\\srv",
+                "back\\slash",
+                FilePathStyle.Windows));
+    }
+
+    [TestMethod]
+    public async Task TransferCapture_IsBlockedWhilePathListingChanges()
+    {
+        var localDirectory = Path.Combine(_testDirectory, "transfer-local");
+        Directory.CreateDirectory(localDirectory);
+        var host = await _service.CreateAsync(
+            CreateSshHost("Transfer gate", "192.0.2.82") with
+            {
+                SshOptions = new SshOptions
+                {
+                    SftpStartupPath = "/srv/one",
+                },
+            });
+        var remote = new UiSftpDirectorySession
+        {
+            WorkingDirectory = "/srv/one",
+            ListGatePath = "/srv/two",
+        };
+        remote.SetEntries(
+            "/srv/one",
+            FileEntryFor("/srv/one/one.txt", "one.txt", 10));
+        remote.SetEntries(
+            "/srv/two",
+            FileEntryFor("/srv/two/two.txt", "two.txt", 20));
+        remote.ListGate = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var factory = new UiSftpConnectionFactory();
+        factory.EnqueueSession(remote);
+        var queue = new RecordingTransferQueue();
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var browser = new SftpBrowserViewModel(
+                _service,
+                new LocalFileSystem(),
+                factory,
+                localDirectory);
+            browser.ConfigureTransfers(
+                queue,
+                new SshConnectionInteractionViewModel());
+            try
+            {
+                await browser.InitializeAsync();
+                await browser.OpenHostAsync(host);
+                var source = browser.Panes.Single(pane => pane.IsRemote);
+                var destination = browser.Panes.Single(pane => pane.IsLocal);
+                var files = source.VisibleFiles.ToArray();
+                var selection = browser.CaptureLocalTransferSelection(
+                    source,
+                    destination,
+                    files);
+                Assert.IsNotNull(selection);
+
+                var navigation = source.NavigateAsync("/srv/two");
+                await WaitUntilAsync(
+                    () => remote.ListCallCount("/srv/two") == 1,
+                    "The replacement listing did not start.");
+                Assert.IsTrue(source.IsNavigating);
+
+                Assert.IsNull(
+                    browser.CaptureLocalTransferSelection(
+                        source,
+                        destination,
+                        files));
+
+                remote.ListGate.TrySetResult();
+                await navigation.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.AreEqual("/srv/two", source.CurrentPath);
+                Assert.IsFalse(source.IsNavigating);
+                Assert.IsTrue(
+                    browser.TryEnqueueLocalTransfers(selection));
+                Assert.AreEqual(1, queue.Requests.Count);
+                Assert.AreEqual(
+                    "/srv/one/one.txt",
+                    queue.Requests[0].SourcePath);
+                Assert.AreEqual(
+                    localDirectory,
+                    queue.Requests[0].DestinationDirectory);
+            }
+            finally
+            {
+                remote.ListGate?.TrySetResult();
+                await browser.DisposeAsync();
+            }
+        });
+    }
+
+    private static Arc.MenuEntry Entry(
+        Arc.MenuSurface surface,
+        string header)
+    {
+        return surface.Items
+            .OfType<Arc.MenuEntry>()
+            .Single(entry =>
+                string.Equals(
+                    entry.Header as string,
+                    header,
+                    StringComparison.Ordinal));
+    }
+
+    private static async Task SelectFileRowAsync(
+        Window window,
+        Arc.Table table,
+        SftpFileItemViewModel file,
+        RawInputModifiers modifiers,
+        Func<bool> selected,
+        string failureMessage)
+    {
+        Control? row = null;
+        await WaitUntilAsync(
+            () =>
+            {
+                Dispatcher.UIThread.RunJobs();
+                row = table.GetVisualDescendants()
+                    .OfType<Control>()
+                    .FirstOrDefault(control =>
+                        control.IsEffectivelyVisible &&
+                        ReferenceEquals(control.DataContext, file));
+                return row is not null;
+            },
+            $"The row for '{file.Name}' did not render.");
+        var point = row!.TranslatePoint(
+            new Point(
+                row.Bounds.Width / 2,
+                row.Bounds.Height / 2),
+            window) ?? throw new AssertFailedException(
+            $"The row for '{file.Name}' is not in the window.");
+        window.MouseDown(
+            point,
+            MouseButton.Left,
+            modifiers);
+        window.MouseUp(
+            point,
+            MouseButton.Left,
+            modifiers);
+        Dispatcher.UIThread.RunJobs();
+        await WaitUntilAsync(
+            selected,
+            failureMessage);
+    }
+
+    private static void RaiseContextRequested(Control source)
+    {
+        source.RaiseEvent(new ContextRequestedEventArgs
+        {
+            RoutedEvent = InputElement.ContextRequestedEvent,
+            Source = source,
+        });
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private static async Task RaiseMenuAsync(
+        Arc.MenuSurface surface,
+        Action raise,
+        Func<bool> ready,
+        string failureMessage)
+    {
+        var opened = false;
+        void OnOpened(object? sender, EventArgs e)
+        {
+            opened = true;
+        }
+
+        surface.Opened += OnOpened;
+        try
+        {
+            raise();
+            await WaitUntilAsync(
+                () => opened && ready(),
+                failureMessage);
+        }
+        finally
+        {
+            surface.Opened -= OnOpened;
+        }
+    }
+
+    private static FileEntry FileEntryFor(
+        string path,
+        string name,
+        long size)
+    {
+        return new FileEntry(
+            path,
+            name,
+            FileEntryKind.File,
+            size,
+            DateTimeOffset.UnixEpoch,
+            "-rw-r--r--",
+            1000,
+            1000);
+    }
+
+    private static FileEntry DirectoryEntryFor(
+        string path,
+        string name)
+    {
+        return new FileEntry(
+            path,
+            name,
+            FileEntryKind.Directory,
+            0,
+            DateTimeOffset.UnixEpoch,
+            "drwxr-xr-x",
+            1000,
+            1000);
+    }
+
+    private static HostProfile CreateSshHost(string name, string address)
+    {
+        return new HostProfile
+        {
+            Name = name,
+            Address = address,
+            Port = 22,
+            Username = "operator",
+            Protocol = ConnectionProtocol.Ssh,
+            Tags = [],
+            Notes = string.Empty,
+        };
+    }
+
+    private static void UseTestTheme()
+    {
+        Strings.UseCulture(CultureInfo.GetCultureInfo("en"));
+        Palette.Apply(dark: false);
+    }
+
+    private static async Task RunUiAsync(Func<Task> action)
+    {
+        await UiTestRunner.RunAsync(action);
+    }
+
+    private static async Task WaitUntilAsync(
+        Func<bool> condition,
+        string failureMessage)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
+        while (!condition())
+        {
+            if (DateTimeOffset.UtcNow >= deadline)
+            {
+                Assert.Fail(failureMessage);
+            }
+
+            await Task.Delay(25);
+        }
+    }
+
+    private sealed class RecordingSftpConnectionFactory : ISftpConnectionFactory
+    {
+        public Func<
+            HostProfile,
+            ISshConnectionInteraction,
+            CancellationToken,
+            ValueTask<ISftpDirectorySession>> ConnectHandler { get; set; } =
+            (host, _, _) =>
+            {
+                var startupPath = host.SshOptions?.SftpStartupPath;
+                return ValueTask.FromResult<ISftpDirectorySession>(
+                    new RecordingSftpDirectorySession
+                    {
+                        WorkingDirectory = string.IsNullOrWhiteSpace(startupPath)
+                            ? "/home/operator"
+                            : startupPath,
+                    });
+            };
+
+        public int ConnectCount { get; private set; }
+
+        public RecordingSftpDirectorySession? LastSession { get; private set; }
+
+        public ValueTask<ISftpDirectorySession> ConnectSftpAsync(
+            HostProfile host,
+            ISshConnectionInteraction interaction,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ConnectCount++;
+            var result = ConnectHandler(host, interaction, cancellationToken);
+            if (!result.IsCompletedSuccessfully)
+            {
+                return AwaitSessionAsync(result);
+            }
+
+            LastSession = (RecordingSftpDirectorySession)result.Result;
+            return result;
+        }
+
+        private async ValueTask<ISftpDirectorySession> AwaitSessionAsync(
+            ValueTask<ISftpDirectorySession> pending)
+        {
+            var session = await pending.ConfigureAwait(false);
+            LastSession = (RecordingSftpDirectorySession)session;
+            return session;
+        }
+    }
+
+    private sealed class RecordingSftpDirectorySession : ISftpDirectorySession
+    {
+        public string WorkingDirectory { get; set; } = "/home/operator";
+
+        public Exception? DisposeException { get; set; }
+
+        public TaskCompletionSource? DisposeGate { get; set; }
+
+        public bool IsConnected => !IsDisposed;
+
+        public bool IsDisposed { get; private set; }
+
+        public ValueTask<IReadOnlyList<FileEntry>> ListAsync(
+            string path,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<FileEntry> entries =
+            [
+                new(
+                    $"{path.TrimEnd('/')}/readme.md",
+                    "readme.md",
+                    FileEntryKind.File,
+                    128,
+                    DateTimeOffset.UnixEpoch,
+                    "-rw-r--r--",
+                    1000),
+            ];
+            return ValueTask.FromResult(entries);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            IsDisposed = true;
+            if (DisposeException is { } exception)
+            {
+                throw exception;
+            }
+
+            if (DisposeGate is { } gate)
+            {
+                await gate.Task.ConfigureAwait(false);
+            }
+        }
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
+    }
+}

@@ -1,0 +1,5 @@
+The 1Remote icon (1remote.png) is copied without modification from
+project/1Remote/Installer/Images/Square44x44Logo.targetsize-48.png.
+
+Source project: https://github.com/1Remote/1Remote
+License: GNU General Public License, version 3. See LICENSE.1Remote.txt.

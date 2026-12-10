@@ -1,0 +1,131 @@
+using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Markup.Xaml;
+using Avalonia.Platform;
+using Avalonia.Threading;
+using Microsoft.Extensions.DependencyInjection;
+using Remote.UI.Platform;
+using Remote.UI.Styles;
+using Remote.UI.ViewModels.Settings;
+using Remote.UI.Views.Workspace;
+
+namespace Remote.UI;
+
+public sealed partial class App : Application
+{
+    private readonly object _disposeGate = new();
+    private ServiceProvider? _services;
+    private Task<bool>? _disposeTask;
+
+    internal SingleInstance? Instance { get; init; }
+
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+    }
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            var dark = PlatformSettings?.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark;
+            Palette.Apply(dark);
+            CreateMainWindow(desktop);
+        }
+
+        base.OnFrameworkInitializationCompleted();
+    }
+
+    private void CreateMainWindow(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        try
+        {
+            var services = new ServiceCollection();
+            services.AddRemoteApplication();
+            _services = services.BuildServiceProvider(new ServiceProviderOptions
+            {
+                ValidateOnBuild = true,
+                ValidateScopes = true
+            });
+
+            var appearance =
+                _services.GetRequiredService<AppearanceSettingsViewModel>();
+            appearance.ApplyStartupLanguage();
+            appearance.ApplySaved();
+            var mainWindow = _services.GetRequiredService<WorkspaceWindow>();
+            mainWindow.ApplicationServicesDisposer = DisposeServicesAsync;
+            var trayIcon = _services.GetRequiredService<TrayIconService>();
+            var launcherHotkey =
+                _services.GetRequiredService<ILauncherHotkeyService>();
+            void InitializeWindowServices(
+                object? sender,
+                EventArgs e)
+            {
+                mainWindow.Opened -= InitializeWindowServices;
+                launcherHotkey.Attach(mainWindow);
+                launcherHotkey.Activated += (_, _) =>
+                    Dispatcher.UIThread.Post(mainWindow.ShowQuickLauncher);
+                launcherHotkey.ApplySaved(appearance.LauncherShortcutText);
+                trayIcon.Start();
+                Instance?.StartListening(async token => await Dispatcher.UIThread.InvokeAsync(
+                    trayIcon.RestoreMainWindow, DispatcherPriority.Input, token));
+            }
+
+            mainWindow.Opened += InitializeWindowServices;
+            desktop.MainWindow = mainWindow;
+            desktop.Exit += OnDesktopExit;
+        }
+        catch (Exception exception)
+        {
+            DisposeServicesAfterStartupFailure();
+            throw new InvalidOperationException("Remote could not start.", exception);
+        }
+    }
+
+    private void OnDesktopExit(object? sender, ControlledApplicationLifetimeExitEventArgs e)
+    {
+        if (sender is IControlledApplicationLifetime lifetime)
+        {
+            lifetime.Exit -= OnDesktopExit;
+        }
+
+        var disposal = DisposeServicesAsync();
+        if (!disposal.Wait(TimeSpan.FromSeconds(5)) ||
+            !disposal.Result)
+        {
+            e.ApplicationExitCode = 1;
+        }
+    }
+
+    internal Task<bool> DisposeServicesAsync()
+    {
+        lock (_disposeGate)
+        {
+            return _disposeTask ??= DisposeServicesCoreAsync();
+        }
+    }
+
+    private async Task<bool> DisposeServicesCoreAsync()
+    {
+        var services = Interlocked.Exchange(ref _services, null);
+        if (services is null)
+        {
+            return true;
+        }
+
+        try
+        {
+            await services.DisposeAsync().ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private void DisposeServicesAfterStartupFailure()
+    {
+        DisposeServicesAsync().Wait(TimeSpan.FromSeconds(5));
+    }
+}

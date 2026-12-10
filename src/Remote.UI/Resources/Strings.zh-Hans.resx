@@ -1,0 +1,1124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="AppTitle" xml:space="preserve"><value>Remote</value></data>
+  <data name="SoftwareFullscreen" xml:space="preserve"><value>软件全屏</value></data>
+  <data name="ExitSoftwareFullscreen" xml:space="preserve"><value>退出软件全屏</value></data>
+  <data name="TrayShowMain" xml:space="preserve"><value>显示主窗体</value></data>
+  <data name="TrayExit" xml:space="preserve"><value>退出</value></data>
+  <data name="TrayUnavailableTitle" xml:space="preserve"><value>系统托盘不可用</value></data>
+  <data name="TrayUnavailableDescription" xml:space="preserve"><value>无法创建托盘图标，窗口仍可从任务栏最小化和恢复。</value></data>
+  <data name="CloseConfirmTitle" xml:space="preserve"><value>是否退出应用？</value></data>
+  <data name="CloseConfirmDescription" xml:space="preserve"><value>退出将关闭所有会话。选择“否”将隐藏到托盘，应用继续运行；双击托盘图标可再次显示主窗体。</value></data>
+  <data name="CloseConfirmRemember" xml:space="preserve"><value>不再提示，记住本次选择</value></data>
+  <data name="CloseConfirmExit" xml:space="preserve"><value>是，退出</value></data>
+  <data name="CloseConfirmHide" xml:space="preserve"><value>否，隐藏到托盘</value></data>
+  <data name="ClosePreferenceReadError" xml:space="preserve"><value>无法读取关闭行为设置。{0}</value></data>
+  <data name="ClosePreferenceWriteError" xml:space="preserve"><value>无法保存关闭行为设置。{0}</value></data>
+  <data name="TrayChildRestoreError" xml:space="preserve"><value>部分子窗口无法恢复。{0}</value></data>
+  <data name="TrayChildCloseError" xml:space="preserve"><value>部分子窗口无法关闭。{0}</value></data>
+  <data name="SessionTabs" xml:space="preserve"><value>工作区会话</value></data>
+  <data name="OpenHostTab" xml:space="preserve"><value>打开主机</value></data>
+  <data name="CloseTab" xml:space="preserve"><value>关闭页签</value></data>
+  <data name="ScrollLeft" xml:space="preserve"><value>向前滚动页签</value></data>
+  <data name="ScrollRight" xml:space="preserve"><value>向后滚动页签</value></data>
+  <data name="NavHosts" xml:space="preserve"><value>主机</value></data>
+  <data name="NavSftp" xml:space="preserve"><value>SFTP</value></data>
+  <data name="NavAi" xml:space="preserve"><value>AI</value></data>
+  <data name="NavLogs" xml:space="preserve"><value>日志</value></data>
+  <data name="NavSettings" xml:space="preserve"><value>设置</value></data>
+  <data name="NavSftpUnavailable" xml:space="preserve"><value>当前版本暂不提供 SFTP</value></data>
+  <data name="NavAiUnavailable" xml:space="preserve"><value>当前版本暂不提供 AI</value></data>
+  <data name="NavLogsUnavailable" xml:space="preserve"><value>当前版本暂不提供日志</value></data>
+  <data name="NavSettingsUnavailable" xml:space="preserve"><value>当前版本暂不提供设置</value></data>
+  <data name="AssistantTitle" xml:space="preserve"><value>AI 助手</value></data>
+  <data name="AssistantHistory" xml:space="preserve"><value>对话历史</value></data>
+  <data name="AssistantNewConversation" xml:space="preserve"><value>新建对话</value></data>
+  <data name="AssistantSettings" xml:space="preserve"><value>AI 设置</value></data>
+  <data name="AssistantClose" xml:space="preserve"><value>关闭 AI 助手</value></data>
+  <data name="AssistantArchived" xml:space="preserve"><value>已归档</value></data>
+  <data name="AssistantArchivedNotice" xml:space="preserve"><value>此对话为只读归档</value></data>
+  <data name="AssistantWelcome" xml:space="preserve"><value>可以帮你做什么？</value></data>
+  <data name="AssistantMessagePlaceholder" xml:space="preserve"><value>输入消息…</value></data>
+  <data name="AssistantAttachImage" xml:space="preserve"><value>添加图片</value></data>
+  <data name="AssistantImagePrompt" xml:space="preserve"><value>请分析这张图片。</value></data>
+  <data name="AssistantImageUnavailable" xml:space="preserve"><value>请选择一张可读取的 PNG 或 JPEG 图片，最大 4 MiB。</value></data>
+  <data name="AssistantSend" xml:space="preserve"><value>发送</value></data>
+  <data name="AssistantStop" xml:space="preserve"><value>停止</value></data>
+  <data name="AssistantNoConversations" xml:space="preserve"><value>暂无对话</value></data>
+  <data name="AssistantHistoryConversation" xml:space="preserve"><value>对话</value></data>
+  <data name="AssistantHistoryTime" xml:space="preserve"><value>时间</value></data>
+  <data name="AssistantHistoryDelete" xml:space="preserve"><value>删除对话</value></data>
+  <data name="AssistantHistoryDeleteTitle" xml:space="preserve"><value>删除“{0}”？</value></data>
+  <data name="AssistantHistoryDeleteDescription" xml:space="preserve"><value>此记录将从当前历史中移除。</value></data>
+  <data name="AssistantHistoryCurrent" xml:space="preserve"><value>当前对话</value></data>
+  <data name="AssistantConversationOne" xml:space="preserve"><value>对话</value></data>
+  <data name="AssistantConversationOther" xml:space="preserve"><value>对话</value></data>
+  <data name="AssistantHistoryLoading" xml:space="preserve"><value>正在加载对话历史</value></data>
+  <data name="AssistantHistoryLoadFailed" xml:space="preserve"><value>未能加载对话历史</value></data>
+  <data name="AssistantHistorySaveFailed" xml:space="preserve"><value>历史记录更新失败，当前对话仍保留</value></data>
+  <data name="AssistantHistoryDeleteFailed" xml:space="preserve"><value>未能删除对话记录</value></data>
+  <data name="AssistantStatusUnavailable" xml:space="preserve"><value>AI 暂不可用</value></data>
+  <data name="AssistantStatusMissingConfiguration" xml:space="preserve"><value>请先配置 AI 模型</value></data>
+  <data name="AssistantStatusUnsupportedProtocol" xml:space="preserve"><value>配置的 AI 协议不受支持</value></data>
+  <data name="AssistantStatusReady" xml:space="preserve"><value>就绪</value></data>
+  <data name="AssistantStatusPreparing" xml:space="preserve"><value>正在准备发送</value></data>
+  <data name="AssistantStatusSending" xml:space="preserve"><value>正在等待回复</value></data>
+  <data name="AssistantStatusCancelled" xml:space="preserve"><value>请求已取消</value></data>
+  <data name="AssistantStatusFailed" xml:space="preserve"><value>请求失败</value></data>
+  <data name="AssistantSuggestionSshExplain" xml:space="preserve"><value>解释一条命令</value></data>
+  <data name="AssistantSuggestionSshStatus" xml:space="preserve"><value>查看服务器状态</value></data>
+  <data name="AssistantSshApprove" xml:space="preserve"><value>批准</value></data>
+  <data name="AssistantSshApproveOnce" xml:space="preserve"><value>仅批准此次</value></data>
+  <data name="AssistantSshAllowSession" xml:space="preserve"><value>本会话允许</value></data>
+  <data name="AssistantSshReject" xml:space="preserve"><value>拒绝</value></data>
+  <data name="AssistantSshUseResult" xml:space="preserve"><value>加入草稿</value></data>
+  <data name="AssistantSshActionServerStatus" xml:space="preserve"><value>查看服务器状态</value></data>
+  <data name="AssistantSshActionListDirectory" xml:space="preserve"><value>列出目录</value></data>
+  <data name="AssistantSshActionCreateDirectory" xml:space="preserve"><value>新建文件夹</value></data>
+  <data name="AssistantSshActionRestartContainer" xml:space="preserve"><value>重启容器</value></data>
+  <data name="AssistantSshActionRunShellCommand" xml:space="preserve"><value>执行命令</value></data>
+  <data name="AssistantSshActionPending" xml:space="preserve"><value>等待本地确认</value></data>
+  <data name="AssistantSshActionProposed" xml:space="preserve"><value>已生成待确认操作</value></data>
+  <data name="AssistantSshActionResult" xml:space="preserve"><value>结果</value></data>
+  <data name="AssistantSshImpactServerStatus" xml:space="preserve"><value>读取系统指标</value></data>
+  <data name="AssistantSshImpactListDirectory" xml:space="preserve"><value>读取一层目录条目</value></data>
+  <data name="AssistantSshImpactCreateDirectory" xml:space="preserve"><value>在所选目录内创建一个子文件夹</value></data>
+  <data name="AssistantSshImpactRestartContainer" xml:space="preserve"><value>重启所选容器并中断其当前服务</value></data>
+  <data name="AssistantSshImpactRunShellCommand" xml:space="preserve"><value>在绑定的 SSH 会话中执行一条非交互命令</value></data>
+  <data name="AssistantSshHost" xml:space="preserve"><value>主机</value></data>
+  <data name="AssistantSshAccount" xml:space="preserve"><value>账号</value></data>
+  <data name="AssistantSshDirectory" xml:space="preserve"><value>目录</value></data>
+  <data name="AssistantSshCommand" xml:space="preserve"><value>命令</value></data>
+  <data name="AssistantSshTimeout" xml:space="preserve"><value>超时</value></data>
+  <data name="AssistantSshPurpose" xml:space="preserve"><value>用途</value></data>
+  <data name="AssistantSshActionTimeoutValue" xml:space="preserve"><value>{0} 秒</value></data>
+  <data name="AssistantSshActionTarget" xml:space="preserve"><value>{0} / {1}</value></data>
+  <data name="AssistantSshActionCompleted" xml:space="preserve"><value>{0} — {1}</value></data>
+  <data name="AssistantSshActionExpired" xml:space="preserve"><value>操作已失效</value></data>
+  <data name="AssistantSshActionRejected" xml:space="preserve"><value>操作已拒绝</value></data>
+  <data name="AssistantSshActionInProgress" xml:space="preserve"><value>正在执行操作</value></data>
+  <data name="AssistantSshActionSucceeded" xml:space="preserve"><value>成功</value></data>
+  <data name="AssistantSshActionFailed" xml:space="preserve"><value>失败</value></data>
+  <data name="AssistantSshActionUnknown" xml:space="preserve"><value>结果未知</value></data>
+  <data name="AssistantSshActionTimedOut" xml:space="preserve"><value>执行超时</value></data>
+  <data name="AssistantSshActionAnalysisFailed" xml:space="preserve"><value>分析失败</value></data>
+  <data name="AssistantSshActionLogFailed" xml:space="preserve"><value>无法保存操作日志</value></data>
+  <data name="AssistantSshToolsUnsupported" xml:space="preserve"><value>仅对话。当前模型不支持操作提案。</value></data>
+  <data name="AssistantSshResultUptime" xml:space="preserve"><value>运行时长 {0:F0} 秒</value></data>
+  <data name="AssistantSshResultLoad" xml:space="preserve"><value>一分钟平均负载 {0:F2}</value></data>
+  <data name="AssistantSshResultCpu" xml:space="preserve"><value>逻辑处理器 {0}</value></data>
+  <data name="AssistantSshResultMemory" xml:space="preserve"><value>已用内存 {0} / {1} 字节</value></data>
+  <data name="AssistantSshResultDisk" xml:space="preserve"><value>磁盘已用 {0} / {1} 字节</value></data>
+  <data name="AssistantSshResultTruncated" xml:space="preserve"><value>其余条目已省略</value></data>
+  <data name="AssistantSshResultEmpty" xml:space="preserve"><value>目录为空</value></data>
+  <data name="AssistantSshResultConflict" xml:space="preserve"><value>同名文件夹已存在</value></data>
+  <data name="AssistantSshResultHidden" xml:space="preserve"><value>结果已按本地规则隐藏</value></data>
+  <data name="AssistantSshResultExitCode" xml:space="preserve"><value>退出码 {0}</value></data>
+  <data name="AssistantSshResultDuration" xml:space="preserve"><value>耗时 {0:F1} 秒</value></data>
+  <data name="AssistantSshResultStdout" xml:space="preserve"><value>标准输出</value></data>
+  <data name="AssistantSshResultStderr" xml:space="preserve"><value>标准错误</value></data>
+  <data name="AssistantSshResultOutputTruncated" xml:space="preserve"><value>输出已截断</value></data>
+  <data name="AssistantSuggestionRdpScale" xml:space="preserve"><value>调整桌面缩放</value></data>
+  <data name="AssistantSuggestionRdpConnection" xml:space="preserve"><value>查看连接信息</value></data>
+  <data name="AssistantSuggestionStandaloneTriage" xml:space="preserve"><value>整理排查步骤</value></data>
+  <data name="AssistantSuggestionStandaloneSummary" xml:space="preserve"><value>总结一段文字</value></data>
+  <data name="AssistantRoleUser" xml:space="preserve"><value>你</value></data>
+  <data name="AssistantRoleAssistant" xml:space="preserve"><value>AI 助手</value></data>
+  <data name="AssistantUntitledConversation" xml:space="preserve"><value>未命名对话</value></data>
+  <data name="SettingsTitle" xml:space="preserve"><value>设置</value></data>
+  <data name="SettingsTabs" xml:space="preserve"><value>设置分组</value></data>
+  <data name="SettingsAppearanceTab" xml:space="preserve"><value>外观</value></data>
+  <data name="SettingsAiTab" xml:space="preserve"><value>AI</value></data>
+  <data name="SettingsAiBaseAddress" xml:space="preserve"><value>Base URL</value></data>
+  <data name="SettingsAiBaseAddressHint" xml:space="preserve"><value>不含 /v1 等版本路径时自动补 /v1，仅允许 HTTPS 或本机回环 HTTP</value></data>
+  <data name="SettingsAiModel" xml:space="preserve"><value>模型</value></data>
+  <data name="SettingsAiApiKey" xml:space="preserve"><value>API Key</value></data>
+  <data name="SettingsAiProtocol" xml:space="preserve"><value>对话协议</value></data>
+  <data name="SettingsAiClearKey" xml:space="preserve"><value>清除密钥</value></data>
+  <data name="SettingsAiProtocolOpenAiChatCompletions" xml:space="preserve"><value>OpenAI Chat Completions</value></data>
+  <data name="SettingsAiProtocolOpenAiResponses" xml:space="preserve"><value>OpenAI Responses</value></data>
+  <data name="SettingsAiProtocolAnthropicMessages" xml:space="preserve"><value>Anthropic Messages</value></data>
+  <data name="SettingsAiGetModels" xml:space="preserve"><value>获取模型</value></data>
+  <data name="SettingsAiSavedModel" xml:space="preserve"><value>已保存模型</value></data>
+  <data name="SettingsAiSelectModel" xml:space="preserve"><value>选择模型</value></data>
+  <data name="SettingsAiModelsFetched" xml:space="preserve"><value>已获取 {0} 个模型</value></data>
+  <data name="SettingsAiModelsEmpty" xml:space="preserve"><value>接口未返回模型。</value></data>
+  <data name="SettingsAiModelsAuthenticationFailed" xml:space="preserve"><value>认证失败。</value></data>
+  <data name="SettingsAiModelsRateLimited" xml:space="preserve"><value>请求频率受限。</value></data>
+  <data name="SettingsAiModelsRequestRejected" xml:space="preserve"><value>请求被拒绝。</value></data>
+  <data name="SettingsAiModelsUnsupportedProtocol" xml:space="preserve"><value>不支持此协议。</value></data>
+  <data name="SettingsAiModelsInvalidResponse" xml:space="preserve"><value>响应无效。</value></data>
+  <data name="SettingsAiModelsNetworkFailed" xml:space="preserve"><value>网络请求失败。</value></data>
+  <data name="SettingsAiModelsBlockedByLocalPolicy" xml:space="preserve"><value>已被本地策略阻止。</value></data>
+  <data name="SettingsAiModelsFailed" xml:space="preserve"><value>无法获取模型。</value></data>
+  <data name="SettingsAiLoading" xml:space="preserve"><value>正在加载 AI 设置</value></data>
+  <data name="SettingsAiLoadFailed" xml:space="preserve"><value>无法加载 AI 设置。</value></data>
+  <data name="SettingsAiSaveFailed" xml:space="preserve"><value>无法保存 AI 设置。</value></data>
+  <data name="SettingsAiInvalidConfiguration" xml:space="preserve"><value>请检查服务地址和模型。</value></data>
+  <data name="SettingsAiSaved" xml:space="preserve"><value>已保存。</value></data>
+  <data name="SettingsAiSavedKeyCleanupFailed" xml:space="preserve"><value>已保存。旧密钥未能清除。</value></data>
+  <data name="SettingsAiKeySaved" xml:space="preserve"><value>已保存</value></data>
+  <data name="SettingsAiKeyNotSaved" xml:space="preserve"><value>未保存</value></data>
+  <data name="SettingsAiKeyWillSave" xml:space="preserve"><value>将保存</value></data>
+  <data name="SettingsAiKeyWillReplace" xml:space="preserve"><value>将替换</value></data>
+  <data name="SettingsAiKeyWillClear" xml:space="preserve"><value>将清除</value></data>
+  <data name="SettingsAiRetry" xml:space="preserve"><value>重试</value></data>
+  <data name="SettingsAiEnabled" xml:space="preserve"><value>启用 AI</value></data>
+  <data name="SettingsAiEnabledDescription" xml:space="preserve"><value>关闭后不发起任何 AI 请求</value></data>
+  <data name="SettingsAiConnection" xml:space="preserve"><value>连接</value></data>
+  <data name="SettingsAiModels" xml:space="preserve"><value>模型</value></data>
+  <data name="SettingsAiModelBudget" xml:space="preserve"><value>模型能力与额度</value></data>
+  <data name="SettingsAiReviewModel" xml:space="preserve"><value>审批模型</value></data>
+  <data name="SettingsAiInlineTaskModel" xml:space="preserve"><value>行内任务模型</value></data>
+  <data name="SettingsAiCompletionModel" xml:space="preserve"><value>补全模型</value></data>
+  <data name="SettingsAiFollowDefaultModel" xml:space="preserve"><value>跟随默认模型</value></data>
+  <data name="SettingsAiReasoningEffort" xml:space="preserve"><value>思考强度</value></data>
+  <data name="SettingsAiReasoningModelDefault" xml:space="preserve"><value>跟随模型</value></data>
+  <data name="SettingsAiReasoningOff" xml:space="preserve"><value>关闭</value></data>
+  <data name="SettingsAiReasoningLow" xml:space="preserve"><value>低</value></data>
+  <data name="SettingsAiReasoningMedium" xml:space="preserve"><value>中</value></data>
+  <data name="SettingsAiReasoningHigh" xml:space="preserve"><value>高</value></data>
+  <data name="SettingsAiContextWindow" xml:space="preserve"><value>上下文容量</value></data>
+  <data name="SettingsAiContextWindowTokens" xml:space="preserve"><value>上下文容量（tokens）</value></data>
+  <data name="SettingsAiContext1M" xml:space="preserve"><value>1M</value></data>
+  <data name="SettingsAiContext256K" xml:space="preserve"><value>256K</value></data>
+  <data name="SettingsAiContextCustom" xml:space="preserve"><value>自定义</value></data>
+  <data name="SettingsAiMaxOutput" xml:space="preserve"><value>最大输出</value></data>
+  <data name="SettingsAiMaxOutputTokens" xml:space="preserve"><value>最大输出（tokens）</value></data>
+  <data name="SettingsAiFeatures" xml:space="preserve"><value>功能</value></data>
+  <data name="SettingsAiInlineTask" xml:space="preserve"><value>行内 AI 任务</value></data>
+  <data name="SettingsAiInlineTaskHint" xml:space="preserve"><value>在输入行描述任务，AI 填入一条命令，回车后继续下一步</value></data>
+  <data name="SettingsAiCompletionHint" xml:space="preserve"><value>输入命令前缀后，按右方向键接受灰字补全</value></data>
+  <data name="SettingsAiPredictNext" xml:space="preserve"><value>预测下一条命令</value></data>
+  <data name="SettingsAiPredictionHint" xml:space="preserve"><value>空提示符时预测下一条，按右方向键接受</value></data>
+  <data name="SettingsAiBehavior" xml:space="preserve"><value>行为</value></data>
+  <data name="SettingsAiRules" xml:space="preserve"><value>规则</value></data>
+  <data name="SettingsAiRulesHint" xml:space="preserve"><value>例如&#x0A;用 podman 代替 docker&#x0A;回答简短些</value></data>
+  <data name="SettingsAiPauseEverySteps" xml:space="preserve"><value>每隔几步暂停</value></data>
+  <data name="SettingsAiPauseNever" xml:space="preserve"><value>不暂停</value></data>
+  <data name="SettingsAiMaxToolsPerReply" xml:space="preserve"><value>单次回复工具数</value></data>
+  <data name="SettingsAiInlineExcludedHosts" xml:space="preserve"><value>行内任务例外主机</value></data>
+  <data name="SettingsAiCompletionExcludedHosts" xml:space="preserve"><value>补全例外主机</value></data>
+  <data name="SettingsAiExcludedHostsHint" xml:space="preserve"><value>输入主机 ID，多个用逗号分隔</value></data>
+  <data name="SettingsAiAdvanced" xml:space="preserve"><value>高级设置</value></data>
+  <data name="SettingsDiscard" xml:space="preserve"><value>放弃</value></data>
+  <data name="SettingsUnsavedChanges" xml:space="preserve"><value>有未保存的修改</value></data>
+  <data name="SettingsUnsavedSection" xml:space="preserve"><value>此分区有未保存的修改</value></data>
+  <data name="SettingsWindowTheme" xml:space="preserve"><value>主题颜色</value></data>
+  <data name="SettingsThemeLight" xml:space="preserve"><value>浅色</value></data>
+  <data name="SettingsThemeDark" xml:space="preserve"><value>深色</value></data>
+  <data name="SettingsLanguage" xml:space="preserve"><value>界面语言</value></data>
+  <data name="SettingsLanguageSystem" xml:space="preserve"><value>跟随系统</value></data>
+  <data name="SettingsTransparency" xml:space="preserve"><value>整体透明度</value></data>
+  <data name="SettingsUiFont" xml:space="preserve"><value>界面字体</value></data>
+  <data name="SettingsUiFontSize" xml:space="preserve"><value>界面字号</value></data>
+  <data name="SettingsTerminalFont" xml:space="preserve"><value>终端等宽字体</value></data>
+  <data name="SettingsTerminalFontSize" xml:space="preserve"><value>终端字号</value></data>
+  <data name="SettingsUiFontPreview" xml:space="preserve"><value>远程桌面 Remote desktop 0123456789</value></data>
+  <data name="SettingsFontDefault" xml:space="preserve"><value>系统默认（{0}）</value></data>
+  <data name="SettingsFontMissing" xml:space="preserve"><value>字体 {0} 不可用，当前使用 {1}。</value></data>
+  <data name="SettingsTransparencyUnavailable" xml:space="preserve"><value>透明效果不可用</value></data>
+  <data name="SettingsTransparencyFallback" xml:space="preserve"><value>当前系统无法合成透明窗口。已保存的偏好会保留，界面使用不透明背景。</value></data>
+  <data name="SettingsStartup" xml:space="preserve"><value>启动与外观</value></data>
+  <data name="SettingsShortcut" xml:space="preserve"><value>快速启动搜索快捷键</value></data>
+  <data name="SettingsShortcutReset" xml:space="preserve"><value>恢复默认</value></data>
+  <data name="SettingsShortcutScopeGlobal" xml:space="preserve"><value>Remote 运行期间可跨应用使用。</value></data>
+  <data name="SettingsShortcutScopeWindow" xml:space="preserve"><value>Remote 窗口获得焦点时可用。</value></data>
+  <data name="SettingsShortcutCapture" xml:space="preserve"><value>按下组合键。按 Esc 取消。</value></data>
+  <data name="SettingsShortcutPending" xml:space="preserve"><value>保存后应用此组合键。</value></data>
+  <data name="SettingsShortcutActive" xml:space="preserve"><value>已生效</value></data>
+  <data name="SettingsShortcutConflict" xml:space="preserve"><value>此组合键已被其他应用占用。</value></data>
+  <data name="SettingsShortcutRegistrationFailed" xml:space="preserve"><value>无法注册此组合键。</value></data>
+  <data name="SettingsShortcutPersistenceUncertain" xml:space="preserve"><value>新快捷键未注册且旧设置未能恢复。新值可能已保存。请重启 Remote 确认。</value></data>
+  <data name="SettingsShortcutModifierRequired" xml:space="preserve"><value>请至少包含一个修饰键。</value></data>
+  <data name="SettingsLaunchAtLogin" xml:space="preserve"><value>登录时启动</value></data>
+  <data name="SettingsLaunchAtLoginEnabled" xml:space="preserve"><value>此用户登录后将自动启动。</value></data>
+  <data name="SettingsLaunchAtLoginDisabled" xml:space="preserve"><value>已关闭</value></data>
+  <data name="SettingsLaunchAtLoginDisabledBySystem" xml:space="preserve"><value>已被系统启动设置禁用。</value></data>
+  <data name="SettingsLaunchAtLoginUnavailable" xml:space="preserve"><value>启动项注册不可用。</value></data>
+  <data name="SettingsLaunchAtLoginUpdateFailed" xml:space="preserve"><value>无法更新启动设置。</value></data>
+  <data name="SettingsErrorTitle" xml:space="preserve"><value>设置不可用</value></data>
+  <data name="SettingsSaveFailed" xml:space="preserve"><value>设置保存失败。</value></data>
+  <data name="SettingsLoadFailed" xml:space="preserve"><value>无法读取已保存的外观设置。</value></data>
+  <data name="UnavailableFeature" xml:space="preserve"><value>当前版本暂不可用</value></data>
+  <data name="HostsTitle" xml:space="preserve"><value>主机</value></data>
+  <data name="SearchHostsLabel" xml:space="preserve"><value>搜索主机</value></data>
+  <data name="SearchHostsPlaceholder" xml:space="preserve"><value>搜索名称、地址或标签</value></data>
+  <data name="ClearSearch" xml:space="preserve"><value>清除搜索</value></data>
+  <data name="SortHosts" xml:space="preserve"><value>主机排序</value></data>
+  <data name="SortByName" xml:space="preserve"><value>按名称排序</value></data>
+  <data name="SortByRecent" xml:space="preserve"><value>按最近连接排序</value></data>
+  <data name="ImportHosts" xml:space="preserve"><value>导入主机</value></data>
+  <data name="ImportUnavailable" xml:space="preserve"><value>当前版本暂不提供导入</value></data>
+  <data name="NewHost" xml:space="preserve"><value>新建主机</value></data>
+  <data name="HostGroups" xml:space="preserve"><value>主机分组</value></data>
+  <data name="AllHosts" xml:space="preserve"><value>全部</value></data>
+  <data name="GroupWithCount" xml:space="preserve"><value>{0} {1}</value></data>
+  <data name="ConnectionsUnavailable" xml:space="preserve"><value>当前版本暂不提供连接</value></data>
+  <data name="HostCards" xml:space="preserve"><value>主机卡片</value></data>
+  <data name="HostCardAccessible" xml:space="preserve"><value>{0}，{1}，{2}</value></data>
+  <data name="LoadingHosts" xml:space="preserve"><value>正在加载主机</value></data>
+  <data name="LoadingHostsDescription" xml:space="preserve"><value>正在读取本地主机库。</value></data>
+  <data name="NoHosts" xml:space="preserve"><value>暂无主机</value></data>
+  <data name="NoHostsDescription" xml:space="preserve"><value>新建第一台主机以开始建立主机库。</value></data>
+  <data name="NoMatches" xml:space="preserve"><value>没有匹配的主机</value></data>
+  <data name="NoMatchesDescription" xml:space="preserve"><value>尝试其他名称、地址或标签。</value></data>
+  <data name="Retry" xml:space="preserve"><value>重试</value></data>
+  <data name="LoadError" xml:space="preserve"><value>无法加载主机。{0}</value></data>
+  <data name="HostOperationError" xml:space="preserve"><value>主机操作失败。{0}</value></data>
+  <data name="RevisionConflict" xml:space="preserve"><value>此主机已在此窗口外更改，列表已刷新，请重试。</value></data>
+  <data name="EditConflict" xml:space="preserve"><value>此主机已在此窗口外更改。请先重新加载最新版本再保存。</value></data>
+  <data name="ReloadHostError" xml:space="preserve"><value>无法加载最新的主机数据。{0}</value></data>
+  <data name="HostDeleted" xml:space="preserve"><value>此主机已被删除。</value></data>
+  <data name="DeleteConflict" xml:space="preserve"><value>此主机已在此窗口外更改。已加载最新版本，请再次确认删除。</value></data>
+  <data name="DeleteLatest" xml:space="preserve"><value>删除最新版本</value></data>
+  <data name="CopyHostName" xml:space="preserve"><value>{0} 副本</value></data>
+  <data name="Connect" xml:space="preserve"><value>连接</value></data>
+  <data name="ConnectHost" xml:space="preserve"><value>连接 {0}</value></data>
+  <data name="ConnectUnavailable" xml:space="preserve"><value>当前版本暂不提供连接</value></data>
+  <data name="MoreActions" xml:space="preserve"><value>{0} 的更多操作</value></data>
+  <data name="More" xml:space="preserve"><value>更多</value></data>
+  <data name="Edit" xml:space="preserve"><value>编辑</value></data>
+  <data name="EditHost" xml:space="preserve"><value>编辑 {0}</value></data>
+  <data name="Duplicate" xml:space="preserve"><value>复制</value></data>
+  <data name="DuplicateHost" xml:space="preserve"><value>复制 {0}</value></data>
+  <data name="Pin" xml:space="preserve"><value>置顶</value></data>
+  <data name="Unpin" xml:space="preserve"><value>取消置顶</value></data>
+  <data name="PinHost" xml:space="preserve"><value>置顶 {0}</value></data>
+  <data name="UnpinHost" xml:space="preserve"><value>取消置顶 {0}</value></data>
+  <data name="Pinned" xml:space="preserve"><value>已置顶</value></data>
+  <data name="Delete" xml:space="preserve"><value>删除</value></data>
+  <data name="DeleteHost" xml:space="preserve"><value>删除 {0}</value></data>
+  <data name="DeleteHostTitle" xml:space="preserve"><value>删除 {0}？</value></data>
+  <data name="DeleteHostDescription" xml:space="preserve"><value>这将移除已保存的主机配置，且无法撤销。</value></data>
+  <data name="DeleteHostSessionsImpact" xml:space="preserve"><value>删除此主机前将关闭该主机的活动会话。</value></data>
+  <data name="DeleteNoActiveSessions" xml:space="preserve"><value>无活动会话</value></data>
+  <data name="DeleteActiveSessions" xml:space="preserve"><value>{0} 个活动会话</value></data>
+  <data name="DeleteSessionsError" xml:space="preserve"><value>主机未删除。部分会话无法关闭。{0}</value></data>
+  <data name="DeleteSessionsRemaining" xml:space="preserve"><value>主机未删除。仍有会话处于打开状态。</value></data>
+  <data name="Cancel" xml:space="preserve"><value>取消</value></data>
+  <data name="Reload" xml:space="preserve"><value>重新加载</value></data>
+  <data name="Save" xml:space="preserve"><value>保存</value></data>
+  <data name="CreateHostTitle" xml:space="preserve"><value>新建主机</value></data>
+  <data name="EditHostTitle" xml:space="preserve"><value>编辑主机</value></data>
+  <data name="Name" xml:space="preserve"><value>名称</value></data>
+  <data name="Address" xml:space="preserve"><value>地址</value></data>
+  <data name="AddressPlaceholder" xml:space="preserve"><value>主机名或 IP 地址</value></data>
+  <data name="Port" xml:space="preserve"><value>端口</value></data>
+  <data name="Username" xml:space="preserve"><value>用户名</value></data>
+  <data name="Protocol" xml:space="preserve"><value>协议</value></data>
+  <data name="Group" xml:space="preserve"><value>分组</value></data>
+  <data name="GroupNone" xml:space="preserve"><value>不分组</value></data>
+  <data name="GroupNew" xml:space="preserve"><value>新建分组</value></data>
+  <data name="GroupPath" xml:space="preserve"><value>新分组路径</value></data>
+  <data name="GroupPathPlaceholder" xml:space="preserve"><value>生产环境/Web</value></data>
+  <data name="Tags" xml:space="preserve"><value>标签</value></data>
+  <data name="TagsPlaceholder" xml:space="preserve"><value>多个标签用逗号分隔</value></data>
+  <data name="Notes" xml:space="preserve"><value>备注</value></data>
+  <data name="NameRequired" xml:space="preserve"><value>请输入名称。</value></data>
+  <data name="AddressRequired" xml:space="preserve"><value>请输入地址。</value></data>
+  <data name="AddressInvalid" xml:space="preserve"><value>请输入不含空格和 URL 协议的主机名或 IP 地址。</value></data>
+  <data name="UsernameRequired" xml:space="preserve"><value>请输入用户名。</value></data>
+  <data name="PortInvalid" xml:space="preserve"><value>请输入 1 到 65535 之间的端口。</value></data>
+  <data name="ValueTooLong" xml:space="preserve"><value>请输入更短的值。</value></data>
+  <data name="ValueInvalid" xml:space="preserve"><value>请输入有效值。</value></data>
+  <data name="SaveHostError" xml:space="preserve"><value>主机无法保存。{0}</value></data>
+  <data name="HostSaveCleanupPending" xml:space="preserve"><value>主机已保存，部分已保存凭据仍待清理。{0}</value></data>
+  <data name="HostDeleteCleanupPending" xml:space="preserve"><value>主机已删除，部分已保存凭据仍待清理。{0}</value></data>
+  <data name="CredentialCleanupPending" xml:space="preserve"><value>部分已保存凭据仍待清理。{0}</value></data>
+  <data name="CredentialCleanupRecoveryError" xml:space="preserve"><value>无法清理已保存凭据，请稍后重试。</value></data>
+  <data name="Saving" xml:space="preserve"><value>正在保存</value></data>
+  <data name="HostNameSubject" xml:space="preserve"><value>主机</value></data>
+  <data name="SessionCreated" xml:space="preserve"><value>准备连接</value></data>
+  <data name="SessionCreatedDescription" xml:space="preserve"><value>打开 SSH 连接以启动此终端。</value></data>
+  <data name="SessionAwaitingCredentials" xml:space="preserve"><value>等待凭据</value></data>
+  <data name="SessionAwaitingCredentialsDescription" xml:space="preserve"><value>请输入所需凭据以继续。</value></data>
+  <data name="SessionConnecting" xml:space="preserve"><value>正在连接</value></data>
+  <data name="SessionConnectingDescription" xml:space="preserve"><value>正在打开 SSH 连接。</value></data>
+  <data name="SessionReconnecting" xml:space="preserve"><value>正在重连</value></data>
+  <data name="SessionReconnectingDescription" xml:space="preserve"><value>正在恢复连接和当前窗格布局。</value></data>
+  <data name="SessionVerifyingHostKey" xml:space="preserve"><value>正在检查主机</value></data>
+  <data name="SessionVerifyingHostKeyDescription" xml:space="preserve"><value>继续前正在验证服务器身份。</value></data>
+  <data name="SessionAwaitingHostKey" xml:space="preserve"><value>确认主机密钥</value></data>
+  <data name="SessionAwaitingHostKeyDescription" xml:space="preserve"><value>请核对指纹后再继续连接。</value></data>
+  <data name="SessionAuthenticating" xml:space="preserve"><value>正在登录</value></data>
+  <data name="SessionAuthenticatingDescription" xml:space="preserve"><value>正在与 SSH 服务器进行身份验证。</value></data>
+  <data name="SessionConnected" xml:space="preserve"><value>已连接</value></data>
+  <data name="SessionDisconnected" xml:space="preserve"><value>已断开</value></data>
+  <data name="SessionDisconnectedDescription" xml:space="preserve"><value>连接已结束。重连后可继续使用当前窗格。</value></data>
+  <data name="SessionFailed" xml:space="preserve"><value>连接失败</value></data>
+  <data name="SessionCanceled" xml:space="preserve"><value>连接已取消</value></data>
+  <data name="SessionCanceledDescription" xml:space="preserve"><value>连接尝试已取消。</value></data>
+  <data name="SessionClosed" xml:space="preserve"><value>会话已关闭</value></data>
+  <data name="SessionClosedDescription" xml:space="preserve"><value>此终端会话已结束。</value></data>
+  <data name="PaneConnected" xml:space="preserve"><value>已连接</value></data>
+  <data name="PaneDisconnected" xml:space="preserve"><value>已断开</value></data>
+  <data name="PaneFailed" xml:space="preserve"><value>失败</value></data>
+  <data name="PaneCanceled" xml:space="preserve"><value>已取消</value></data>
+  <data name="PaneClosed" xml:space="preserve"><value>已关闭</value></data>
+  <data name="PaneConnecting" xml:space="preserve"><value>正在连接</value></data>
+  <data name="ConnectionAuthenticationFailed" xml:space="preserve"><value>身份验证失败。请检查用户名和凭据。</value></data>
+  <data name="ConnectionHostKeyRejected" xml:space="preserve"><value>SSH 主机密钥已被拒绝。</value></data>
+  <data name="ConnectionHostKeyUnavailable" xml:space="preserve"><value>SSH 主机密钥验证不可用。</value></data>
+  <data name="ConnectionPrivateKeyFailed" xml:space="preserve"><value>无法加载私钥。</value></data>
+  <data name="ConnectionTimedOut" xml:space="preserve"><value>SSH 连接超时。</value></data>
+  <data name="ConnectionProtocolFailed" xml:space="preserve"><value>SSH 服务器返回了意外的协议响应。</value></data>
+  <data name="ConnectionConfigurationFailed" xml:space="preserve"><value>SSH 主机配置不完整或无效。</value></data>
+  <data name="ConnectionDisconnected" xml:space="preserve"><value>SSH 连接已关闭。</value></data>
+  <data name="ConnectionNetworkFailed" xml:space="preserve"><value>无法访问 SSH 服务器。</value></data>
+  <data name="ConnectionRecordError" xml:space="preserve"><value>无法更新连接历史。{0}</value></data>
+  <data name="SessionCloseError" xml:space="preserve"><value>无法关闭终端会话。{0}</value></data>
+  <data name="ClosePaneError" xml:space="preserve"><value>无法关闭终端窗格。{0}</value></data>
+  <data name="SplitPaneError" xml:space="preserve"><value>无法分屏终端。{0}</value></data>
+  <data name="TerminalOperationError" xml:space="preserve"><value>终端操作失败。{0}</value></data>
+  <data name="WorkspaceCloseError" xml:space="preserve"><value>无法完整关闭工作区。{0}</value></data>
+  <data name="CloseWindowErrorTitle" xml:space="preserve"><value>关闭失败</value></data>
+  <data name="SessionTabTitle" xml:space="preserve"><value>{0}（{1}）</value></data>
+  <data name="SessionTabAccessible" xml:space="preserve"><value>{0}，{1}，{2}，{3} 个终端窗格</value></data>
+  <data name="SessionSplitAccessible" xml:space="preserve"><value>终端分屏</value></data>
+  <data name="TerminalPaneAccessible" xml:space="preserve"><value>{0} 终端，{1}</value></data>
+  <data name="CloseTerminal" xml:space="preserve"><value>关闭 {0} 终端</value></data>
+  <data name="CloseTerminalAction" xml:space="preserve"><value>关闭终端</value></data>
+  <data name="SplitSession" xml:space="preserve"><value>终端分屏</value></data>
+  <data name="SplitRight" xml:space="preserve"><value>向右分屏</value></data>
+  <data name="SplitDown" xml:space="preserve"><value>向下分屏</value></data>
+  <data name="SessionMonitor" xml:space="preserve"><value>服务监控</value></data>
+  <data name="SessionMonitorConnected" xml:space="preserve"><value>已连接</value></data>
+  <data name="SessionMonitorDisconnected" xml:space="preserve"><value>未连接</value></data>
+  <data name="SessionMonitorWaiting" xml:space="preserve"><value>等待连接</value></data>
+  <data name="SessionMonitorSampling" xml:space="preserve"><value>正在采样</value></data>
+  <data name="SessionMonitorUpdating" xml:space="preserve"><value>正在更新</value></data>
+  <data name="SessionMonitorLive" xml:space="preserve"><value>实时</value></data>
+  <data name="SessionMonitorPartial" xml:space="preserve"><value>部分指标不可用</value></data>
+  <data name="SessionMonitorPaused" xml:space="preserve"><value>采样已暂停</value></data>
+  <data name="SessionMonitorStale" xml:space="preserve"><value>数据已过期</value></data>
+  <data name="SessionMonitorFailed" xml:space="preserve"><value>采样失败</value></data>
+  <data name="SessionMonitorSamplingUnavailable" xml:space="preserve"><value>指标不可用</value></data>
+  <data name="SessionMonitorUnsupported" xml:space="preserve"><value>当前会话不支持监控</value></data>
+  <data name="SessionMonitorConnectionFailed" xml:space="preserve"><value>连接失败</value></data>
+  <data name="SessionMonitorConnectionCanceled" xml:space="preserve"><value>连接已取消</value></data>
+  <data name="SessionMonitorNoData" xml:space="preserve"><value>暂无数据</value></data>
+  <data name="SessionMonitorNoSample" xml:space="preserve"><value>尚未采样</value></data>
+  <data name="SessionMonitorSampledAt" xml:space="preserve"><value>采样 {0}</value></data>
+  <data name="SessionMonitorPermissionDenied" xml:space="preserve"><value>权限不足</value></data>
+  <data name="SessionMonitorTimedOut" xml:space="preserve"><value>请求超时</value></data>
+  <data name="SessionMonitorMalformed" xml:space="preserve"><value>返回数据异常</value></data>
+  <data name="SessionMonitorUnavailable" xml:space="preserve"><value>不可用</value></data>
+  <data name="SessionMonitorCpu" xml:space="preserve"><value>CPU</value></data>
+  <data name="SessionMonitorMemory" xml:space="preserve"><value>内存</value></data>
+  <data name="SessionMonitorSwap" xml:space="preserve"><value>交换</value></data>
+  <data name="SessionMonitorCpuAndMemory" xml:space="preserve"><value>CPU 和内存</value></data>
+  <data name="SessionMonitorUptimeValue" xml:space="preserve"><value>{0} 天 {1} 小时</value></data>
+  <data name="SessionMonitorCores" xml:space="preserve"><value>{0} 核</value></data>
+  <data name="SessionMonitorProcess" xml:space="preserve"><value>进程</value></data>
+  <data name="SessionMonitorNetwork" xml:space="preserve"><value>网络</value></data>
+  <data name="SessionMonitorReceived" xml:space="preserve"><value>接收</value></data>
+  <data name="SessionMonitorTransmitted" xml:space="preserve"><value>发送</value></data>
+  <data name="SessionMonitorDisk" xml:space="preserve"><value>磁盘</value></data>
+  <data name="SessionMonitorDiskUsage" xml:space="preserve"><value>已用 / 总量</value></data>
+  <data name="SessionMonitorNoTrend" xml:space="preserve"><value>暂无趋势数据</value></data>
+  <data name="SessionDocker" xml:space="preserve"><value>Docker 容器</value></data>
+  <data name="DockerWindowTitle" xml:space="preserve"><value>Docker / {0}</value></data>
+  <data name="DockerHeading" xml:space="preserve"><value>容器</value></data>
+  <data name="DockerContainerCount" xml:space="preserve"><value>{0} 个</value></data>
+  <data name="DockerRunningCount" xml:space="preserve"><value>{0} 运行中</value></data>
+  <data name="DockerStoppedCount" xml:space="preserve"><value>{0} 已停止</value></data>
+  <data name="DockerNameColumn" xml:space="preserve"><value>容器名称</value></data>
+  <data name="DockerStateColumn" xml:space="preserve"><value>状态</value></data>
+  <data name="DockerImageColumn" xml:space="preserve"><value>镜像</value></data>
+  <data name="DockerPortsColumn" xml:space="preserve"><value>端口映射</value></data>
+  <data name="DockerTableCaption" xml:space="preserve"><value>容器列表</value></data>
+  <data name="DockerEmpty" xml:space="preserve"><value>没有容器</value></data>
+  <data name="DockerLoading" xml:space="preserve"><value>正在加载容器</value></data>
+  <data name="DockerWaitingForConnection" xml:space="preserve"><value>等待 SSH 连接</value></data>
+  <data name="DockerSessionUnavailable" xml:space="preserve"><value>SSH 会话不可用</value></data>
+  <data name="DockerUnsupported" xml:space="preserve"><value>当前连接不支持 Docker</value></data>
+  <data name="DockerUnavailable" xml:space="preserve"><value>Docker 不可用</value></data>
+  <data name="DockerPermissionDenied" xml:space="preserve"><value>无权访问 Docker</value></data>
+  <data name="DockerTimedOut" xml:space="preserve"><value>Docker 请求超时</value></data>
+  <data name="DockerMalformedOutput" xml:space="preserve"><value>Docker 返回数据异常</value></data>
+  <data name="DockerFailed" xml:space="preserve"><value>Docker 容器加载失败</value></data>
+  <data name="DockerRunning" xml:space="preserve"><value>运行中</value></data>
+  <data name="DockerStopped" xml:space="preserve"><value>已停止</value></data>
+  <data name="DockerPaused" xml:space="preserve"><value>已暂停</value></data>
+  <data name="DockerRestarting" xml:space="preserve"><value>正在重启</value></data>
+  <data name="DockerRemoving" xml:space="preserve"><value>正在移除</value></data>
+  <data name="DockerUnknownState" xml:space="preserve"><value>未知状态</value></data>
+  <data name="DockerUnmappedPorts" xml:space="preserve"><value>未映射</value></data>
+  <data name="DockerEnter" xml:space="preserve"><value>进入容器</value></data>
+  <data name="DockerTerminalTitle" xml:space="preserve"><value>容器终端 / {0}</value></data>
+  <data name="DockerTerminalOpening" xml:space="preserve"><value>正在打开容器终端</value></data>
+  <data name="DockerTerminalEnded" xml:space="preserve"><value>容器终端已结束</value></data>
+  <data name="DockerTerminalNotRunning" xml:space="preserve"><value>容器已停止运行</value></data>
+  <data name="DockerTerminalTimedOut" xml:space="preserve"><value>打开容器终端超时</value></data>
+  <data name="DockerTerminalFailed" xml:space="preserve"><value>容器终端出错</value></data>
+  <data name="DockerDetails" xml:space="preserve"><value>详细信息</value></data>
+  <data name="DockerLogs" xml:space="preserve"><value>日志</value></data>
+  <data name="DockerStart" xml:space="preserve"><value>启动</value></data>
+  <data name="DockerStop" xml:space="preserve"><value>停止</value></data>
+  <data name="DockerRestart" xml:space="preserve"><value>重启</value></data>
+  <data name="DockerDelete" xml:space="preserve"><value>删除</value></data>
+  <data name="DockerDetailsWindowTitle" xml:space="preserve"><value>详细信息 / {0}</value></data>
+  <data name="DockerLogsWindowTitle" xml:space="preserve"><value>容器日志 / {0}</value></data>
+  <data name="DockerDetailsCaption" xml:space="preserve"><value>容器详细信息</value></data>
+  <data name="DockerLogsCaption" xml:space="preserve"><value>容器日志</value></data>
+  <data name="DockerDetailsRuntime" xml:space="preserve"><value>运行配置</value></data>
+  <data name="DockerDetailsNetwork" xml:space="preserve"><value>网络与存储</value></data>
+  <data name="DockerDetailsContainerId" xml:space="preserve"><value>容器 ID</value></data>
+  <data name="DockerDetailsImage" xml:space="preserve"><value>镜像</value></data>
+  <data name="DockerDetailsUser" xml:space="preserve"><value>用户</value></data>
+  <data name="DockerDetailsRestartCount" xml:space="preserve"><value>重启次数</value></data>
+  <data name="DockerDetailsHost" xml:space="preserve"><value>主机</value></data>
+  <data name="DockerDetailsPorts" xml:space="preserve"><value>端口映射</value></data>
+  <data name="DockerDetailsWorkingDirectory" xml:space="preserve"><value>工作目录</value></data>
+  <data name="DockerDetailsMounts" xml:space="preserve"><value>卷挂载</value></data>
+  <data name="DockerValueUnavailable" xml:space="preserve"><value>不可用</value></data>
+  <data name="DockerNoMounts" xml:space="preserve"><value>未挂载</value></data>
+  <data name="DockerLogCardTitle" xml:space="preserve"><value>{0}.log</value></data>
+  <data name="DockerCopyLogs" xml:space="preserve"><value>复制日志</value></data>
+  <data name="DockerCopied" xml:space="preserve"><value>已复制</value></data>
+  <data name="DockerCopyFailed" xml:space="preserve"><value>复制失败</value></data>
+  <data name="DockerDetailsLoading" xml:space="preserve"><value>正在加载容器详细信息</value></data>
+  <data name="DockerLogsLoading" xml:space="preserve"><value>正在加载日志</value></data>
+  <data name="DockerDetailsFailed" xml:space="preserve"><value>容器详细信息加载失败</value></data>
+  <data name="DockerLogsFailed" xml:space="preserve"><value>容器日志加载失败</value></data>
+  <data name="DockerLogsEmpty" xml:space="preserve"><value>暂无日志</value></data>
+  <data name="DockerLogsTruncated" xml:space="preserve"><value>日志已截断</value></data>
+  <data name="DockerContainerMissing" xml:space="preserve"><value>容器不存在</value></data>
+  <data name="DockerActionInProgress" xml:space="preserve"><value>{0}进行中</value></data>
+  <data name="DockerStartCompleted" xml:space="preserve"><value>容器已启动</value></data>
+  <data name="DockerStopCompleted" xml:space="preserve"><value>容器已停止</value></data>
+  <data name="DockerRestartCompleted" xml:space="preserve"><value>容器已重启</value></data>
+  <data name="DockerDeleteCompleted" xml:space="preserve"><value>容器已删除</value></data>
+  <data name="DockerActionStateMismatch" xml:space="preserve"><value>{0}已完成。当前状态为 {1}。</value></data>
+  <data name="DockerDeleteRunning" xml:space="preserve"><value>容器正在运行。请先手动停止容器，再执行删除。</value></data>
+  <data name="DockerActionTimedOut" xml:space="preserve"><value>Docker 未及时响应。容器列表已刷新，请核对当前状态后再试。</value></data>
+  <data name="DockerActionFailed" xml:space="preserve"><value>Docker 操作失败。容器列表已刷新。</value></data>
+  <data name="DockerActionRefreshFailed" xml:space="preserve"><value>无法确认容器当前状态，请刷新后重试。</value></data>
+  <data name="DockerDeleteTitle" xml:space="preserve"><value>删除 {0}？</value></data>
+  <data name="DockerDeleteImpact" xml:space="preserve"><value>将移除 {0} 及其可写层。此操作不可撤销。</value></data>
+  <data name="SessionFiles" xml:space="preserve"><value>远程文件</value></data>
+  <data name="SessionFilesUnavailable" xml:space="preserve"><value>远程文件未接入</value></data>
+  <data name="SessionTransfersUnavailable" xml:space="preserve"><value>传输列表未接入</value></data>
+  <data name="Reconnect" xml:space="preserve"><value>重新连接</value></data>
+  <data name="DismissNotice" xml:space="preserve"><value>关闭提示</value></data>
+  <data name="PasswordPromptTitle" xml:space="preserve"><value>{0}@{1} 的密码</value></data>
+  <data name="PassphrasePromptTitle" xml:space="preserve"><value>{0}@{1} 的私钥口令</value></data>
+  <data name="Password" xml:space="preserve"><value>密码</value></data>
+  <data name="PrivateKeyPassphrase" xml:space="preserve"><value>私钥口令</value></data>
+  <data name="CredentialPromptDescription" xml:space="preserve"><value>此凭据仅用于当前连接尝试。</value></data>
+  <data name="CredentialStoreUnavailable" xml:space="preserve"><value>系统凭据库不可用。{0}</value></data>
+  <data name="SecretStoreLocked" xml:space="preserve"><value>凭据库已锁定。</value></data>
+  <data name="SecretStoreAccessDenied" xml:space="preserve"><value>访问被拒绝。</value></data>
+  <data name="SecretStoreUnavailable" xml:space="preserve"><value>无法访问凭据库。</value></data>
+  <data name="SecretStoreWrite" xml:space="preserve"><value>无法保存凭据。</value></data>
+  <data name="SecretStoreDelete" xml:space="preserve"><value>无法删除凭据。</value></data>
+  <data name="SecretStoreRead" xml:space="preserve"><value>无法读取凭据。</value></data>
+  <data name="CredentialReferenceMissing" xml:space="preserve"><value>已保存的凭据不存在。请输入本次连接使用的凭据。</value></data>
+  <data name="HostKeyUnknownTitle" xml:space="preserve"><value>确认此 SSH 主机</value></data>
+  <data name="HostKeyChangedTitle" xml:space="preserve"><value>SSH 主机密钥已变化</value></data>
+  <data name="HostKeyUnknownDescription" xml:space="preserve"><value>信任此主机前请核对指纹。</value></data>
+  <data name="HostKeyChangedDescription" xml:space="preserve"><value>此密钥与受信任记录不同。替换后才可继续连接。</value></data>
+  <data name="TrustHostKey" xml:space="preserve"><value>记住并连接</value></data>
+  <data name="TrustHostKeyOnce" xml:space="preserve"><value>仅本次信任</value></data>
+  <data name="ReplaceHostKey" xml:space="preserve"><value>替换并连接</value></data>
+  <data name="RejectHostKey" xml:space="preserve"><value>拒绝</value></data>
+  <data name="HostKeyEndpoint" xml:space="preserve"><value>端点</value></data>
+  <data name="HostKeyAlgorithm" xml:space="preserve"><value>算法</value></data>
+  <data name="HostKeyFingerprint" xml:space="preserve"><value>指纹</value></data>
+  <data name="PreviousHostKeyFingerprint" xml:space="preserve"><value>原指纹</value></data>
+  <data name="SshAuthentication" xml:space="preserve"><value>认证方式</value></data>
+  <data name="AuthenticationPassword" xml:space="preserve"><value>密码</value></data>
+  <data name="AuthenticationPrivateKey" xml:space="preserve"><value>私钥</value></data>
+  <data name="CredentialStrategyLabel" xml:space="preserve"><value>凭据</value></data>
+  <data name="CredentialAskEveryTime" xml:space="preserve"><value>每次询问</value></data>
+  <data name="CredentialStoredReference" xml:space="preserve"><value>保存密码</value></data>
+  <data name="CredentialReferenceLabel" xml:space="preserve"><value>密码引用</value></data>
+  <data name="CredentialReferenceSaved" xml:space="preserve"><value>正在使用已保存的密码引用</value></data>
+  <data name="CredentialReferenceNotSaved" xml:space="preserve"><value>尚未保存密码引用</value></data>
+  <data name="PrivateKeyReferenceLabel" xml:space="preserve"><value>私钥文件</value></data>
+  <data name="PrivateKeyPassphraseReferenceLabel" xml:space="preserve"><value>口令引用</value></data>
+  <data name="PrivateKeyPassphraseSaved" xml:space="preserve"><value>正在使用已保存的口令引用</value></data>
+  <data name="PrivateKeyPassphraseNotSaved" xml:space="preserve"><value>尚未保存口令引用</value></data>
+  <data name="CredentialReferenceRequired" xml:space="preserve"><value>请选择已保存的密码引用。</value></data>
+  <data name="PrivateKeyReferenceRequired" xml:space="preserve"><value>请输入私钥文件路径。</value></data>
+  <data name="RdpUnavailable" xml:space="preserve"><value>当前版本暂不提供 RDP 会话。</value></data>
+  <data name="RdpTabAccessible" xml:space="preserve"><value>{0}，{1}，{2} RDP 会话</value></data>
+  <data name="RdpReady" xml:space="preserve"><value>RDP 已就绪</value></data>
+  <data name="RdpReadyDescription" xml:space="preserve"><value>远程桌面会话尚未启动。</value></data>
+  <data name="RdpConnecting" xml:space="preserve"><value>正在连接</value></data>
+  <data name="RdpConnectingDescription" xml:space="preserve"><value>正在建立远程桌面连接。</value></data>
+  <data name="RdpConnected" xml:space="preserve"><value>已连接</value></data>
+  <data name="RdpWaitingForFrame" xml:space="preserve"><value>正在等待首个桌面画面。</value></data>
+  <data name="RdpDisconnecting" xml:space="preserve"><value>正在断开</value></data>
+  <data name="RdpDisconnectingDescription" xml:space="preserve"><value>正在关闭远程桌面连接。</value></data>
+  <data name="RdpDisconnected" xml:space="preserve"><value>已断开</value></data>
+  <data name="RdpDisconnectedDescription" xml:space="preserve"><value>远程桌面连接已结束。</value></data>
+  <data name="RdpFailed" xml:space="preserve"><value>失败</value></data>
+  <data name="RdpCancelled" xml:space="preserve"><value>连接已取消</value></data>
+  <data name="RdpCancelledDescription" xml:space="preserve"><value>远程桌面连接尝试已取消。</value></data>
+  <data name="RdpTimedOut" xml:space="preserve"><value>连接超时</value></data>
+  <data name="RdpTimedOutDescription" xml:space="preserve"><value>远程桌面连接未在限定时间内完成。</value></data>
+  <data name="RdpAuthenticationFailed" xml:space="preserve"><value>身份验证失败</value></data>
+  <data name="RdpAuthenticationFailedDescription" xml:space="preserve"><value>请检查账号、密码和域。</value></data>
+  <data name="RdpCertificateRejected" xml:space="preserve"><value>证书已拒绝</value></data>
+  <data name="RdpCertificateRejectedDescription" xml:space="preserve"><value>远程桌面连接已停止。</value></data>
+  <data name="RdpBackendUnavailable" xml:space="preserve"><value>RDP 组件不可用</value></data>
+  <data name="RdpBackendUnavailableDescription" xml:space="preserve"><value>远程桌面后端无法在此计算机上启动。</value></data>
+  <data name="RdpConfigurationFailed" xml:space="preserve"><value>RDP 配置无效</value></data>
+  <data name="RdpConfigurationFailedDescription" xml:space="preserve"><value>请检查主机、网关和桌面设置。</value></data>
+  <data name="RdpSessionFailed" xml:space="preserve"><value>远程桌面连接失败</value></data>
+  <data name="RdpSessionFailedDescription" xml:space="preserve"><value>远程桌面会话无法继续。</value></data>
+  <data name="RdpFrameUnavailable" xml:space="preserve"><value>桌面画面不可用</value></data>
+  <data name="RdpFrameUnavailableDescription" xml:space="preserve"><value>无法安全读取远程桌面画面。</value></data>
+  <data name="RdpInputReleaseFailed" xml:space="preserve"><value>无法释放远程输入</value></data>
+  <data name="RdpInputReleaseFailedDescription" xml:space="preserve"><value>远程桌面可能仍保持按键或鼠标按钮，请重新连接。</value></data>
+  <data name="RdpCleanupError" xml:space="preserve"><value>无法释放 RDP 连接，请重试。</value></data>
+  <data name="RdpConnectionRecordError" xml:space="preserve"><value>无法更新 RDP 连接历史。</value></data>
+  <data name="RdpDesktopCredentialTitle" xml:space="preserve"><value>{0}@{1} 的桌面密码</value></data>
+  <data name="RdpGatewayCredentialTitle" xml:space="preserve"><value>{0}@{1} 的网关密码</value></data>
+  <data name="RdpDesktopCertificateTitle" xml:space="preserve"><value>检查桌面证书</value></data>
+  <data name="RdpGatewayCertificateTitle" xml:space="preserve"><value>检查网关证书</value></data>
+  <data name="RdpDesktopCertificate" xml:space="preserve"><value>桌面</value></data>
+  <data name="RdpGatewayCertificate" xml:space="preserve"><value>网关</value></data>
+  <data name="RdpCertificatePurpose" xml:space="preserve"><value>用途</value></data>
+  <data name="RdpCertificateEndpoint" xml:space="preserve"><value>端点</value></data>
+  <data name="RdpCertificateName" xml:space="preserve"><value>名称</value></data>
+  <data name="RdpCertificateSubject" xml:space="preserve"><value>主题</value></data>
+  <data name="RdpCertificateIssuer" xml:space="preserve"><value>颁发者</value></data>
+  <data name="RdpCertificateValidityLabel" xml:space="preserve"><value>有效期</value></data>
+  <data name="RdpCertificateValidity" xml:space="preserve"><value>有效期 {0} 至 {1}</value></data>
+  <data name="RdpCertificateTrust" xml:space="preserve"><value>信任</value></data>
+  <data name="RdpCertificateFingerprint" xml:space="preserve"><value>指纹</value></data>
+  <data name="RdpCertificateChainTrusted" xml:space="preserve"><value>证书链受信任</value></data>
+  <data name="RdpCertificateChainUntrusted" xml:space="preserve"><value>证书链不受信任</value></data>
+  <data name="RdpCertificateHostnameMatches" xml:space="preserve"><value>主机名匹配</value></data>
+  <data name="RdpCertificateHostnameMismatch" xml:space="preserve"><value>主机名不匹配</value></data>
+  <data name="RdpCertificateWarning" xml:space="preserve"><value>此证书未完全受信任。核对端点和指纹后再接受。</value></data>
+  <data name="RdpAcceptCertificateOnce" xml:space="preserve"><value>仅本次接受</value></data>
+  <data name="RdpRejectCertificate" xml:space="preserve"><value>拒绝</value></data>
+  <data name="RdpFullscreen" xml:space="preserve"><value>RDP 全屏</value></data>
+  <data name="ExitRdpFullscreen" xml:space="preserve"><value>退出 RDP 全屏</value></data>
+  <data name="MinimizeWindow" xml:space="preserve"><value>最小化窗口</value></data>
+  <data name="RdpCombinationKeys" xml:space="preserve"><value>组合键</value></data>
+  <data name="RdpCtrlAltDel" xml:space="preserve"><value>Ctrl+Alt+Del</value></data>
+  <data name="RdpPaste" xml:space="preserve"><value>粘贴</value></data>
+  <data name="RdpPasteHint" xml:space="preserve"><value>粘贴本机剪贴板内容</value></data>
+  <data name="RdpPasteUnavailable" xml:space="preserve"><value>剪贴板通道尚未接通</value></data>
+  <data name="RdpPasteNoContent" xml:space="preserve"><value>剪贴板中没有文本或文件</value></data>
+  <data name="RdpPasteInvalidFiles" xml:space="preserve"><value>剪贴板文件不是本机文件或文件夹</value></data>
+  <data name="RdpPasteFocusRequired" xml:space="preserve"><value>请先让远程桌面获得焦点</value></data>
+  <data name="RdpPasteBusy" xml:space="preserve"><value>已有粘贴正在进行</value></data>
+  <data name="RdpPasteTimedOut" xml:space="preserve"><value>粘贴已超时</value></data>
+  <data name="RdpPasteFailed" xml:space="preserve"><value>粘贴失败</value></data>
+  <data name="RdpPasteRejected" xml:space="preserve"><value>远端拒绝了剪贴板内容</value></data>
+  <data name="RdpPasteTooLarge" xml:space="preserve"><value>剪贴板内容超过 RDP 限制</value></data>
+  <data name="RdpPasteShortcutFailed" xml:space="preserve"><value>无法发送粘贴快捷键</value></data>
+  <data name="RdpPasteCancellationFailed" xml:space="preserve"><value>无法取消剪贴板发布</value></data>
+  <data name="RdpCopy" xml:space="preserve"><value>复制</value></data>
+  <data name="RdpCopyHint" xml:space="preserve"><value>将远端选中的文本复制到本机</value></data>
+  <data name="RdpCopyUnavailable" xml:space="preserve"><value>远端文本复制不可用</value></data>
+  <data name="RdpCopyFocusRequired" xml:space="preserve"><value>回到远程桌面后再复制</value></data>
+  <data name="RdpCopyBusy" xml:space="preserve"><value>正在等待另一次远端复制</value></data>
+  <data name="RdpCopyWaiting" xml:space="preserve"><value>正在等待新的远端文本</value></data>
+  <data name="RdpCopyTimedOut" xml:space="preserve"><value>未收到新的复制内容</value></data>
+  <data name="RdpCopyFailed" xml:space="preserve"><value>无法复制远端文本</value></data>
+  <data name="RdpCopyCompleted" xml:space="preserve"><value>已复制远端文本</value></data>
+  <data name="RdpCopyShortcutFailed" xml:space="preserve"><value>无法发送复制快捷键</value></data>
+  <data name="RdpAutotype" xml:space="preserve"><value>模拟键入</value></data>
+  <data name="RdpAutotypeHint" xml:space="preserve"><value>将本机剪贴板文本键入当前远端输入框</value></data>
+  <data name="RdpAutotypeStopHint" xml:space="preserve"><value>正在模拟键入，按 Esc 停止</value></data>
+  <data name="RdpAutotypeUnavailable" xml:space="preserve"><value>远端键入不可用</value></data>
+  <data name="RdpAutotypeFocusRequired" xml:space="preserve"><value>回到远程桌面后再键入</value></data>
+  <data name="RdpAutotypeBusy" xml:space="preserve"><value>正在模拟键入</value></data>
+  <data name="RdpAutotypeNoText" xml:space="preserve"><value>剪贴板没有可键入的文本</value></data>
+  <data name="RdpAutotypeInvalidText" xml:space="preserve"><value>剪贴板文本包含不支持的控制字符</value></data>
+  <data name="RdpAutotypeConfirmTitle" xml:space="preserve"><value>键入剪贴板文本</value></data>
+  <data name="RdpAutotypeTarget" xml:space="preserve"><value>目标</value></data>
+  <data name="RdpAutotypeLength" xml:space="preserve"><value>文本长度</value></data>
+  <data name="RdpAutotypeInputs" xml:space="preserve"><value>输入效果</value></data>
+  <data name="RdpAutotypeInputBehavior" xml:space="preserve"><value>换行按 Enter 发送，Tab 按 Tab 发送。</value></data>
+  <data name="RdpAutotypeStart" xml:space="preserve"><value>开始</value></data>
+  <data name="RdpAutotypeProgress" xml:space="preserve"><value>已输入 {0}/{1} 个字符，按 Esc 停止</value></data>
+  <data name="RdpAutotypeCompleted" xml:space="preserve"><value>键入完成</value></data>
+  <data name="RdpAutotypeStopped" xml:space="preserve"><value>已停止，已输入 {0}/{1} 个字符</value></data>
+  <data name="RdpAutotypeQueueFull" xml:space="preserve"><value>远端输入队列已满，键入已停止</value></data>
+  <data name="RdpAutotypeFailed" xml:space="preserve"><value>无法继续键入</value></data>
+  <data name="RdpSaveFilesCount" xml:space="preserve"><value>保存 {0} 个文件</value></data>
+  <data name="RdpSaveFilesHint" xml:space="preserve"><value>将远端剪贴板文件保存到本机</value></data>
+  <data name="RdpSaveFilesCancelHint" xml:space="preserve"><value>正在保存，再次点击可取消</value></data>
+  <data name="RdpSaveFilesUnavailable" xml:space="preserve"><value>远端文件剪贴板不可用</value></data>
+  <data name="RdpSaveFilesNoFiles" xml:space="preserve"><value>当前没有可保存的远端剪贴板文件</value></data>
+  <data name="RdpSaveFilesCanceling" xml:space="preserve"><value>正在取消保存</value></data>
+  <data name="RdpSaveFilesFolderTitle" xml:space="preserve"><value>选择远端剪贴板文件的保存文件夹</value></data>
+  <data name="RdpSaveFilesInvalidDestination" xml:space="preserve"><value>所选保存文件夹无效</value></data>
+  <data name="RdpSaveFilesStale" xml:space="preserve"><value>远端剪贴板已变化，请重新复制文件</value></data>
+  <data name="RdpSaveFilesBusy" xml:space="preserve"><value>已有保存任务正在进行</value></data>
+  <data name="RdpSaveFilesReading" xml:space="preserve"><value>正在读取远端剪贴板文件</value></data>
+  <data name="RdpSaveFilesProgress" xml:space="preserve"><value>已保存 {0}/{1} 项 {2}</value></data>
+  <data name="RdpSaveFilesCompleted" xml:space="preserve"><value>已保存 {0}/{1} 项</value></data>
+  <data name="RdpSaveFilesPartial" xml:space="preserve"><value>已保存 {0}/{1} 项，部分项目需要处理</value></data>
+  <data name="RdpSaveFilesCanceledCount" xml:space="preserve"><value>已取消，已保存 {0}/{1} 项</value></data>
+  <data name="RdpSaveFilesCanceled" xml:space="preserve"><value>保存已取消</value></data>
+  <data name="RdpSaveFilesFailed" xml:space="preserve"><value>无法保存远端剪贴板文件</value></data>
+  <data name="RdpSaveFilesFormatUnavailable" xml:space="preserve"><value>远端剪贴板未提供文件列表</value></data>
+  <data name="RdpSaveFilesTooLarge" xml:space="preserve"><value>远端剪贴板内容超过支持上限</value></data>
+  <data name="RdpSaveFilesTimedOut" xml:space="preserve"><value>保存远端剪贴板文件超时</value></data>
+  <data name="RdpSaveFilesInvalidPath" xml:space="preserve"><value>远端剪贴板项目包含无效路径</value></data>
+  <data name="RdpSaveFilesConflict" xml:space="preserve"><value>目标位置已有同名文件</value></data>
+  <data name="RdpSaveFilesConflictTitle" xml:space="preserve"><value>选择同名文件处理方式</value></data>
+  <data name="RdpSaveFilesConflictDescription" xml:space="preserve"><value>目标文件夹中已有同名文件，请选择处理方式。</value></data>
+  <data name="RdpSaveFilesConflictSkip" xml:space="preserve"><value>跳过已有文件</value></data>
+  <data name="RdpSaveFilesConflictReplace" xml:space="preserve"><value>替换已有文件</value></data>
+  <data name="RdpSaveFilesConflictRename" xml:space="preserve"><value>保留两者</value></data>
+  <data name="RdpCaptureShortcuts" xml:space="preserve"><value>捕获系统快捷键</value></data>
+  <data name="RdpCaptureShortcutsHint" xml:space="preserve"><value>视口聚焦时把 Win、Alt+Tab 和 Ctrl+Esc 发往远端</value></data>
+  <data name="RdpKeyboardCaptureUnsupported" xml:space="preserve"><value>键盘捕获仅在 Windows 可用</value></data>
+  <data name="RdpKeyboardCaptureFailed" xml:space="preserve"><value>无法启用系统快捷键捕获。{0}</value></data>
+  <data name="RdpKeyboardCaptureReleaseFailed" xml:space="preserve"><value>无法解除系统快捷键捕获。{0}</value></data>
+  <data name="RdpSecureAttentionFailed" xml:space="preserve"><value>无法向远端发送安全注意组合</value></data>
+  <data name="SftpEntryUnavailable" xml:space="preserve"><value>此主机默认打开文件视图。</value></data>
+  <data name="Close" xml:space="preserve"><value>关闭</value></data>
+  <data name="Continue" xml:space="preserve"><value>继续</value></data>
+    <data name="ShowCredentialVisibility" xml:space="preserve"><value>显示凭据</value></data>
+    <data name="HideCredentialVisibility" xml:space="preserve"><value>隐藏凭据</value></data>
+  <data name="HostEditorForm" xml:space="preserve"><value>主机表单</value></data>
+  <data name="RdpDomain" xml:space="preserve"><value>域</value></data>
+  <data name="GroupPlaceholder" xml:space="preserve"><value>选择或输入分组</value></data>
+  <data name="NoMatchingGroups" xml:space="preserve"><value>没有匹配的分组</value></data>
+  <data name="LoginPasswordKeep" xml:space="preserve"><value>留空沿用已保存密码</value></data>
+  <data name="LoginPasswordRequired" xml:space="preserve"><value>请输入密码</value></data>
+  <data name="GroupPathInvalid" xml:space="preserve"><value>请输入有效的分组路径</value></data>
+  <data name="ImportFromFile" xml:space="preserve"><value>从文件导入</value></data>
+  <data name="ImportSources" xml:space="preserve"><value>导入来源</value></data>
+  <data name="ImportSourceUnavailable" xml:space="preserve"><value>{0} 尚未接入</value></data>
+  <data name="ImportFilePickerTitle" xml:space="preserve"><value>选择导入文件</value></data>
+  <data name="ImportOpenSshFolderTitle" xml:space="preserve"><value>选择 OpenSSH 配置目录</value></data>
+  <data name="ImportPickerError" xml:space="preserve"><value>无法打开文件选择器</value></data>
+  <data name="ImportSelectionUnreadable" xml:space="preserve"><value>无法读取所选文件</value></data>
+  <data name="ImportPreviewFailed" xml:space="preserve"><value>无法读取导入内容</value></data>
+  <data name="ImportPreviewFailedReason" xml:space="preserve"><value>无法读取导入内容。{0}</value></data>
+  <data name="ImportPreviewExpired" xml:space="preserve"><value>主机库已变化，请查看更新后的计划并再次确认。</value></data>
+  <data name="ImportPlanIncomplete" xml:space="preserve"><value>部分来源记录因达到导入限制未读取。</value></data>
+  <data name="ImportPlanSummary" xml:space="preserve"><value>{0} 条记录，可处理 {1} 条</value></data>
+  <data name="ImportSourceSummary" xml:space="preserve"><value>来源 {0}</value></data>
+  <data name="ImportSourceSummaryMany" xml:space="preserve"><value>来源 {0} 等 {1} 个</value></data>
+  <data name="ImportNoRows" xml:space="preserve"><value>所选来源中没有可导入的记录</value></data>
+  <data name="ImportStateNew" xml:space="preserve"><value>新增</value></data>
+  <data name="ImportStateExisting" xml:space="preserve"><value>已有</value></data>
+  <data name="ImportStateConflict" xml:space="preserve"><value>冲突</value></data>
+  <data name="ImportStateBlocked" xml:space="preserve"><value>受阻</value></data>
+  <data name="ImportReasonNew" xml:space="preserve"><value>可以新增</value></data>
+  <data name="ImportReasonExistingUnchanged" xml:space="preserve"><value>与现有主机一致，默认跳过</value></data>
+  <data name="ImportReasonExistingDiff" xml:space="preserve"><value>发现可更新字段</value></data>
+  <data name="ImportReasonConflict" xml:space="preserve"><value>此记录存在冲突</value></data>
+  <data name="ImportReasonBlocked" xml:space="preserve"><value>此记录不能导入</value></data>
+  <data name="ImportReasonIncomplete" xml:space="preserve"><value>连接信息需要补充</value></data>
+  <data name="ImportReasonInvalidPort" xml:space="preserve"><value>端口无效</value></data>
+  <data name="ImportReasonInvalidAddress" xml:space="preserve"><value>地址缺失或无效</value></data>
+  <data name="ImportReasonUnsupportedProtocol" xml:space="preserve"><value>协议暂不支持</value></data>
+  <data name="ImportReasonMissingUsername" xml:space="preserve"><value>需要补充登录名</value></data>
+  <data name="ImportReasonUnsupportedRoute" xml:space="preserve"><value>代理、跳板或条件路由暂不支持</value></data>
+  <data name="ImportReasonMottyRouteUnverified" xml:space="preserve"><value>MoTTY 导出未携带代理或跳板信息，请核对实际连接路径</value></data>
+  <data name="ImportReasonNeedsCredential" xml:space="preserve"><value>凭据需要在目标重新选择</value></data>
+  <data name="ImportReasonNeedsKey" xml:space="preserve"><value>密钥引用需要重新选择</value></data>
+  <data name="ImportReasonCommandIgnored" xml:space="preserve"><value>源启动命令不会执行</value></data>
+  <data name="ImportReasonSecretNotMigrated" xml:space="preserve"><value>源密码不会迁移</value></data>
+  <data name="ImportReasonGatewayUnsupported" xml:space="preserve"><value>此网关配置暂不支持</value></data>
+  <data name="ImportReasonSourceBinding" xml:space="preserve"><value>来源绑定与现有主机冲突</value></data>
+  <data name="ImportReasonDuplicateSource" xml:space="preserve"><value>同一来源记录重复出现</value></data>
+  <data name="ImportReasonMultipleMatches" xml:space="preserve"><value>多个现有主机匹配此记录</value></data>
+  <data name="ImportReasonBatchConflict" xml:space="preserve"><value>同一批次内端点重复</value></data>
+  <data name="ImportReasonIncludeIncomplete" xml:space="preserve"><value>OpenSSH Include 未能完整读取</value></data>
+  <data name="ImportReasonFormatUnknown" xml:space="preserve"><value>无法识别来源格式</value></data>
+  <data name="ImportReasonInvalidRecord" xml:space="preserve"><value>书签记录格式无效</value></data>
+  <data name="ImportReasonNeedsReview" xml:space="preserve"><value>此记录需要检查</value></data>
+  <data name="ImportReasonDatabaseLocked" xml:space="preserve"><value>1Remote 数据库被占用，关闭后重试；若仍为 WAL 数据库，请使用一致的非 WAL 备份或官方 JSON 导出</value></data>
+  <data name="ImportReasonDatabaseSidecar" xml:space="preserve"><value>检测到 WAL、共享内存或回滚日志，请使用一致的非 WAL 备份或官方 JSON 导出</value></data>
+  <data name="ImportReasonDatabaseNotPlain" xml:space="preserve"><value>文件不是可识别的明文 SQLite，请使用一致的非 WAL 备份或官方 JSON 导出</value></data>
+  <data name="ImportReasonDatabaseSchema" xml:space="preserve"><value>1Remote 数据库结构不受支持</value></data>
+  <data name="ImportReasonDatabaseLegacySchema" xml:space="preserve"><value>这是旧版 1Remote 数据库结构，请使用官方 JSON 导出</value></data>
+  <data name="ImportReasonDatabaseChanged" xml:space="preserve"><value>导入期间源数据库发生变化，请重新选择</value></data>
+  <data name="ImportReasonDatabaseSecret" xml:space="preserve"><value>数据库中的凭据或密钥字段已加密，需要在目标重新绑定</value></data>
+  <data name="ImportReasonSystemEncoding" xml:space="preserve"><value>已按系统文本编码读取，请核对名称和分组</value></data>
+  <data name="ImportReasonUnsupportedEncoding" xml:space="preserve"><value>文件编码不受支持或文本已损坏</value></data>
+  <data name="ImportReasonSourceGroup" xml:space="preserve"><value>来源分组缺失、无效、重复或循环，请选择完整来源目录并核对分组</value></data>
+  <data name="ImportReasonInvalidDefaults" xml:space="preserve"><value>来源 SSH 默认配置格式无效</value></data>
+  <data name="ImportReasonUnsupportedAuthentication" xml:space="preserve"><value>来源认证方式无法导入，请改用受支持认证方式的导出配置</value></data>
+  <data name="ImportOriginLabel" xml:space="preserve"><value>来源 {0}</value></data>
+  <data name="ImportOriginFile" xml:space="preserve"><value>{0}</value></data>
+  <data name="ImportOriginLine" xml:space="preserve"><value>{0} 第 {1} 行</value></data>
+  <data name="ImportOriginRecord" xml:space="preserve"><value>{0} 记录 {1}</value></data>
+  <data name="ImportOriginRecordAndLine" xml:space="preserve"><value>{0} 记录 {1} 第 {2} 行</value></data>
+  <data name="ImportConnectionSummary" xml:space="preserve"><value>{0} {1}，端口 {2}，账号 {3}</value></data>
+  <data name="ImportGroupSummaryNew" xml:space="preserve"><value>目标分组 {0}</value></data>
+  <data name="ImportGroupSummaryExisting" xml:space="preserve"><value>当前分组 {0}，目标分组 {1}</value></data>
+  <data name="ImportTargetGroup" xml:space="preserve"><value>目标分组覆盖</value></data>
+  <data name="ImportTargetGroupPlaceholder" xml:space="preserve"><value>留空保留源分组</value></data>
+  <data name="ImportTargetGroupClear" xml:space="preserve"><value>导入后移至未分组</value></data>
+  <data name="ImportUnspecified" xml:space="preserve"><value>未填写</value></data>
+  <data name="ImportUngrouped" xml:space="preserve"><value>未分组</value></data>
+  <data name="ImportNoTags" xml:space="preserve"><value>无标签</value></data>
+  <data name="ImportInvalidPortValue" xml:space="preserve"><value>无效</value></data>
+  <data name="ImportSelectToAdd" xml:space="preserve"><value>新增</value></data>
+  <data name="ImportReviewDifferences" xml:space="preserve"><value>查看差异</value></data>
+  <data name="ImportHideDifferences" xml:space="preserve"><value>收起差异</value></data>
+  <data name="ImportCurrentValue" xml:space="preserve"><value>现有</value></data>
+  <data name="ImportIncomingValue" xml:space="preserve"><value>导入</value></data>
+  <data name="ImportPendingTitle" xml:space="preserve"><value>待处理</value></data>
+  <data name="ImportCountAdded" xml:space="preserve"><value>待新增 {0}</value></data>
+  <data name="ImportCountUpdated" xml:space="preserve"><value>待更新 {0}</value></data>
+  <data name="ImportCountSkipped" xml:space="preserve"><value>跳过 {0}</value></data>
+  <data name="ImportConfirmCount" xml:space="preserve"><value>导入 {0}</value></data>
+  <data name="ImportBackToSources" xml:space="preserve"><value>重新选择</value></data>
+  <data name="ImportCommitFailed" xml:space="preserve"><value>导入未完成，请检查计划后重试。</value></data>
+  <data name="ImportCommitFailedReason" xml:space="preserve"><value>导入未完成。{0}</value></data>
+  <data name="ImportMigrateCredentials" xml:space="preserve"><value>将选中主机的密码保存到系统凭据库</value></data>
+  <data name="ImportReasonCredentialSourceChanged" xml:space="preserve"><value>源文件已变化，请重新选择文件并预览。</value></data>
+  <data name="ImportReasonCredentialSourcePresent" xml:space="preserve"><value>来源包含登录密码</value></data>
+  <data name="ImportReasonGatewayCredentialSourcePresent" xml:space="preserve"><value>来源包含网关密码</value></data>
+  <data name="ImportReasonCredentialMigrationFailed" xml:space="preserve"><value>无法将密码保存到系统凭据库。</value></data>
+  <data name="ImportReasonCredentialCleanupPending" xml:space="preserve"><value>系统凭据库还需完成暂存密码的清理。</value></data>
+  <data name="ImportCommitCanceled" xml:space="preserve"><value>导入已取消</value></data>
+  <data name="ImportResultTitle" xml:space="preserve"><value>导入完成</value></data>
+  <data name="ImportResultAdded" xml:space="preserve"><value>新增 {0}</value></data>
+  <data name="ImportResultUpdated" xml:space="preserve"><value>更新 {0}</value></data>
+  <data name="ImportResultSkipped" xml:space="preserve"><value>跳过 {0}</value></data>
+  <data name="ImportResultFailed" xml:space="preserve"><value>失败 {0}</value></data>
+  <data name="ImportResultSkippedDetail" xml:space="preserve"><value>未选择 {0}，受阻 {1}</value></data>
+  <data name="ImportResultRefreshFailed" xml:space="preserve"><value>主机列表未能刷新，请手动刷新。</value></data>
+  <data name="ImportDiagnosticsTitle" xml:space="preserve"><value>需要处理</value></data>
+  <data name="ImportLoadingPreview" xml:space="preserve"><value>正在读取导入</value></data>
+  <data name="ImportLoadingCommit" xml:space="preserve"><value>正在保存主机</value></data>
+  <data name="SftpFileBrowser" xml:space="preserve"><value>SFTP 文件管理</value></data>
+  <data name="SftpLocal" xml:space="preserve"><value>本机</value></data>
+  <data name="SftpChooseEndpoint" xml:space="preserve"><value>选择端点</value></data>
+  <data name="SftpSwitchEndpoint" xml:space="preserve"><value>切换端点</value></data>
+  <data name="SftpAvailableEndpoints" xml:space="preserve"><value>可选端点</value></data>
+  <data name="SftpNoSshHosts" xml:space="preserve"><value>暂无 SSH 主机</value></data>
+  <data name="SftpEndpointLoadFailed" xml:space="preserve"><value>无法读取主机配置</value></data>
+  <data name="SftpFilter" xml:space="preserve"><value>筛选</value></data>
+  <data name="SftpFilterFiles" xml:space="preserve"><value>筛选文件</value></data>
+  <data name="SftpClearFilter" xml:space="preserve"><value>清除筛选</value></data>
+  <data name="SftpBack" xml:space="preserve"><value>后退</value></data>
+  <data name="SftpForward" xml:space="preserve"><value>前进</value></data>
+  <data name="SftpUp" xml:space="preserve"><value>上级目录</value></data>
+  <data name="SftpAddPane" xml:space="preserve"><value>添加文件栏</value></data>
+  <data name="SftpClosePane" xml:space="preserve"><value>关闭文件栏</value></data>
+  <data name="SftpPaneLimit" xml:space="preserve"><value>文件栏已全部占用</value></data>
+  <data name="SftpTransfer" xml:space="preserve"><value>发送到其他栏</value></data>
+  <data name="SftpTransferUnavailable" xml:space="preserve"><value>传输尚未接入</value></data>
+  <data name="SftpName" xml:space="preserve"><value>名称</value></data>
+  <data name="SftpModified" xml:space="preserve"><value>修改时间</value></data>
+  <data name="SftpSize" xml:space="preserve"><value>大小</value></data>
+  <data name="SftpPermissions" xml:space="preserve"><value>权限</value></data>
+  <data name="SftpOwner" xml:space="preserve"><value>所有者</value></data>
+  <data name="SftpFileList" xml:space="preserve"><value>文件列表</value></data>
+  <data name="SftpItemOne" xml:space="preserve"><value>项</value></data>
+  <data name="SftpItemOther" xml:space="preserve"><value>项</value></data>
+  <data name="SftpSelected" xml:space="preserve"><value>已选</value></data>
+  <data name="SftpClearSelection" xml:space="preserve"><value>清除选择</value></data>
+  <data name="SftpSelectAll" xml:space="preserve"><value>全选</value></data>
+  <data name="SftpDirectoryEmpty" xml:space="preserve"><value>目录为空</value></data>
+  <data name="SftpNoMatches" xml:space="preserve"><value>没有匹配的文件</value></data>
+  <data name="SftpReadingDirectory" xml:space="preserve"><value>正在读取目录</value></data>
+  <data name="SftpConnecting" xml:space="preserve"><value>正在连接 SFTP</value></data>
+  <data name="SftpRetry" xml:space="preserve"><value>重试</value></data>
+  <data name="SftpDismiss" xml:space="preserve"><value>关闭提示</value></data>
+  <data name="SftpReadDirectoryFailed" xml:space="preserve"><value>无法读取目录</value></data>
+  <data name="SftpInvalidPath" xml:space="preserve"><value>路径无效</value></data>
+  <data name="SftpConnectionFailed" xml:space="preserve"><value>连接失败</value></data>
+  <data name="SftpConnectionTimedOut" xml:space="preserve"><value>连接超时</value></data>
+  <data name="SftpAuthenticationFailed" xml:space="preserve"><value>认证失败</value></data>
+  <data name="SftpHostKeyRejected" xml:space="preserve"><value>主机密钥未获信任</value></data>
+  <data name="SftpHostKeyUnavailable" xml:space="preserve"><value>主机密钥无法验证</value></data>
+  <data name="SftpPrivateKeyFailed" xml:space="preserve"><value>私钥不可用</value></data>
+  <data name="SftpProtocolFailed" xml:space="preserve"><value>SFTP 不可用</value></data>
+  <data name="SftpConfigurationFailed" xml:space="preserve"><value>配置无效</value></data>
+  <data name="SftpNetworkFailed" xml:space="preserve"><value>无法连接端点</value></data>
+  <data name="SftpDisconnected" xml:space="preserve"><value>SFTP 已断开</value></data>
+  <data name="SftpDirectoryNotFound" xml:space="preserve"><value>目录不存在</value></data>
+  <data name="SftpPermissionDenied" xml:space="preserve"><value>权限不足</value></data>
+  <data name="SftpUnsupportedLocation" xml:space="preserve"><value>此位置不可读取</value></data>
+  <data name="SftpDirectoryConflict" xml:space="preserve"><value>目录内容已变化</value></data>
+  <data name="SftpCloseSessionFailed" xml:space="preserve"><value>无法关闭 SFTP 连接</value></data>
+  <data name="SftpDirectoryMissingMessage" xml:space="preserve"><value>目录已不存在或已被移动</value></data>
+  <data name="SftpPermissionDeniedMessage" xml:space="preserve"><value>没有权限读取此目录</value></data>
+  <data name="SftpDisconnectedMessage" xml:space="preserve"><value>SFTP 连接已断开</value></data>
+  <data name="SftpUnsupportedLocationMessage" xml:space="preserve"><value>此路径不是可读取的目录</value></data>
+  <data name="SftpDirectoryConflictMessage" xml:space="preserve"><value>请重新读取目录</value></data>
+  <data name="SftpReadFailedMessage" xml:space="preserve"><value>目录读取失败</value></data>
+  <data name="SftpInvalidPathMessage" xml:space="preserve"><value>请输入绝对目录路径</value></data>
+  <data name="SftpSessionClosedMessage" xml:space="preserve"><value>SFTP 连接已关闭</value></data>
+  <data name="SftpHostKeyRejectedMessage" xml:space="preserve"><value>主机密钥未通过验证</value></data>
+  <data name="SftpNetworkFailedMessage" xml:space="preserve"><value>无法连接 SFTP 端点</value></data>
+  <data name="SftpConnectionTimedOutMessage" xml:space="preserve"><value>SFTP 连接超时</value></data>
+  <data name="SftpAuthenticationFailedMessage" xml:space="preserve"><value>用户名、密码或密钥未获接受</value></data>
+  <data name="SftpHostKeyUnavailableMessage" xml:space="preserve"><value>无法确认主机身份</value></data>
+  <data name="SftpPrivateKeyFailedMessage" xml:space="preserve"><value>无法加载 SSH 私钥</value></data>
+  <data name="SftpProtocolFailedMessage" xml:space="preserve"><value>服务器未提供可用的 SFTP 子系统</value></data>
+  <data name="SftpConfigurationFailedMessage" xml:space="preserve"><value>主机配置不可用于 SFTP</value></data>
+  <data name="SftpConnectionCanceledMessage" xml:space="preserve"><value>SFTP 连接已取消</value></data>
+  <data name="SftpInvalidConfigurationMessage" xml:space="preserve"><value>主机配置无效</value></data>
+  <data name="SftpConnectionGenericMessage" xml:space="preserve"><value>SFTP 连接失败</value></data>
+  <data name="SftpHostUnavailableMessage" xml:space="preserve"><value>主机配置已删除或不可用</value></data>
+  <data name="SftpCurrentDirectory" xml:space="preserve"><value>当前目录</value></data>
+  <data name="SftpMoreParents" xml:space="preserve"><value>更多上级目录</value></data>
+  <data name="SftpPaneLabel" xml:space="preserve"><value>文件栏 {0}</value></data>
+  <data name="SftpSelectEndpoint" xml:space="preserve"><value>选择端点 {0}</value></data>
+  <data name="SftpOpenFolder" xml:space="preserve"><value>打开 {0}</value></data>
+  <data name="SftpItemAccessible" xml:space="preserve"><value>{0} {1}</value></data>
+  <data name="SftpKindDirectory" xml:space="preserve"><value>目录</value></data>
+  <data name="SftpKindLink" xml:space="preserve"><value>符号链接</value></data>
+  <data name="SftpKindFile" xml:space="preserve"><value>文件</value></data>
+  <data name="SftpKindOther" xml:space="preserve"><value>其他</value></data>
+  <data name="SftpFileUpload" xml:space="preserve"><value>上传</value></data>
+  <data name="SftpFileRename" xml:space="preserve"><value>重命名</value></data>
+  <data name="SftpFileCopy" xml:space="preserve"><value>复制</value></data>
+  <data name="SftpFileProperties" xml:space="preserve"><value>属性</value></data>
+  <data name="SftpFileOperationExpired" xml:space="preserve"><value>选择已失效</value></data>
+  <data name="SftpFileOperationReselect" xml:space="preserve"><value>请重新打开文件菜单</value></data>
+  <data name="SftpFileOperationItemMissing" xml:space="preserve"><value>条目已不存在</value></data>
+  <data name="SftpFileEndpoint" xml:space="preserve"><value>端点</value></data>
+  <data name="SftpFileNewName" xml:space="preserve"><value>新名称</value></data>
+  <data name="SftpFileDestinationFolder" xml:space="preserve"><value>目标文件夹</value></data>
+  <data name="SftpFileDestinationPlaceholder" xml:space="preserve"><value>/path/to/folder</value></data>
+  <data name="SftpFileDeleteSingleTitle" xml:space="preserve"><value>删除项目？</value></data>
+  <data name="SftpFileDeleteMultipleTitle" xml:space="preserve"><value>删除 {0} 个项目？</value></data>
+  <data name="SftpFileDeleteImpact" xml:space="preserve"><value>此操作不可撤销。</value></data>
+  <data name="SftpFileRenameTitle" xml:space="preserve"><value>重命名项目</value></data>
+  <data name="SftpFileCopySingleTitle" xml:space="preserve"><value>复制文件</value></data>
+  <data name="SftpFileCopyMultipleTitle" xml:space="preserve"><value>复制 {0} 个文件</value></data>
+  <data name="SftpFileInvalidName" xml:space="preserve"><value>名称不能为空，且不能包含路径分隔符或控制字符</value></data>
+  <data name="SftpFileRenameSameName" xml:space="preserve"><value>请输入不同的名称</value></data>
+  <data name="SftpFileInvalidDestination" xml:space="preserve"><value>请输入绝对远端目录路径，且不能包含相对路径段</value></data>
+  <data name="SftpFileOperationCompletedCount" xml:space="preserve"><value>已完成 {0}/{1}</value></data>
+  <data name="SftpFileOperationFailedCount" xml:space="preserve"><value>{0} 项失败</value></data>
+  <data name="SftpFileOperationNeedsReviewCount" xml:space="preserve"><value>{0} 项待核实</value></data>
+  <data name="SftpFileOperationSkippedCount" xml:space="preserve"><value>{0} 项已跳过</value></data>
+  <data name="SftpFileOperationNotExecutedCount" xml:space="preserve"><value>{0} 项未执行</value></data>
+  <data name="SftpFileOperationRefreshFailed" xml:space="preserve"><value>操作已完成，但文件列表刷新失败</value></data>
+  <data name="SftpFileOperationConflict" xml:space="preserve"><value>文件状态已变化或目标已存在，请刷新后重试</value></data>
+  <data name="SftpFileOperationPathMissing" xml:space="preserve"><value>路径已不存在，请刷新后重试</value></data>
+  <data name="SftpFileOperationCopyConflict" xml:space="preserve"><value>目标已存在，不能覆盖，可另选目录</value></data>
+  <data name="SftpFilePropertiesTitle" xml:space="preserve"><value>{0} 属性</value></data>
+  <data name="SftpFileLocation" xml:space="preserve"><value>位置</value></data>
+  <data name="SftpFileOwnerUid" xml:space="preserve"><value>所有者 UID</value></data>
+  <data name="SftpFileGroupGid" xml:space="preserve"><value>所属组 GID</value></data>
+  <data name="SftpFilePermissionGroup" xml:space="preserve"><value>所属组</value></data>
+  <data name="SftpFilePermissionOthers" xml:space="preserve"><value>其他用户</value></data>
+  <data name="SftpFilePermissionSetUid" xml:space="preserve"><value>设置 UID</value></data>
+  <data name="SftpFilePermissionSetGid" xml:space="preserve"><value>设置 GID</value></data>
+  <data name="SftpFilePermissionSticky" xml:space="preserve"><value>粘滞位</value></data>
+  <data name="SftpFilePermissionOctal" xml:space="preserve"><value>八进制</value></data>
+  <data name="SftpUploadFilesTitle" xml:space="preserve"><value>上传文件</value></data>
+  <data name="SftpUploadFolderTitle" xml:space="preserve"><value>上传文件夹</value></data>
+  <data name="SftpUploadChooseFiles" xml:space="preserve"><value>选择文件</value></data>
+  <data name="SftpUploadChooseFolder" xml:space="preserve"><value>选择文件夹</value></data>
+  <data name="SftpUploadFailed" xml:space="preserve"><value>无法加入上传任务</value></data>
+  <data name="SftpUploadInvalidSource" xml:space="preserve"><value>无法上传该本地来源</value></data>
+  <data name="SftpUploadSelectSource" xml:space="preserve"><value>请选择本地磁盘中的文件或文件夹</value></data>
+  <data name="SftpUploadEnqueued" xml:space="preserve"><value>已排队 {0} 个上传项</value></data>
+  <data name="SftpUploadNothing" xml:space="preserve"><value>没有添加上传项</value></data>
+  <data name="SftpUploadSkipped" xml:space="preserve"><value>已跳过 {0} 项</value></data>
+  <data name="SftpUploadSymbolicLinks" xml:space="preserve"><value>已跳过 {0} 个符号链接</value></data>
+  <data name="SftpUploadUnsupported" xml:space="preserve"><value>已跳过 {0} 个不支持的项目</value></data>
+  <data name="EventLogTitle" xml:space="preserve"><value>日志</value></data>
+  <data name="EventLogTable" xml:space="preserve"><value>事件日志</value></data>
+  <data name="EventLogSearchLabel" xml:space="preserve"><value>搜索日志</value></data>
+  <data name="EventLogSearchPlaceholder" xml:space="preserve"><value>搜索事件、主机或协议</value></data>
+  <data name="EventLogDateRange" xml:space="preserve"><value>时间范围</value></data>
+  <data name="EventLogAllDates" xml:space="preserve"><value>全部日期</value></data>
+  <data name="EventLogPickEnd" xml:space="preserve"><value>选择结束日期</value></data>
+  <data name="EventLogApply" xml:space="preserve"><value>应用</value></data>
+  <data name="EventLogCancel" xml:space="preserve"><value>取消</value></data>
+  <data name="EventLogDayCountOne" xml:space="preserve"><value>{0} 天</value></data>
+  <data name="EventLogDayCountOther" xml:space="preserve"><value>{0} 天</value></data>
+  <data name="EventLogPreviousMonth" xml:space="preserve"><value>上个月</value></data>
+  <data name="EventLogNextMonth" xml:space="preserve"><value>下个月</value></data>
+  <data name="EventLogPresetToday" xml:space="preserve"><value>今天</value></data>
+  <data name="EventLogPresetYesterday" xml:space="preserve"><value>昨天</value></data>
+  <data name="EventLogPresetLast7Days" xml:space="preserve"><value>最近 7 天</value></data>
+  <data name="EventLogPresetLast30Days" xml:space="preserve"><value>最近 30 天</value></data>
+  <data name="EventLogColumnTime" xml:space="preserve"><value>时间</value></data>
+  <data name="EventLogColumnEvent" xml:space="preserve"><value>事件</value></data>
+  <data name="EventLogColumnHost" xml:space="preserve"><value>主机</value></data>
+  <data name="EventLogColumnProtocol" xml:space="preserve"><value>协议</value></data>
+  <data name="EventLogEmpty" xml:space="preserve"><value>没有匹配的事件</value></data>
+  <data name="EventLogLoading" xml:space="preserve"><value>正在读取事件</value></data>
+  <data name="EventLogLoadErrorTitle" xml:space="preserve"><value>无法读取日志</value></data>
+  <data name="EventLogLoadError" xml:space="preserve"><value>无法读取事件记录，请重试。</value></data>
+  <data name="EventLogRetry" xml:space="preserve"><value>重试</value></data>
+  <data name="EventLogNoHost" xml:space="preserve"><value>无主机</value></data>
+  <data name="EventLogUnknownHost" xml:space="preserve"><value>未知主机</value></data>
+  <data name="EventLogWriteUnavailable" xml:space="preserve"><value>日志记录不可用</value></data>
+  <data name="EventLogWriteUnavailableDescription" xml:space="preserve"><value>已建立的会话继续运行。</value></data>
+  <data name="EventCategoryConnection" xml:space="preserve"><value>连接</value></data>
+  <data name="EventCategoryHostTrust" xml:space="preserve"><value>主机信任</value></data>
+  <data name="EventCategoryAuthentication" xml:space="preserve"><value>认证</value></data>
+  <data name="EventCategorySftp" xml:space="preserve"><value>SFTP</value></data>
+  <data name="EventCategorySftpTransfer" xml:space="preserve"><value>SFTP 传输</value></data>
+  <data name="EventCategoryAiOperation" xml:space="preserve"><value>AI 操作</value></data>
+  <data name="EventStageSucceeded" xml:space="preserve"><value>成功</value></data>
+  <data name="EventStageFailed" xml:space="preserve"><value>失败</value></data>
+  <data name="EventStageCancelled" xml:space="preserve"><value>已取消</value></data>
+  <data name="EventStageDenied" xml:space="preserve"><value>被拒绝</value></data>
+  <data name="EventStageUnknown" xml:space="preserve"><value>状态未知</value></data>
+  <data name="EventFailureNetwork" xml:space="preserve"><value>网络错误</value></data>
+  <data name="EventFailureTimeout" xml:space="preserve"><value>超时</value></data>
+  <data name="EventFailureAuthentication" xml:space="preserve"><value>认证错误</value></data>
+  <data name="EventFailureHostKeyRejected" xml:space="preserve"><value>主机密钥被拒绝</value></data>
+  <data name="EventFailureHostKeyUnavailable" xml:space="preserve"><value>主机密钥不可用</value></data>
+  <data name="EventFailurePrivateKey" xml:space="preserve"><value>私钥错误</value></data>
+  <data name="EventFailureProtocol" xml:space="preserve"><value>协议错误</value></data>
+  <data name="EventFailureConfiguration" xml:space="preserve"><value>配置错误</value></data>
+  <data name="EventFailureDisconnected" xml:space="preserve"><value>连接已断开</value></data>
+  <data name="EventFailureUnknown" xml:space="preserve"><value>未知错误</value></data>
+  <data name="EventLogLabelFormat" xml:space="preserve"><value>{0}{1}</value></data>
+  <data name="EventLogReasonFormat" xml:space="preserve"><value>{0}，{1}</value></data>
+  <data name="QuickLauncherTitle" xml:space="preserve"><value>快速启动器</value></data>
+  <data name="QuickLauncherSearchLabel" xml:space="preserve"><value>搜索主机</value></data>
+  <data name="QuickLauncherSearchPlaceholder" xml:space="preserve"><value>搜索主机、地址或标签</value></data>
+  <data name="QuickLauncherRecentHeading" xml:space="preserve"><value>最近连接</value></data>
+  <data name="QuickLauncherAllHostsHeading" xml:space="preserve"><value>主机</value></data>
+  <data name="QuickLauncherResultsHeading" xml:space="preserve"><value>搜索结果</value></data>
+  <data name="QuickLauncherResultsLabel" xml:space="preserve"><value>主机结果</value></data>
+  <data name="QuickLauncherNoHosts" xml:space="preserve"><value>暂无主机</value></data>
+  <data name="QuickLauncherNoMatches" xml:space="preserve"><value>没有匹配的主机</value></data>
+  <data name="QuickLauncherNavigateAction" xml:space="preserve"><value>选择</value></data>
+  <data name="QuickLauncherResultAccessible" xml:space="preserve"><value>连接 {0}，{1}，{2}</value></data>
+  <data name="QuickLauncherErrorTitle" xml:space="preserve"><value>无法加载主机</value></data>
+  <data name="QuickLauncherLoadError" xml:space="preserve"><value>主机库加载失败。请重试。</value></data>
+  <data name="TransferList" xml:space="preserve"><value>传输列表</value></data>
+  <data name="TransferEmpty" xml:space="preserve"><value>暂无传输</value></data>
+  <data name="TransferClearFinished" xml:space="preserve"><value>清除已结束</value></data>
+  <data name="TransferPauseUnavailable" xml:space="preserve"><value>暂停尚未接入</value></data>
+  <data name="TransferConflictSkip" xml:space="preserve"><value>跳过</value></data>
+  <data name="TransferConflictRename" xml:space="preserve"><value>保留两者</value></data>
+  <data name="TransferDownload" xml:space="preserve"><value>下载</value></data>
+  <data name="TransferDownloadFolderTitle" xml:space="preserve"><value>选择下载位置</value></data>
+  <data name="TransferDownloadFailed" xml:space="preserve"><value>无法加入下载任务</value></data>
+  <data name="TransferNoTargetPane" xml:space="preserve"><value>暂无可用的目标窗格</value></data>
+  <data name="TransferEnqueueFailed" xml:space="preserve"><value>无法开始传输</value></data>
+  <data name="SftpNoLocalPane" xml:space="preserve"><value>暂无可用的本机窗格</value></data>
+  <data name="TransferRouteDownload" xml:space="preserve"><value>{0} → 本机</value></data>
+  <data name="TransferRouteUpload" xml:space="preserve"><value>本机 → {0}</value></data>
+  <data name="TransferRouteRemoteCopy" xml:space="preserve"><value>{0} → {1}</value></data>
+  <data name="TransferPartlySkipped" xml:space="preserve"><value>部分项目已跳过</value></data>
+  <data name="TransferRemoteSkippedSymbolicLinks" xml:space="preserve"><value>已跳过符号链接 {0}</value></data>
+  <data name="TransferRemoteSkippedUnsupported" xml:space="preserve"><value>已跳过不支持的项目 {0}</value></data>
+  <data name="TransferProgressAccessible" xml:space="preserve"><value>{0} 传输进度</value></data>
+  <data name="TransferCancelFile" xml:space="preserve"><value>取消 {0}</value></data>
+  <data name="TransferRemoveFile" xml:space="preserve"><value>删除 {0}</value></data>
+  <data name="TransferPauseFile" xml:space="preserve"><value>暂停 {0}</value></data>
+  <data name="TransferBytes" xml:space="preserve"><value>{0} / {1}</value></data>
+  <data name="TransferProgressRate" xml:space="preserve"><value>{0} / {1}    {2}</value></data>
+  <data name="TransferQueued" xml:space="preserve"><value>排队</value></data>
+  <data name="TransferConnecting" xml:space="preserve"><value>连接中</value></data>
+  <data name="TransferTransferring" xml:space="preserve"><value>传输中</value></data>
+  <data name="TransferSucceeded" xml:space="preserve"><value>完成</value></data>
+  <data name="TransferSkipped" xml:space="preserve"><value>已跳过</value></data>
+  <data name="TransferCanceled" xml:space="preserve"><value>已取消</value></data>
+  <data name="TransferFailed" xml:space="preserve"><value>失败</value></data>
+  <data name="TransferNeedsReview" xml:space="preserve"><value>待核实</value></data>
+  <data name="TransferFailureSourceMissing" xml:space="preserve"><value>源文件不存在</value></data>
+  <data name="TransferFailureSourceNotFile" xml:space="preserve"><value>源不是普通文件</value></data>
+  <data name="TransferFailureSourceMetadataUnavailable" xml:space="preserve"><value>无法读取源文件信息</value></data>
+  <data name="TransferFailureSourceChanged" xml:space="preserve"><value>源文件已变化</value></data>
+  <data name="TransferFailureDestinationMissing" xml:space="preserve"><value>目标文件夹不存在</value></data>
+  <data name="TransferFailureDestinationNotDirectory" xml:space="preserve"><value>目标不是文件夹</value></data>
+  <data name="TransferFailureParentDirectoryUnavailable" xml:space="preserve"><value>目标上级文件夹不可用</value></data>
+  <data name="TransferFailureConflict" xml:space="preserve"><value>目标已有同名文件</value></data>
+  <data name="TransferFailureStagingVerification" xml:space="preserve"><value>临时文件校验失败</value></data>
+  <data name="TransferFailurePublishUnconfirmed" xml:space="preserve"><value>发布结果未确认</value></data>
+  <data name="TransferFailurePublishVerification" xml:space="preserve"><value>发布文件校验失败</value></data>
+  <data name="TransferFailureCleanup" xml:space="preserve"><value>临时文件清理失败</value></data>
+  <data name="TransferFailureConnection" xml:space="preserve"><value>连接失败</value></data>
+  <data name="TransferFailurePermissionDenied" xml:space="preserve"><value>没有权限</value></data>
+  <data name="TransferFailureDisconnected" xml:space="preserve"><value>连接已断开</value></data>
+  <data name="TransferFailureUnsupported" xml:space="preserve"><value>不受支持</value></data>
+  <data name="TransferFailureIo" xml:space="preserve"><value>文件访问失败</value></data>
+  <data name="TransferFailureStorageRelease" xml:space="preserve"><value>连接释放失败</value></data>
+  <data name="TransferFailureUnknown" xml:space="preserve"><value>未知错误</value></data>
+  <data name="SftpFileOpen" xml:space="preserve"><value>打开</value></data>
+  <data name="SftpFileDownloadTo" xml:space="preserve"><value>下载到…</value></data>
+  <data name="SftpFileSendToOther" xml:space="preserve"><value>发送到另一侧</value></data>
+  <data name="SftpFileCopyPath" xml:space="preserve"><value>复制路径</value></data>
+  <data name="SftpFileNewFolder" xml:space="preserve"><value>新建文件夹</value></data>
+  <data name="SftpFileFolderName" xml:space="preserve"><value>文件夹名称</value></data>
+  <data name="SftpFileCreate" xml:space="preserve"><value>创建</value></data>
+  <data name="SftpFileRefresh" xml:space="preserve"><value>刷新</value></data>
+  <data name="SftpFileCopyToFolder" xml:space="preserve"><value>复制到文件夹…</value></data>
+  <data name="SftpFileUploadMenu" xml:space="preserve"><value>上传文件…</value></data>
+  <data name="SftpFileClipboardFailed" xml:space="preserve"><value>无法复制路径</value></data>
+  <data name="SftpFilePermissionApply" xml:space="preserve"><value>应用</value></data>
+  <data name="SftpFilePermissionInvalid" xml:space="preserve"><value>请输入 0000 至 7777 的四位八进制值</value></data>
+  <data name="SshTerminalPasteUnsafe" xml:space="preserve"><value>无法粘贴空文本、超过长度限制的文本或终端控制字符</value></data>
+  <data name="SshTerminalPastePreview" xml:space="preserve"><value>粘贴到终端</value></data>
+  <data name="SshTerminalPasteBehavior" xml:space="preserve"><value>发送后，远端会按键盘输入处理换行和制表符。完整的命令行可能立即执行。</value></data>
+  <data name="SshTerminalPasteSend" xml:space="preserve"><value>发送到终端</value></data>
+  <data name="SshTerminalPasteStale" xml:space="preserve"><value>终端内容已更新，请重新粘贴</value></data>
+  <data name="SettingsSshPromptTheme" xml:space="preserve"><value>SSH 提示符主题</value></data>
+  <data name="SettingsSshPromptNative" xml:space="preserve"><value>远端原样</value></data>
+  <data name="SettingsSshPromptSimple" xml:space="preserve"><value>简洁</value></data>
+  <data name="SettingsSshPromptPowerlineFontHint" xml:space="preserve"><value>请选择支持 Powerline 字形的终端字体，或切换到简洁主题。</value></data>
+  <data name="SettingsSshPromptDownload" xml:space="preserve"><value>官方主题名称</value></data>
+  <data name="SettingsSshPromptDownloadPlaceholder" xml:space="preserve"><value>例如 tokyo</value></data>
+  <data name="SettingsSshPromptDownloadAction" xml:space="preserve"><value>下载</value></data>
+  <data name="SettingsSshPromptDownloaded" xml:space="preserve"><value>已下载 {0}</value></data>
+  <data name="SettingsSshPromptNotFound" xml:space="preserve"><value>未找到主题</value></data>
+  <data name="SettingsSshPromptInvalid" xml:space="preserve"><value>主题无效 {0}</value></data>
+  <data name="SettingsSshPromptDownloadFailed" xml:space="preserve"><value>下载失败</value></data>
+  <data name="SshPromptUnavailable" xml:space="preserve"><value>当前使用远端原有提示符。{0}</value></data>
+  <data name="SshTranslateSelection" xml:space="preserve"><value>翻译选区</value></data>
+  <data name="AssistantTranslationReview" xml:space="preserve"><value>核对脱敏选区</value></data>
+  <data name="AssistantTranslationSend" xml:space="preserve"><value>发送翻译</value></data>
+  <data name="SettingsTranslation" xml:space="preserve"><value>翻译</value></data>
+  <data name="SettingsTranslatePublicDescriptions" xml:space="preserve"><value>自动翻译公开补全说明</value></data>
+  <data name="SettingsTranslationProvider" xml:space="preserve"><value>翻译服务</value></data>
+  <data name="SettingsTranslationCurrentAi" xml:space="preserve"><value>使用当前 AI 配置</value></data>
+  <data name="TranslationRateLimited" xml:space="preserve"><value>{0} 翻译额度已用尽</value></data>
+  <data name="TranslationAuthentication" xml:space="preserve"><value>{0} 翻译鉴权失败</value></data>
+  <data name="TranslationUnavailable" xml:space="preserve"><value>{0} 翻译不可用</value></data>
+  <data name="TransferPaused" xml:space="preserve"><value>已暂停</value></data>
+  <data name="TransferResume" xml:space="preserve"><value>继续</value></data>
+  <data name="TransferRestart" xml:space="preserve"><value>从头重试</value></data>
+  <data name="TransferFailureCheckpointMismatch" xml:space="preserve"><value>源文件或断点已变化</value></data>
+  <data name="TransferVerify" xml:space="preserve"><value>核实结果</value></data>
+  <data name="TransferFailureCheckpointStore" xml:space="preserve"><value>无法读取或保存传输断点</value></data>
+  <data name="SessionDisconnectAction" xml:space="preserve"><value>断开连接</value></data>
+  <data name="AiSshInlineCompletion" xml:space="preserve"><value>SSH AI 灰字补全</value></data>
+  <data name="AiSshInlineCompletionUnavailable" xml:space="preserve"><value>AI 灰字补全暂不可用</value></data>
+  <data name="AiSshInlineCompletionRateLimited" xml:space="preserve"><value>AI 灰字补全达到速率限制</value></data>
+  <data name="AiSshInlineCompletionAuthentication" xml:space="preserve"><value>AI 灰字补全鉴权失败</value></data>
+  <data name="AiSshInlineTaskGenerate" xml:space="preserve"><value>生成命令</value></data>
+  <data name="AiSshInlineTaskPlaceholder" xml:space="preserve"><value>描述你想完成的操作</value></data>
+  <data name="AiSshInlineTaskSubmit" xml:space="preserve"><value>生成</value></data>
+  <data name="AiSshInlineTaskPlanning" xml:space="preserve"><value>正在规划下一步</value></data>
+  <data name="AiSshInlineTaskAnalyzing" xml:space="preserve"><value>正在分析执行结果</value></data>
+  <data name="AiSshInlineTaskAnalysisFailed" xml:space="preserve"><value>命令已结束，AI 分析失败</value></data>
+  <data name="AiSshInlineTaskWaiting" xml:space="preserve"><value>按回车运行</value></data>
+  <data name="AiSshInlineTaskObserving" xml:space="preserve"><value>等待命令完成</value></data>
+  <data name="AiSshInlineTaskPaused" xml:space="preserve"><value>任务已暂停</value></data>
+  <data name="AiSshInlineTaskCompleted" xml:space="preserve"><value>任务已完成</value></data>
+  <data name="AiSshInlineTaskStopped" xml:space="preserve"><value>任务已停止</value></data>
+  <data name="AiSshInlineTaskUnavailable" xml:space="preserve"><value>当前终端无法启动行内任务</value></data>
+  <data name="AiSshInlineTaskInvalidResponse" xml:space="preserve"><value>AI 返回的任务步骤格式无效</value></data>
+  <data name="AiSshInlineTaskUnknownResult" xml:space="preserve"><value>无法确认命令结果</value></data>
+  <data name="AiSshInlineTaskContinue" xml:space="preserve"><value>继续</value></data>
+  <data name="AiSshInlineTaskStop" xml:space="preserve"><value>停止</value></data>
+  <data name="AiSshInlineTaskExitCode" xml:space="preserve"><value>退出码 {0}</value></data>
+  <data name="AiSshInlineTaskStep" xml:space="preserve"><value>第 {0} 步</value></data>
+</root>

@@ -1,0 +1,154 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:res="using:Remote.UI.Resources"
+             xmlns:vm="using:Remote.UI.ViewModels.Transfers"
+             x:Class="Remote.UI.Views.Transfers.TransferListView"
+             x:DataType="vm:TransferListViewModel"
+             Width="398">
+  <StackPanel Spacing="12">
+    <arc:Button x:Name="ClearFinishedButton"
+                Variant="Text"
+                MinHeight="24"
+                HorizontalAlignment="Right"
+                IsEnabled="{Binding CanClearFinished}"
+                Command="{Binding ClearFinishedCommand}"
+                AutomationProperties.Name="{res:Loc Key=TransferClearFinished}">
+      <StackPanel Orientation="Horizontal"
+                  Spacing="6">
+        <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Menu}" Size="13" />
+        <TextBlock Text="{res:Loc Key=TransferClearFinished}"
+                   FontSize="{DynamicResource UiFontSize12}" />
+      </StackPanel>
+    </arc:Button>
+
+    <arc:EmptyState x:Name="TransferEmptyState"
+                    IsVisible="{Binding HasNoTasks}"
+                    Title="{res:Loc Key=TransferEmpty}"
+                    Icon="{x:Static arc:ArcIcons.FolderOpen}"
+                    Size="Small" />
+
+    <arc:ScrollArea x:Name="TransferScroll"
+                    Label="{res:Loc Key=TransferList}"
+                    MaxHeight="284"
+                    IsVisible="{Binding HasTasks}">
+      <ItemsControl x:Name="TransferItems"
+                    ItemsSource="{Binding Tasks}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Spacing="16"
+                        Margin="0,2,0,3" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:TransferItemViewModel">
+            <Grid ColumnDefinitions="18,*,Auto"
+                  ColumnSpacing="8">
+              <arc:ArcGlyph Data="{Binding TransferIcon}"
+                            Size="16"
+                            Foreground="{DynamicResource Blue}"
+                            VerticalAlignment="Center" />
+
+              <StackPanel Grid.Column="1"
+                          Spacing="2">
+                <TextBlock Text="{Binding FileName}"
+                           FontSize="{DynamicResource UiFontSize14}"
+                           FontWeight="Medium"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding RouteText}"
+                           FontSize="{DynamicResource UiFontSize12}"
+                           Foreground="{DynamicResource Muted}"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding RouteTooltip}" />
+                <arc:Progress IsVisible="{Binding ShowProgress}"
+                              Maximum="{Binding ProgressMaximum}"
+                              Value="{Binding ProgressValue}"
+                              IsValueVisible="False"
+                              Margin="0,2"
+                              AutomationProperties.Name="{Binding ProgressAccessibleName}" />
+                <TextBlock Text="{Binding StatusText}"
+                           FontSize="{DynamicResource UiFontSize12}"
+                           Foreground="{DynamicResource Muted}"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding FailureText}"
+                           IsVisible="{Binding HasFailureText}"
+                           FontSize="{DynamicResource UiFontSize12}"
+                           Foreground="{DynamicResource Amber}"
+                           TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal"
+                            Spacing="4"
+                            IsVisible="{Binding CanResolveConflict}">
+                  <arc:Button Variant="Secondary"
+                              Size="Small"
+                              Content="{res:Loc Key=TransferConflictSkip}"
+                              Command="{Binding SkipConflictCommand}" />
+                  <arc:Button Size="Small"
+                              Content="{res:Loc Key=TransferConflictRename}"
+                              IsEnabled="{Binding CanRenameConflict}"
+                              Command="{Binding RenameConflictCommand}" />
+                </StackPanel>
+              </StackPanel>
+
+              <StackPanel Grid.Column="2"
+                          Orientation="Horizontal"
+                          Spacing="2"
+                          VerticalAlignment="Center">
+                <arc:Button IsVisible="{Binding ShowPause}"
+                            Variant="Ghost"
+                            Size="Small"
+                            Width="24"
+                            Height="24"
+                            MinWidth="24"
+                            MinHeight="24"
+                            Padding="0"
+                            Command="{Binding PauseCommand}"
+                            AutomationProperties.Name="{Binding PauseAccessibleName}"
+                            ToolTip.Tip="{Binding PauseAccessibleName}">
+                  <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Pause}" Size="14" />
+                </arc:Button>
+                <arc:Button IsVisible="{Binding CanResume}"
+                            Command="{Binding ResumeCommand}"
+                            Content="{res:Loc Key=TransferResume}"
+                            Variant="Ghost" Size="Small" />
+                <arc:Button IsVisible="{Binding CanRestart}"
+                            Command="{Binding RestartCommand}"
+                            Content="{res:Loc Key=TransferRestart}"
+                            Variant="Ghost" Size="Small" />
+                <arc:Button IsVisible="{Binding CanVerify}"
+                            Command="{Binding VerifyCommand}"
+                            Content="{res:Loc Key=TransferVerify}"
+                            Variant="Ghost" Size="Small" />
+                <arc:Button IsVisible="{Binding CanCancel}"
+                            Variant="Ghost"
+                            Size="Small"
+                            Width="24"
+                            Height="24"
+                            MinWidth="24"
+                            MinHeight="24"
+                            Padding="0"
+                            Command="{Binding CancelCommand}"
+                            AutomationProperties.Name="{Binding CancelAccessibleName}"
+                            ToolTip.Tip="{res:Loc Key=Cancel}">
+                  <arc:ArcGlyph Data="{x:Static arc:ArcIcons.X}" Size="14" />
+                </arc:Button>
+                <arc:Button IsVisible="{Binding CanRemove}"
+                            Variant="Ghost"
+                            Size="Small"
+                            Width="24"
+                            Height="24"
+                            MinWidth="24"
+                            MinHeight="24"
+                            Padding="0"
+                            Command="{Binding RemoveCommand}"
+                            AutomationProperties.Name="{Binding RemoveAccessibleName}"
+                            ToolTip.Tip="{res:Loc Key=Delete}">
+                  <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Trash2}" Size="14" />
+                </arc:Button>
+              </StackPanel>
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </arc:ScrollArea>
+  </StackPanel>
+</UserControl>

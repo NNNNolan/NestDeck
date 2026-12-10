@@ -1,0 +1,507 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:core="using:Remote.Core.Hosts"
+             xmlns:hosts="using:Remote.UI.Views.Hosts"
+             xmlns:imports="using:Remote.UI.ViewModels.Imports"
+             xmlns:res="using:Remote.UI.Resources"
+             xmlns:vm="using:Remote.UI.ViewModels.Hosts"
+             x:Class="Remote.UI.Views.Hosts.HostLibraryView"
+             x:DataType="vm:HostLibraryViewModel">
+  <Grid>
+  <Grid x:Name="HostPageSurface"
+        RowDefinitions="Auto,Auto,Auto,*"
+        RowSpacing="16"
+        Margin="26,22,26,18">
+    <Grid ColumnDefinitions="Auto,*,Auto"
+          ColumnSpacing="18">
+      <TextBlock Text="{res:Loc Key=HostsTitle}"
+                 FontSize="{DynamicResource UiFontSize25}"
+                 FontWeight="SemiBold"
+                 Foreground="{DynamicResource Ink}"
+                 VerticalAlignment="Center" />
+
+      <arc:SearchField x:Name="HostSearch"
+                       Grid.Column="1"
+                       Label="{res:Loc Key=SearchHostsLabel}"
+                       Placeholder="{res:Loc Key=SearchHostsPlaceholder}"
+                       ClearText="{res:Loc Key=ClearSearch}"
+                       Text="{Binding SearchText, Mode=TwoWay}"
+                       IsLabelVisible="False"
+                       VerticalAlignment="Center" />
+
+      <StackPanel Grid.Column="2"
+                  Orientation="Horizontal"
+                  Spacing="3"
+                  VerticalAlignment="Center">
+        <arc:Button Variant="Ghost"
+                    Size="Small"
+                    Width="28"
+                    Height="28"
+                    MinWidth="0"
+                    MinHeight="0"
+                    Padding="0"
+                    Command="{Binding ShowQuickLauncherCommand}"
+                    AutomationProperties.Name="{res:Loc Key=QuickLauncherTitle}"
+                    ToolTip.Tip="{res:Loc Key=QuickLauncherTitle}">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Search}" Size="15" />
+        </arc:Button>
+
+        <arc:DropdownMenu Label="{res:Loc Key=SortHosts}"
+                          Alignment="End"
+                          Side="Bottom">
+          <arc:DropdownMenu.Trigger>
+            <arc:Button Variant="Ghost"
+                        Size="Small"
+                        Width="28"
+                        Height="28"
+                        MinWidth="0"
+                        MinHeight="0"
+                        Padding="0"
+                        AutomationProperties.Name="{res:Loc Key=SortHosts}"
+                        ToolTip.Tip="{res:Loc Key=SortHosts}">
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ListFilter}" Size="15" />
+            </arc:Button>
+          </arc:DropdownMenu.Trigger>
+          <arc:MenuEntry Header="{res:Loc Key=SortByName}"
+                         Icon="{x:Static arc:ArcIcons.ArrowDownWideNarrow}"
+                         ToggleType="Radio"
+                         GroupName="HostSort"
+                         IsChecked="{Binding IsNameSort}"
+                         Command="{Binding SetNameSortCommand}" />
+          <arc:MenuEntry Header="{res:Loc Key=SortByRecent}"
+                         Icon="{x:Static arc:ArcIcons.Clock3}"
+                         ToggleType="Radio"
+                         GroupName="HostSort"
+                         IsChecked="{Binding IsRecentSort}"
+                         Command="{Binding SetRecentSortCommand}" />
+        </arc:DropdownMenu>
+
+        <arc:Button Variant="Ghost"
+                    Size="Small"
+                    Width="28"
+                    Height="28"
+                    MinWidth="0"
+                    MinHeight="0"
+                    Padding="0"
+                    IsEnabled="{Binding HasImport}"
+                    Command="{Binding OpenImportCommand}"
+                    AutomationProperties.Name="{res:Loc Key=ImportHosts}"
+                    ToolTip.Tip="{res:Loc Key=ImportHosts}">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.PanelRightClose}" Size="15" />
+        </arc:Button>
+
+        <arc:Button Variant="Ghost"
+                    Size="Small"
+                    Command="{Binding NewHostCommand}"
+                    AutomationProperties.Name="{res:Loc Key=NewHost}"
+                    ToolTip.Tip="{res:Loc Key=NewHost}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Plus}" Size="15" />
+            <TextBlock Text="{res:Loc Key=NewHost}" VerticalAlignment="Center" />
+          </StackPanel>
+        </arc:Button>
+      </StackPanel>
+    </Grid>
+
+    <Grid Grid.Row="1">
+      <arc:GlassSegmented ItemsSource="{Binding Groups}"
+                          SelectedItem="{Binding SelectedGroup, Mode=TwoWay}"
+                          HorizontalAlignment="Left"
+                          AutomationProperties.Name="{res:Loc Key=HostGroups}" />
+    </Grid>
+
+    <Border Grid.Row="2"
+            IsVisible="{Binding HasError}"
+            Background="{DynamicResource Raised}"
+            BorderBrush="{DynamicResource Line}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="12,8">
+      <Grid ColumnDefinitions="Auto,*,Auto"
+            ColumnSpacing="10">
+        <arc:ArcGlyph Data="{x:Static arc:ArcIcons.TriangleAlert}"
+                      Size="16"
+                      Foreground="{DynamicResource Amber}"
+                      VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1"
+                   Text="{Binding ErrorMessage}"
+                   Foreground="{DynamicResource Ink}"
+                   TextWrapping="Wrap"
+                   VerticalAlignment="Center" />
+        <arc:Button Grid.Column="2"
+                    Variant="Secondary"
+                    Size="Small"
+                    Content="{res:Loc Key=Retry}"
+                    Command="{Binding RefreshCommand}" />
+      </Grid>
+    </Border>
+
+    <Grid Grid.Row="3">
+      <arc:ScrollArea Label="{res:Loc Key=HostCards}">
+        <ItemsControl ItemsSource="{Binding Hosts}"
+                      Margin="-7,0,-7,0">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:HostCardViewModel">
+              <arc:GlassCard Width="272"
+                             Margin="7,2,7,12"
+                             Padding="17,14"
+                             AutomationProperties.Name="{Binding AccessibleName}">
+                <StackPanel Spacing="10">
+                  <Grid ColumnDefinitions="Auto,*,Auto,Auto"
+                        ColumnSpacing="8">
+                    <Grid Width="20" Height="20">
+                      <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Terminal}"
+                                    Size="20"
+                                    Foreground="{DynamicResource Accent}"
+                                    IsVisible="{Binding IsSsh}" />
+                      <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Monitor}"
+                                    Size="20"
+                                    Foreground="{DynamicResource Blue}"
+                                    IsVisible="{Binding IsRdp}" />
+                    </Grid>
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding Name}"
+                               FontSize="{DynamicResource UiFontSize17}"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource Ink}"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center"
+                               ToolTip.Tip="{Binding Name}" />
+                    <Grid Grid.Column="2" VerticalAlignment="Center">
+                      <TextBlock Text="SSH"
+                                 FontSize="{DynamicResource UiFontSize11}"
+                                 FontWeight="SemiBold"
+                                 Foreground="{DynamicResource Accent}"
+                                 IsVisible="{Binding IsSsh}" />
+                      <TextBlock Text="RDP"
+                                 FontSize="{DynamicResource UiFontSize11}"
+                                 FontWeight="SemiBold"
+                                 Foreground="{DynamicResource Blue}"
+                                 IsVisible="{Binding IsRdp}" />
+                    </Grid>
+                    <arc:ArcGlyph Grid.Column="3"
+                                  Data="{x:Static arc:ArcIcons.Pin}"
+                                  Size="13"
+                                  Foreground="{DynamicResource Muted}"
+                                  IsVisible="{Binding IsPinned}"
+                                  ToolTip.Tip="{Binding PinnedLabel}"
+                                  VerticalAlignment="Center" />
+                  </Grid>
+
+                  <TextBlock Text="{Binding Endpoint}"
+                             FontFamily="Cascadia Mono,Consolas,monospace"
+                             FontSize="{DynamicResource UiFontSize12}"
+                             Foreground="{DynamicResource Muted}"
+                             TextTrimming="CharacterEllipsis"
+                             ToolTip.Tip="{Binding Endpoint}" />
+
+                  <ItemsControl ItemsSource="{Binding Profile.Tags}"
+                                MinHeight="22">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="x:String">
+                        <arc:Badge Content="{Binding}"
+                                   Size="Small"
+                                   Margin="0,0,5,2"
+                                   MaxWidth="220" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+
+                  <Grid ColumnDefinitions="Auto,Auto,*,Auto"
+                        ColumnSpacing="5">
+                    <arc:Button Variant="Ghost"
+                                Size="Small"
+                                IsEnabled="{Binding CanConnect}"
+                                Command="{Binding ConnectCommand}"
+                                AutomationProperties.Name="{Binding ConnectAccessibleName}"
+                                AutomationProperties.HelpText="{Binding ConnectHelpText}"
+                                ToolTip.Tip="{Binding ConnectHelpText}">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Play}" Size="14" />
+                        <TextBlock Text="{res:Loc Key=Connect}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </arc:Button>
+
+                    <arc:DropdownMenu Grid.Column="1"
+                                      Label="{Binding MoreAccessibleName}"
+                                      Alignment="Start"
+                                      Side="Bottom">
+                      <arc:DropdownMenu.Trigger>
+                        <arc:Button Variant="Ghost"
+                                    Size="Small"
+                                    AutomationProperties.Name="{Binding MoreAccessibleName}"
+                                    ToolTip.Tip="{res:Loc Key=More}">
+                          <StackPanel Orientation="Horizontal" Spacing="5">
+                            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Ellipsis}" Size="14" />
+                            <TextBlock Text="{res:Loc Key=More}" VerticalAlignment="Center" />
+                          </StackPanel>
+                        </arc:Button>
+                      </arc:DropdownMenu.Trigger>
+                      <arc:MenuEntry Header="{res:Loc Key=Edit}"
+                                     Icon="{x:Static arc:ArcIcons.Pencil}"
+                                     Command="{Binding EditCommand}" />
+                      <arc:MenuEntry Header="{res:Loc Key=Duplicate}"
+                                     Icon="{x:Static arc:ArcIcons.Copy}"
+                                     Command="{Binding DuplicateCommand}" />
+                      <arc:MenuEntry Header="{Binding PinActionLabel}"
+                                     Icon="{x:Static arc:ArcIcons.Pin}"
+                                     Command="{Binding TogglePinCommand}" />
+                      <arc:MenuEntry Header="{res:Loc Key=Delete}"
+                                     Icon="{x:Static arc:ArcIcons.Trash2}"
+                                     IsDestructive="True"
+                                     Command="{Binding DeleteCommand}" />
+                    </arc:DropdownMenu>
+                  </Grid>
+                </StackPanel>
+              </arc:GlassCard>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </arc:ScrollArea>
+
+      <arc:EmptyState Title="{res:Loc Key=LoadingHosts}"
+                      Description="{res:Loc Key=LoadingHostsDescription}"
+                      Icon="{x:Static arc:ArcIcons.Server}"
+                      IsVisible="{Binding ShowLoadingState}"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center" />
+
+      <arc:EmptyState Title="{res:Loc Key=NoHosts}"
+                      Description="{res:Loc Key=NoHostsDescription}"
+                      Icon="{x:Static arc:ArcIcons.Server}"
+                      IsVisible="{Binding ShowEmptyLibrary}"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center">
+        <arc:EmptyState.Action>
+          <arc:Button Variant="Secondary"
+                      Size="Small"
+                      Command="{Binding NewHostCommand}"
+                      AutomationProperties.Name="{res:Loc Key=NewHost}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Plus}" Size="15" />
+              <TextBlock Text="{res:Loc Key=NewHost}" VerticalAlignment="Center" />
+            </StackPanel>
+          </arc:Button>
+        </arc:EmptyState.Action>
+      </arc:EmptyState>
+
+      <arc:EmptyState Title="{res:Loc Key=NoMatches}"
+                      Description="{res:Loc Key=NoMatchesDescription}"
+                      Icon="{x:Static arc:ArcIcons.Search}"
+                      IsVisible="{Binding ShowEmptyResults}"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center" />
+    </Grid>
+  </Grid>
+
+  <arc:Dialog x:Name="HostEditorDialog"
+              Title="{Binding Editor.Title}"
+              IsOpen="{Binding Editor.IsOpen, Mode=TwoWay}"
+              CloseButtonName="{res:Loc Key=Cancel}"
+              Size="Medium"
+              BackdropBlur="0"
+              ScrimBrush="#36112132"
+              Opened="OnHostEditorOpened"
+              Closing="OnHostEditorClosing"
+              Closed="OnHostEditorClosed">
+    <ContentControl x:Name="HostEditorForm"
+                    Content="{Binding Editor}"
+                    HorizontalContentAlignment="Stretch">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="vm:HostEditorViewModel">
+          <StackPanel Spacing="1">
+            <TextBlock Text="{Binding SaveError}"
+                       IsVisible="{Binding HasSaveError}"
+                       Foreground="{DynamicResource Amber}"
+                       TextWrapping="Wrap" />
+
+            <Grid ColumnDefinitions="6*,5*" ColumnSpacing="10">
+              <arc:Input Label="{res:Loc Key=Name}"
+                         Size="Small"
+                         Text="{Binding Name, Mode=TwoWay}"
+                         ErrorMessage="{Binding NameError}" />
+              <arc:Input Grid.Column="1"
+                         Label="{res:Loc Key=Tags}"
+                         Size="Small"
+                         Placeholder="{res:Loc Key=TagsPlaceholder}"
+                         Text="{Binding TagsText, Mode=TwoWay}" />
+            </Grid>
+
+            <Grid ColumnDefinitions="*,100"
+                  ColumnSpacing="10">
+              <arc:Input Label="{res:Loc Key=Address}"
+                         Size="Small"
+                         Placeholder="{res:Loc Key=AddressPlaceholder}"
+                         Text="{Binding Address, Mode=TwoWay}"
+                         ErrorMessage="{Binding AddressError}" />
+              <arc:Input Grid.Column="1"
+                         Label="{res:Loc Key=Port}"
+                         Size="Small"
+                         Text="{Binding PortText, Mode=TwoWay}"
+                         ErrorMessage="{Binding PortError}" />
+            </Grid>
+
+            <Grid ColumnDefinitions="*,200" ColumnSpacing="10">
+              <arc:Select Label="{res:Loc Key=Protocol}"
+                          Size="Small"
+                          SelectedValue="{Binding Protocol, Mode=TwoWay}">
+                <arc:SelectItem Content="SSH" Value="{x:Static core:ConnectionProtocol.Ssh}" />
+                <arc:SelectItem Content="RDP" Value="{x:Static core:ConnectionProtocol.Rdp}" />
+              </arc:Select>
+              <StackPanel Grid.Column="1"
+                          Spacing="2">
+                <arc:Combobox x:Name="HostGroupCombobox"
+                              Label="{res:Loc Key=Group}"
+                              Size="Small"
+                              Placeholder="{res:Loc Key=GroupPlaceholder}"
+                              EmptyText="{res:Loc Key=NoMatchingGroups}"
+                              ItemsSource="{Binding GroupChoices}"
+                              SelectedItem="{Binding SelectedGroupChoice, Mode=TwoWay}"
+                              Loaded="OnHostGroupComboboxLoaded"
+                              Unloaded="OnHostGroupComboboxUnloaded" />
+                <TextBlock Text="{Binding GroupPathError}"
+                           IsVisible="{Binding HasGroupPathError}"
+                           Foreground="{DynamicResource Amber}"
+                           FontSize="{DynamicResource UiFontSize12}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+            </Grid>
+
+            <Grid ColumnDefinitions="*,*"
+                  ColumnSpacing="10">
+              <arc:Input Label="{res:Loc Key=Username}"
+                         Size="Small"
+                         Text="{Binding Username, Mode=TwoWay}"
+                         ErrorMessage="{Binding UsernameError}" />
+              <arc:Input Grid.Column="1"
+                         Label="{res:Loc Key=RdpDomain}"
+                         Size="Small"
+                         Text="{Binding Domain, Mode=TwoWay}"
+                         IsVisible="{Binding IsRdp}"
+                         ErrorMessage="{Binding DomainError}" />
+              <arc:Select Grid.Column="1"
+                          Label="{res:Loc Key=SshAuthentication}"
+                          Size="Small"
+                          IsVisible="{Binding IsSsh}"
+                          SelectedValue="{Binding SshAuthenticationMethod, Mode=TwoWay}">
+                <arc:SelectItem Content="{res:Loc Key=AuthenticationPassword}"
+                                Value="{x:Static core:SshAuthenticationMethod.Password}" />
+                <arc:SelectItem Content="{res:Loc Key=AuthenticationPrivateKey}"
+                                Value="{x:Static core:SshAuthenticationMethod.PrivateKey}" />
+              </arc:Select>
+            </Grid>
+
+            <Grid ColumnDefinitions="Auto,*">
+              <arc:Select Label="{res:Loc Key=CredentialStrategyLabel}"
+                          Size="Small"
+                          MinWidth="160"
+                          Margin="0,0,10,0"
+                          IsVisible="{Binding ShowCredentialStrategy}"
+                          SelectedValue="{Binding CredentialStrategy, Mode=TwoWay}">
+                <arc:SelectItem Content="{res:Loc Key=CredentialAskEveryTime}"
+                                Value="{x:Static core:CredentialStrategy.AskEveryTime}" />
+                <arc:SelectItem Content="{res:Loc Key=CredentialStoredReference}"
+                                Value="{x:Static core:CredentialStrategy.StoredReference}" />
+              </arc:Select>
+              <StackPanel Grid.Column="1"
+                          Spacing="2">
+                <arc:PasswordField x:Name="LoginPasswordField"
+                                   Label="{res:Loc Key=Password}"
+                                   Size="Small"
+                                   Placeholder="{Binding LoginPasswordPlaceholder}"
+                                   IsVisible="{Binding ShowLoginPassword}"
+                                   Text="{Binding LoginPassword, Mode=TwoWay}"
+                                   ErrorMessage="{Binding LoginPasswordError}"
+                                   IsRevealed="{Binding IsLoginPasswordRevealed, Mode=TwoWay}"
+                                   ShowPasswordText="{res:Loc Key=ShowCredentialVisibility}"
+                                   HidePasswordText="{res:Loc Key=HideCredentialVisibility}" />
+                <arc:Input Label="{res:Loc Key=PrivateKeyReferenceLabel}"
+                           Size="Small"
+                           IsVisible="{Binding ShowPrivateKeyReference}"
+                           Text="{Binding PrivateKeyReference, Mode=TwoWay}"
+                           ErrorMessage="{Binding PrivateKeyReferenceError}" />
+                <TextBlock Text="{Binding PrivateKeyPassphraseReferenceStatus}"
+                           IsVisible="{Binding ShowPrivateKeyPassphraseReference}"
+                           Foreground="{DynamicResource Muted}"
+                           FontSize="{DynamicResource UiFontSize12}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+            </Grid>
+          </StackPanel>
+        </DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
+    <arc:Dialog.Actions>
+      <StackPanel Orientation="Horizontal"
+                  Spacing="8"
+                  HorizontalAlignment="Right">
+        <arc:Button Variant="Secondary"
+                    Size="Small"
+                    Content="{res:Loc Key=Cancel}"
+                    IsEnabled="{Binding Editor.CanCancel}"
+                    Command="{Binding Editor.CancelCommand}" />
+        <arc:Button Variant="Secondary"
+                    Size="Small"
+                    Content="{res:Loc Key=Reload}"
+                    IsVisible="{Binding Editor.IsReloadRequired}"
+                    IsLoading="{Binding Editor.IsReloading}"
+                    Command="{Binding Editor.ReloadCommand}" />
+        <arc:Button Content="{res:Loc Key=Save}"
+                    Size="Small"
+                    IsLoading="{Binding Editor.IsSaving}"
+                    Command="{Binding Editor.SaveCommand}" />
+      </StackPanel>
+    </arc:Dialog.Actions>
+  </arc:Dialog>
+
+  <hosts:HostImportDialogView x:Name="HostImportPanel"
+                              DataContext="{Binding Importer}" />
+
+  <arc:Dialog Title="{Binding DeleteTitle}"
+              IsOpen="{Binding IsDeleteDialogOpen, Mode=TwoWay}"
+              CloseButtonName="{res:Loc Key=Cancel}">
+    <StackPanel Spacing="12">
+      <StackPanel Orientation="Horizontal"
+                  Spacing="8">
+        <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Terminal}"
+                      Size="15"
+                      Foreground="{DynamicResource Accent}" />
+        <TextBlock Text="{Binding DeleteSessionSummary}"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource Ink}"
+                   VerticalAlignment="Center" />
+      </StackPanel>
+      <TextBlock Text="{Binding DeleteDescription}"
+                 Foreground="{DynamicResource Ink}"
+                 TextWrapping="Wrap" />
+      <TextBlock Text="{Binding DeleteError}"
+                 IsVisible="{Binding HasDeleteError}"
+                 Foreground="{DynamicResource Amber}"
+                 TextWrapping="Wrap" />
+      <StackPanel Orientation="Horizontal"
+                  Spacing="8"
+                  HorizontalAlignment="Right">
+        <arc:Button Variant="Secondary"
+                    Content="{res:Loc Key=Cancel}"
+                    IsEnabled="{Binding !IsMutating}"
+                    Command="{Binding CancelDeleteCommand}" />
+        <arc:Button Variant="Danger"
+                    Content="{Binding DeleteActionLabel}"
+                    IsLoading="{Binding IsMutating}"
+                    Command="{Binding ConfirmDeleteCommand}" />
+      </StackPanel>
+    </StackPanel>
+  </arc:Dialog>
+  </Grid>
+</UserControl>

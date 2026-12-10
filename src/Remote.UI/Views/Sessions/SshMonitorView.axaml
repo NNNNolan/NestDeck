@@ -1,0 +1,414 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:res="using:Remote.UI.Resources"
+             xmlns:models="using:Remote.UI.Models.Sessions"
+             xmlns:vm="using:Remote.UI.ViewModels.Sessions"
+             x:Class="Remote.UI.Views.Sessions.SshMonitorView"
+             x:DataType="vm:SshMonitorViewModel"
+             ClipToBounds="True">
+  <arc:ScrollArea Label="{res:Loc Key=SessionMonitor}">
+    <StackPanel Margin="12,16,12,12"
+                Spacing="9"
+                Opacity="{Binding ContentOpacity}">
+      <StackPanel Spacing="7"
+                  Margin="4,1,4,3">
+        <Grid ColumnDefinitions="*,Auto"
+              ColumnSpacing="4">
+          <TextBlock Text="{Binding HostName}"
+                     FontSize="{DynamicResource UiFontSize21}"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource Ink}"
+                     TextTrimming="CharacterEllipsis"
+                     VerticalAlignment="Center" />
+          <Grid Grid.Column="1">
+            <arc:Badge Content="{res:Loc Key=SessionMonitorConnected}"
+                       Tone="Success"
+                       Size="Small"
+                       IsVisible="{Binding IsConnected}" />
+            <arc:Badge Content="{res:Loc Key=SessionMonitorDisconnected}"
+                       Tone="Neutral"
+                       Size="Small"
+                       IsVisible="{Binding IsDisconnected}" />
+          </Grid>
+        </Grid>
+
+        <StackPanel Orientation="Horizontal"
+                    Spacing="5">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Terminal}"
+                        Size="14"
+                        Foreground="{DynamicResource Muted}"
+                        VerticalAlignment="Center" />
+          <TextBlock Text="{Binding Endpoint}"
+                     FontSize="{DynamicResource UiFontSize12}"
+                     Foreground="{DynamicResource Muted}"
+                     TextTrimming="CharacterEllipsis"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+
+        <Grid ColumnDefinitions="*,Auto"
+              ColumnSpacing="6">
+          <StackPanel Orientation="Horizontal"
+                      Spacing="4">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Clock}"
+                          Size="14"
+                          Foreground="{DynamicResource Muted}"
+                          VerticalAlignment="Center" />
+            <TextBlock Text="{Binding UptimeValue}"
+                       FontSize="{DynamicResource UiFontSize12}"
+                       Foreground="{DynamicResource Muted}"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+          <StackPanel Grid.Column="1"
+                      Orientation="Horizontal"
+                      Spacing="4">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Gauge}"
+                          Size="14"
+                          Foreground="{DynamicResource Muted}"
+                          VerticalAlignment="Center" />
+            <TextBlock Text="{Binding LoadValue}"
+                       FontSize="{DynamicResource UiFontSize12}"
+                       Foreground="{DynamicResource Muted}"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </Grid>
+
+        <Grid ColumnDefinitions="*,Auto"
+              ColumnSpacing="6">
+          <TextBlock Text="{Binding SampleStatus}"
+                     FontSize="{DynamicResource UiFontSize12}"
+                     Foreground="{DynamicResource Muted}"
+                     TextWrapping="Wrap"
+                     VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1"
+                     Text="{Binding SampleTimeLabel}"
+                     FontSize="{DynamicResource UiFontSize11}"
+                     Foreground="{DynamicResource Muted}"
+                     VerticalAlignment="Center" />
+        </Grid>
+      </StackPanel>
+
+      <arc:Card>
+        <StackPanel Spacing="10">
+          <UniformGrid Columns="3"
+                       ColumnSpacing="4">
+            <StackPanel Spacing="3"
+                        HorizontalAlignment="Center">
+              <Grid>
+                <arc:ProgressRing Label="{Binding Cpu.Label}"
+                                  Value="{Binding Cpu.Value}"
+                                  Maximum="100"
+                                  Size="Large"
+                                  IsValueVisible="True"
+                                  IsVisible="{Binding Cpu.IsValueVisible}"
+                                  HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding Cpu.Placeholder}"
+                           IsVisible="{Binding Cpu.IsPlaceholderVisible}"
+                           FontSize="{DynamicResource UiFontSize11}"
+                           Foreground="{DynamicResource Muted}"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center" />
+              </Grid>
+              <TextBlock Text="{Binding Cpu.Label}"
+                         IsVisible="{Binding Cpu.IsPlaceholderVisible}"
+                         FontSize="{DynamicResource UiFontSize12}"
+                         Foreground="{DynamicResource Ink}"
+                         HorizontalAlignment="Center" />
+              <TextBlock Text="{Binding Cpu.Detail}"
+                         FontSize="{DynamicResource UiFontSize11}"
+                         Foreground="{DynamicResource Muted}"
+                         TextAlignment="Center"
+                         HorizontalAlignment="Center" />
+            </StackPanel>
+
+            <StackPanel Spacing="3"
+                        HorizontalAlignment="Center">
+              <Grid>
+                <arc:ProgressRing Label="{Binding Memory.Label}"
+                                  Value="{Binding Memory.Value}"
+                                  Maximum="100"
+                                  Size="Large"
+                                  IsValueVisible="True"
+                                  IsVisible="{Binding Memory.IsValueVisible}"
+                                  HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding Memory.Placeholder}"
+                           IsVisible="{Binding Memory.IsPlaceholderVisible}"
+                           FontSize="{DynamicResource UiFontSize11}"
+                           Foreground="{DynamicResource Muted}"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center" />
+              </Grid>
+              <TextBlock Text="{Binding Memory.Label}"
+                         IsVisible="{Binding Memory.IsPlaceholderVisible}"
+                         FontSize="{DynamicResource UiFontSize12}"
+                         Foreground="{DynamicResource Ink}"
+                         HorizontalAlignment="Center" />
+              <TextBlock Text="{Binding Memory.Detail}"
+                         FontSize="{DynamicResource UiFontSize11}"
+                         Foreground="{DynamicResource Muted}"
+                         TextAlignment="Center"
+                         HorizontalAlignment="Center" />
+            </StackPanel>
+
+            <StackPanel Spacing="3"
+                        HorizontalAlignment="Center">
+              <Grid>
+                <arc:ProgressRing Label="{Binding Swap.Label}"
+                                  Value="{Binding Swap.Value}"
+                                  Maximum="100"
+                                  Size="Large"
+                                  IsValueVisible="True"
+                                  IsVisible="{Binding Swap.IsValueVisible}"
+                                  HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding Swap.Placeholder}"
+                           IsVisible="{Binding Swap.IsPlaceholderVisible}"
+                           FontSize="{DynamicResource UiFontSize11}"
+                           Foreground="{DynamicResource Muted}"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center" />
+              </Grid>
+              <TextBlock Text="{Binding Swap.Label}"
+                         IsVisible="{Binding Swap.IsPlaceholderVisible}"
+                         FontSize="{DynamicResource UiFontSize12}"
+                         Foreground="{DynamicResource Ink}"
+                         HorizontalAlignment="Center" />
+              <TextBlock Text="{Binding Swap.Detail}"
+                         FontSize="{DynamicResource UiFontSize11}"
+                         Foreground="{DynamicResource Muted}"
+                         TextAlignment="Center"
+                         HorizontalAlignment="Center" />
+            </StackPanel>
+          </UniformGrid>
+
+          <Grid ColumnDefinitions="*,Auto"
+                ColumnSpacing="14">
+            <StackPanel Orientation="Horizontal"
+                        Spacing="4">
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Activity}"
+                            Size="13"
+                            Foreground="{DynamicResource Accent}"
+                            VerticalAlignment="Center" />
+              <TextBlock Text="{res:Loc Key=SessionMonitorCpu}"
+                         FontSize="{DynamicResource UiFontSize11}"
+                         Foreground="{DynamicResource Muted}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+            <StackPanel Grid.Column="1"
+                        Orientation="Horizontal"
+                        Spacing="4">
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Activity}"
+                            Size="13"
+                            Foreground="{DynamicResource Blue}"
+                            VerticalAlignment="Center" />
+              <TextBlock Text="{res:Loc Key=SessionMonitorMemory}"
+                         FontSize="{DynamicResource UiFontSize11}"
+                         Foreground="{DynamicResource Muted}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </Grid>
+
+          <arc:LineChart Label="{res:Loc Key=SessionMonitorCpuAndMemory}"
+                         Unit="%"
+                         PlotHeight="58"
+                         ShowLegend="False"
+                         ShowGrid="False"
+                         ShowXAxis="False"
+                         ShowYAxis="False"
+                         YMinimum="0"
+                         YMaximum="100"
+                         IsVisible="{Binding HasCpuTrend}"
+                         ItemsSource="{Binding CpuTrend}"
+                         XBinding="{CompiledBinding TimeLabel, DataType=models:SshMonitorCombinedTrendPoint}">
+            <arc:ChartSeries Name="{res:Loc Key=SessionMonitorCpu}"
+                             Key="cpu"
+                             HasArea="True"
+                             ValueBinding="{CompiledBinding CpuPercent, DataType=models:SshMonitorCombinedTrendPoint}" />
+            <arc:ChartSeries Name="{res:Loc Key=SessionMonitorMemory}"
+                             Key="memory"
+                             IsDashed="True"
+                             ValueBinding="{CompiledBinding MemoryPercent, DataType=models:SshMonitorCombinedTrendPoint}" />
+          </arc:LineChart>
+          <TextBlock Text="{res:Loc Key=SessionMonitorNoTrend}"
+                     IsVisible="{Binding HasNoCpuTrend}"
+                     FontSize="{DynamicResource UiFontSize11}"
+                     Foreground="{DynamicResource Muted}"
+                     TextAlignment="Center" />
+        </StackPanel>
+      </arc:Card>
+
+      <arc:Card>
+        <StackPanel Spacing="6">
+          <Grid ColumnDefinitions="*,54,68"
+                ColumnSpacing="4">
+            <TextBlock Text="{res:Loc Key=SessionMonitorProcess}"
+                       FontSize="{DynamicResource UiFontSize13}"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource Ink}" />
+            <TextBlock Grid.Column="1"
+                       Text="{res:Loc Key=SessionMonitorCpu}"
+                       FontSize="{DynamicResource UiFontSize12}"
+                       Foreground="{DynamicResource Muted}"
+                       TextAlignment="Right" />
+            <TextBlock Grid.Column="2"
+                       Text="{res:Loc Key=SessionMonitorMemory}"
+                       FontSize="{DynamicResource UiFontSize12}"
+                       Foreground="{DynamicResource Muted}"
+                       TextAlignment="Right" />
+          </Grid>
+
+          <ItemsControl ItemsSource="{Binding Processes}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="models:SshMonitorProcessRow">
+                <Grid ColumnDefinitions="*,54,68"
+                      ColumnSpacing="4"
+                      Margin="0,0,0,6">
+                  <TextBlock Text="{Binding Name}"
+                             FontSize="{DynamicResource UiFontSize12}"
+                             Foreground="{DynamicResource Ink}"
+                             TextTrimming="CharacterEllipsis" />
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding CpuLabel}"
+                             FontSize="{DynamicResource UiFontSize12}"
+                             Foreground="{DynamicResource Muted}"
+                             TextAlignment="Right" />
+                  <TextBlock Grid.Column="2"
+                             Text="{Binding MemoryLabel}"
+                             FontSize="{DynamicResource UiFontSize12}"
+                             Foreground="{DynamicResource Muted}"
+                             TextAlignment="Right" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <TextBlock Text="{Binding ProcessNotice}"
+                     IsVisible="{Binding HasNoProcesses}"
+                     FontSize="{DynamicResource UiFontSize11}"
+                     Foreground="{DynamicResource Muted}" />
+        </StackPanel>
+      </arc:Card>
+
+      <arc:Card>
+        <StackPanel Spacing="7">
+          <Grid ColumnDefinitions="*,Auto"
+                ColumnSpacing="4">
+            <TextBlock Text="{res:Loc Key=SessionMonitorNetwork}"
+                       FontSize="{DynamicResource UiFontSize13}"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource Ink}" />
+            <TextBlock Grid.Column="1"
+                       Text="{Binding NetworkName}"
+                       FontSize="{DynamicResource UiFontSize12}"
+                       Foreground="{DynamicResource Muted}"
+                       TextTrimming="CharacterEllipsis" />
+          </Grid>
+
+          <Grid ColumnDefinitions="*,Auto"
+                ColumnSpacing="8">
+            <StackPanel Orientation="Horizontal"
+                        Spacing="4">
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowDown}"
+                            Size="13"
+                            Foreground="{DynamicResource Accent}"
+                            VerticalAlignment="Center" />
+              <TextBlock Text="{Binding ReceivedRate}"
+                         FontSize="{DynamicResource UiFontSize12}"
+                         Foreground="{DynamicResource Accent}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+            <StackPanel Grid.Column="1"
+                        Orientation="Horizontal"
+                        Spacing="4">
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowUp}"
+                            Size="13"
+                            Foreground="{DynamicResource Blue}"
+                            VerticalAlignment="Center" />
+              <TextBlock Text="{Binding TransmittedRate}"
+                         FontSize="{DynamicResource UiFontSize12}"
+                         Foreground="{DynamicResource Blue}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </Grid>
+
+          <arc:LineChart Label="{res:Loc Key=SessionMonitorNetwork}"
+                         Unit="B/s"
+                         PlotHeight="50"
+                         ShowLegend="False"
+                         ShowGrid="False"
+                         ShowXAxis="False"
+                         ShowYAxis="False"
+                         IsVisible="{Binding HasNetworkTrend}"
+                         ItemsSource="{Binding NetworkTrend}"
+                         XBinding="{CompiledBinding TimeLabel, DataType=models:SshMonitorNetworkTrendPoint}">
+            <arc:ChartSeries Name="{res:Loc Key=SessionMonitorReceived}"
+                             Key="received"
+                             HasArea="True"
+                             ValueBinding="{CompiledBinding ReceivedBytesPerSecond, DataType=models:SshMonitorNetworkTrendPoint}" />
+            <arc:ChartSeries Name="{res:Loc Key=SessionMonitorTransmitted}"
+                             Key="transmitted"
+                             IsDashed="True"
+                             ValueBinding="{CompiledBinding TransmittedBytesPerSecond, DataType=models:SshMonitorNetworkTrendPoint}" />
+          </arc:LineChart>
+          <TextBlock Text="{res:Loc Key=SessionMonitorNoTrend}"
+                     IsVisible="{Binding HasNoNetworkTrend}"
+                     FontSize="{DynamicResource UiFontSize11}"
+                     Foreground="{DynamicResource Muted}"
+                     TextAlignment="Center" />
+        </StackPanel>
+      </arc:Card>
+
+      <arc:Card>
+        <StackPanel Spacing="9">
+          <Grid ColumnDefinitions="*,Auto"
+                ColumnSpacing="4">
+            <TextBlock Text="{res:Loc Key=SessionMonitorDisk}"
+                       FontSize="{DynamicResource UiFontSize13}"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource Ink}" />
+            <TextBlock Grid.Column="1"
+                       Text="{res:Loc Key=SessionMonitorDiskUsage}"
+                       FontSize="{DynamicResource UiFontSize12}"
+                       Foreground="{DynamicResource Muted}" />
+          </Grid>
+
+          <ItemsControl ItemsSource="{Binding Disks}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="models:SshMonitorDiskRow">
+                <StackPanel Spacing="3"
+                            Margin="0,0,0,6">
+                  <Grid ColumnDefinitions="*,Auto"
+                        ColumnSpacing="4">
+                    <TextBlock Text="{Binding MountPoint}"
+                               FontSize="{DynamicResource UiFontSize12}"
+                               Foreground="{DynamicResource Ink}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding UsageLabel}"
+                               FontSize="{DynamicResource UiFontSize12}"
+                               Foreground="{DynamicResource Muted}" />
+                  </Grid>
+                  <arc:Progress Value="{Binding UsedPercent}"
+                                Maximum="100"
+                                IsValueVisible="False" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <TextBlock Text="{Binding DiskNotice}"
+                     IsVisible="{Binding HasNoDisks}"
+                     FontSize="{DynamicResource UiFontSize11}"
+                     Foreground="{DynamicResource Muted}" />
+        </StackPanel>
+      </arc:Card>
+    </StackPanel>
+  </arc:ScrollArea>
+</UserControl>

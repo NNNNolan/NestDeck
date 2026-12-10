@@ -1,0 +1,40 @@
+{
+  "version": 4,
+  "final_space": true,
+  "shell_integration": true,
+  "pwd": "osc7",
+  "upgrade": { "auto": false, "notice": false },
+  "blocks": [
+    {
+      "type": "prompt",
+      "alignment": "left",
+      "segments": [
+        {
+          "type": "session",
+          "style": "powerline",
+          "powerline_symbol": "\uE0B0",
+          "foreground": "#ffffff",
+          "background": "#176d64",
+          "template": " {{ .HostName }} "
+        },
+        {
+          "type": "path",
+          "style": "powerline",
+          "powerline_symbol": "\uE0B0",
+          "foreground": "#ffffff",
+          "background": "#355568",
+          "template": " {{ .Path }} ",
+          "options": { "style": "full" }
+        },
+        {
+          "type": "status",
+          "style": "powerline",
+          "powerline_symbol": "\uE0B0",
+          "foreground": "#ffffff",
+          "background": "#9c384d",
+          "template": " {{ .Code }} "
+        }
+      ]
+    }
+  ]
+}

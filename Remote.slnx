@@ -1,0 +1,25 @@
+<Solution>
+  <Project Path="src/Remote.Core/Remote.Core.csproj" />
+  <Project Path="src/Remote.Data/Remote.Data.csproj" />
+  <Project Path="src/Remote.Security/Remote.Security.csproj" />
+  <Project Path="src/Remote.Importers/Remote.Importers.csproj" />
+  <Project Path="src/Remote.Ssh/Remote.Ssh.csproj" />
+  <Project Path="src/Remote.Sftp/Remote.Sftp.csproj" />
+  <Project Path="src/Remote.Rdp/Remote.Rdp.csproj" />
+  <Project Path="src/Remote.Transfers/Remote.Transfers.csproj" />
+  <Project Path="src/Remote.AI/Remote.AI.csproj" />
+  <Project Path="src/Remote.Services/Remote.Services.csproj" />
+  <Project Path="src/Remote.UI/Remote.UI.csproj" />
+  <Project Path="tests/Remote.Core.Tests/Remote.Core.Tests.csproj" />
+  <Project Path="tests/Remote.Data.Tests/Remote.Data.Tests.csproj" />
+  <Project Path="tests/Remote.Security.Tests/Remote.Security.Tests.csproj" />
+  <Project Path="tests/Remote.Importers.Tests/Remote.Importers.Tests.csproj" />
+  <Project Path="tests/Remote.Ssh.Tests/Remote.Ssh.Tests.csproj" />
+  <Project Path="tests/Remote.Sftp.Tests/Remote.Sftp.Tests.csproj" />
+  <Project Path="tests/Remote.Rdp.Tests/Remote.Rdp.Tests.csproj" />
+  <Project Path="tests/Remote.Transfers.Tests/Remote.Transfers.Tests.csproj" />
+  <Project Path="tests/Remote.AI.Tests/Remote.AI.Tests.csproj" />
+  <Project Path="tests/Remote.Services.Tests/Remote.Services.Tests.csproj" />
+  <Project Path="tests/Remote.UI.Tests/Remote.UI.Tests.csproj" />
+  <Project Path="tests/Remote.IntegrationTests/Remote.IntegrationTests.csproj" />
+</Solution>

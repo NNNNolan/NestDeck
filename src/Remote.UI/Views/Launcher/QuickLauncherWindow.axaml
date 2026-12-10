@@ -1,0 +1,222 @@
+<arc:ArcWindow xmlns="https://github.com/avaloniaui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+               xmlns:res="using:Remote.UI.Resources"
+               xmlns:vm="using:Remote.UI.ViewModels.Launcher"
+               x:Class="Remote.UI.Views.Launcher.QuickLauncherWindow"
+               x:DataType="vm:QuickLauncherViewModel"
+               Title="{res:Loc Key=QuickLauncherTitle}"
+               Width="600"
+               MaxHeight="430"
+               SizeToContent="Height"
+               WindowDecorations="BorderOnly"
+               WindowStartupLocation="CenterScreen"
+               CanResize="False"
+               CanMinimize="False"
+               CanMaximize="False"
+               Topmost="True"
+               ShowInTaskbar="False"
+               IsTitleBarVisible="False">
+  <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
+    <arc:SearchField x:Name="HostSearch"
+                     Label="{res:Loc Key=QuickLauncherSearchLabel}"
+                     Placeholder="{res:Loc Key=QuickLauncherSearchPlaceholder}"
+                     ClearText="{res:Loc Key=ClearSearch}"
+                     Text="{Binding Query, Mode=TwoWay}"
+                     IsLabelVisible="False"
+                     Size="Large"
+                     FontSize="{DynamicResource UiFontSize19}"
+                     Margin="18,17,18,6" />
+
+    <TextBlock Grid.Row="1"
+               Text="{Binding Heading}"
+               IsVisible="{Binding IsHeadingVisible}"
+               FontSize="{DynamicResource UiFontSize12}"
+               FontWeight="SemiBold"
+               Foreground="{DynamicResource Muted}"
+               Margin="23,8,23,5" />
+
+    <Border Grid.Row="2"
+            IsVisible="{Binding HasError}"
+            Background="{DynamicResource Raised}"
+            BorderBrush="{DynamicResource Hairline}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Margin="10,0,10,8"
+            Padding="12,8">
+      <StackPanel Spacing="2">
+        <TextBlock Text="{res:Loc Key=QuickLauncherErrorTitle}"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource Amber}" />
+        <TextBlock Text="{Binding ErrorMessage}"
+                   Foreground="{DynamicResource Ink}"
+                   TextWrapping="Wrap" />
+      </StackPanel>
+    </Border>
+
+    <Border Grid.Row="3"
+            IsVisible="{Binding HasNotice}"
+            Background="{DynamicResource Raised}"
+            BorderBrush="{DynamicResource Hairline}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Margin="10,0,10,8"
+            Padding="12,8">
+      <StackPanel Orientation="Horizontal"
+                  Spacing="8">
+        <arc:ArcGlyph Data="{x:Static arc:ArcIcons.TriangleAlert}"
+                      Size="15"
+                      Foreground="{DynamicResource Amber}"
+                      VerticalAlignment="Center" />
+        <TextBlock Text="{Binding Notice}"
+                   Foreground="{DynamicResource Amber}"
+                   TextWrapping="Wrap"
+                   VerticalAlignment="Center" />
+      </StackPanel>
+    </Border>
+
+    <Grid Grid.Row="4"
+          Margin="10,0,10,8">
+      <arc:ScrollArea Label="{res:Loc Key=QuickLauncherResultsLabel}"
+                      MaxHeight="284"
+                      FadeLength="10"
+                      IsVisible="{Binding HasResults}">
+        <ItemsControl x:Name="ResultsList"
+                      ItemsSource="{Binding Results}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Spacing="2" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.Styles>
+            <Style Selector="arc|Button.launcher-result">
+              <Setter Property="Variant" Value="Ghost" />
+              <Setter Property="MinHeight" Value="54" />
+              <Setter Property="Padding" Value="12,5" />
+              <Setter Property="Focusable" Value="False" />
+              <Setter Property="HorizontalAlignment" Value="Stretch" />
+              <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            </Style>
+            <Style Selector="arc|Button.launcher-result.selected">
+              <Setter Property="Background" Value="{DynamicResource AccentWash}" />
+            </Style>
+          </ItemsControl.Styles>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:LauncherHostItemViewModel">
+              <arc:Button Classes="launcher-result"
+                          Classes.selected="{Binding IsSelected}"
+                          Click="OnResultClick"
+                          PointerMoved="OnResultPointerMoved"
+                          SizeChanged="OnResultSizeChanged"
+                          AutomationProperties.Name="{Binding AccessibleName}"
+                          AutomationProperties.HelpText="{Binding HelpText}"
+                          ToolTip.Tip="{Binding HelpText}"
+                          ToolTip.ShowOnDisabled="True">
+                <Grid ColumnDefinitions="30,*,Auto,Auto"
+                      ColumnSpacing="12">
+                  <Grid Width="23"
+                        Height="23"
+                        VerticalAlignment="Center">
+                    <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Terminal}"
+                                  Size="20"
+                                  Foreground="{DynamicResource Accent}"
+                                  IsVisible="{Binding IsSsh}" />
+                    <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Monitor}"
+                                  Size="20"
+                                  Foreground="{DynamicResource Blue}"
+                                  IsVisible="{Binding IsRdp}" />
+                  </Grid>
+
+                  <StackPanel Grid.Column="1"
+                              Spacing="1"
+                              VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name}"
+                               FontSize="{DynamicResource UiFontSize16}"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource Ink}"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding Name}" />
+                    <TextBlock Text="{Binding Endpoint}"
+                               FontFamily="Cascadia Mono,Consolas,monospace"
+                               FontSize="{DynamicResource UiFontSize12}"
+                               Foreground="{DynamicResource Muted}"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding Endpoint}" />
+                  </StackPanel>
+
+                  <TextBlock Grid.Column="2"
+                             Text="{Binding GroupPath}"
+                             MaxWidth="160"
+                             FontSize="{DynamicResource UiFontSize12}"
+                             Foreground="{DynamicResource Muted}"
+                             TextTrimming="CharacterEllipsis"
+                             VerticalAlignment="Center" />
+
+                  <Grid Grid.Column="3"
+                        VerticalAlignment="Center">
+                    <arc:Badge Content="SSH"
+                               Size="Small"
+                               Tone="Success"
+                               IsVisible="{Binding IsSsh}" />
+                    <arc:Badge Content="RDP"
+                               Size="Small"
+                               Tone="Info"
+                               IsVisible="{Binding IsRdp}" />
+                  </Grid>
+                </Grid>
+              </arc:Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </arc:ScrollArea>
+
+      <arc:EmptyState Title="{Binding EmptyTitle}"
+                      Icon="{x:Static arc:ArcIcons.Search}"
+                      Size="Small"
+                      HorizontalAlignment="Center"
+                      IsVisible="{Binding ShowEmptyState}" />
+    </Grid>
+
+    <Border Grid.Row="5"
+            BorderBrush="{DynamicResource Hairline}"
+            BorderThickness="0,1,0,0"
+            Background="{DynamicResource TitleGlass}">
+      <StackPanel Orientation="Horizontal"
+                  Spacing="17"
+                  Margin="20,8">
+        <StackPanel Orientation="Horizontal"
+                    Spacing="5"
+                    VerticalAlignment="Center"
+                    IsVisible="{Binding HasMultipleResults}">
+          <arc:Badge Content="↑ ↓"
+                     Size="Small" />
+          <TextBlock Text="{res:Loc Key=QuickLauncherNavigateAction}"
+                     FontSize="{DynamicResource UiFontSize12}"
+                     Foreground="{DynamicResource Muted}"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal"
+                    Spacing="5"
+                    VerticalAlignment="Center"
+                    IsVisible="{Binding HasResults}">
+          <arc:Badge Content="Enter"
+                     Size="Small" />
+          <TextBlock Text="{res:Loc Key=Connect}"
+                     FontSize="{DynamicResource UiFontSize12}"
+                     Foreground="{DynamicResource Muted}"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal"
+                    Spacing="5"
+                    VerticalAlignment="Center">
+          <arc:Badge Content="Esc"
+                     Size="Small" />
+          <TextBlock Text="{res:Loc Key=Close}"
+                     FontSize="{DynamicResource UiFontSize12}"
+                     Foreground="{DynamicResource Muted}"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </Grid>
+</arc:ArcWindow>

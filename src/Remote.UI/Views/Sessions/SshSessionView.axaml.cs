@@ -1,0 +1,269 @@
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
+using Remote.UI.Models.Sessions;
+using Remote.UI.Resources;
+using Remote.UI.ViewModels.Sessions;
+using TKCode.Arc;
+
+namespace Remote.UI.Views.Sessions;
+
+public partial class SshSessionView : UserControl
+{
+    private SshSessionTabViewModel? _session;
+    private SshSessionTabViewModel? _subscribedSession;
+    private SessionLayoutNode? _builtLayout;
+    private readonly ConditionalWeakTable<SessionLayoutNode, Control> _layoutCache = new();
+    private readonly List<Visual> _visibilityAncestors = [];
+    private bool _attached;
+
+    public SshSessionView()
+    {
+        InitializeComponent();
+        DataContextChanged += OnDataContextChanged;
+        AttachedToVisualTree += OnAttachedToVisualTree;
+        DetachedFromVisualTree += OnDetachedFromVisualTree;
+        LayoutScroll.SizeChanged += OnLayoutScrollSizeChanged;
+        SizeChanged += OnViewSizeChanged;
+    }
+
+    private void OnDataContextChanged(object? sender, EventArgs e)
+    {
+        var session = DataContext as SshSessionTabViewModel;
+        if (ReferenceEquals(session, _session))
+        {
+            return;
+        }
+
+        DetachSession();
+        _session?.Monitor.SetHostActive(false);
+        _session = session;
+        AttachSession();
+        RebuildLayout();
+        UpdateMonitorActivity();
+    }
+
+    private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        _attached = true;
+        SubscribeVisibilityChanges();
+        AttachSession();
+        UpdateMonitorActivity();
+        if (_session is not null && !ReferenceEquals(_builtLayout, _session.RootLayout))
+        {
+            RebuildLayout();
+        }
+    }
+
+    private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        _attached = false;
+        UnsubscribeVisibilityChanges();
+        DetachSession();
+        UpdateMonitorActivity();
+    }
+
+    private void SubscribeVisibilityChanges()
+    {
+        if (_visibilityAncestors.Count > 0)
+        {
+            return;
+        }
+
+        PropertyChanged += OnVisibilityPropertyChanged;
+        foreach (var ancestor in this.GetVisualAncestors())
+        {
+            ancestor.PropertyChanged += OnVisibilityPropertyChanged;
+            _visibilityAncestors.Add(ancestor);
+        }
+    }
+
+    private void UnsubscribeVisibilityChanges()
+    {
+        PropertyChanged -= OnVisibilityPropertyChanged;
+        foreach (var ancestor in _visibilityAncestors)
+        {
+            ancestor.PropertyChanged -= OnVisibilityPropertyChanged;
+        }
+
+        _visibilityAncestors.Clear();
+    }
+
+    private void OnVisibilityPropertyChanged(
+        object? sender,
+        AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == Visual.IsVisibleProperty ||
+            e.Property == Window.WindowStateProperty)
+        {
+            UpdateMonitorActivity();
+        }
+    }
+
+    private void OnSessionPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SshSessionTabViewModel.RootLayout) &&
+            !ReferenceEquals(_session?.RootLayout, _builtLayout))
+        {
+            RebuildLayout();
+        }
+
+        if (e.PropertyName == nameof(SshSessionTabViewModel.IsMonitorVisible))
+        {
+            UpdateMonitorActivity();
+        }
+    }
+
+    private void RebuildLayout()
+    {
+        var layout = _session?.RootLayout;
+        _builtLayout = layout;
+        LayoutHost.Content = null;
+        LayoutHost.Content = layout is { } current
+            ? _layoutCache.GetValue(current, BuildLayout)
+            : null;
+        UpdateLayoutExtent();
+    }
+
+    private void OnLayoutScrollSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        UpdateLayoutExtent();
+    }
+
+    private void OnViewSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        var windowHeight =
+            TopLevel.GetTopLevel(this)?.ClientSize.Height ??
+            e.NewSize.Height;
+        var windowWidth =
+            TopLevel.GetTopLevel(this)?.ClientSize.Width ??
+            e.NewSize.Width;
+        MonitorDockHost.Width =
+            windowWidth is > 0 and < 1080 ? 274 : 304;
+        FileDockHost.Height =
+            SshFileDockView.CalculateHeight(windowHeight);
+    }
+
+    private void UpdateLayoutExtent()
+    {
+        if (_builtLayout is null)
+        {
+            return;
+        }
+
+        var minimum = GetMinimumSize(_builtLayout);
+        LayoutHost.Width = Math.Max(minimum.Width, LayoutScroll.Bounds.Width);
+        LayoutHost.Height = Math.Max(minimum.Height, LayoutScroll.Bounds.Height);
+    }
+
+    private void AttachSession()
+    {
+        if (!_attached ||
+            _session is null ||
+            ReferenceEquals(_subscribedSession, _session))
+        {
+            return;
+        }
+
+        _session.PropertyChanged += OnSessionPropertyChanged;
+        _subscribedSession = _session;
+    }
+
+    private void DetachSession()
+    {
+        if (_subscribedSession is null)
+        {
+            return;
+        }
+
+        _subscribedSession.PropertyChanged -= OnSessionPropertyChanged;
+        _subscribedSession = null;
+    }
+
+    private void UpdateMonitorActivity()
+    {
+        _session?.Monitor.SetHostActive(
+            _attached &&
+            IsEffectivelyVisible &&
+            TopLevel.GetTopLevel(this) is not Window
+            {
+                WindowState: WindowState.Minimized
+            });
+    }
+
+    private static Control BuildLayout(SessionLayoutNode node)
+    {
+        return node switch
+        {
+            SessionPaneNode pane => new SshTerminalPaneView
+            {
+                DataContext = pane.Pane
+            },
+            SessionSplitNode split => BuildSplit(split),
+            _ => throw new ArgumentOutOfRangeException(nameof(node))
+        };
+    }
+
+    private static Control BuildSplit(SessionSplitNode split)
+    {
+        var horizontal = split.Orientation == Avalonia.Layout.Orientation.Horizontal;
+        var panels = new ResizablePanels
+        {
+            Orientation = split.Orientation,
+            Gap = SplitGap,
+            Label = Strings.Get("SessionSplitAccessible")
+        };
+        panels.Bind(
+            ResizablePanels.LabelProperty,
+            new Avalonia.Data.Binding(nameof(LocalizedText.Value))
+            {
+                Source = LocalizedText.For("SessionSplitAccessible")
+            });
+        var firstMinimum = GetMinimumSize(split.First);
+        var secondMinimum = GetMinimumSize(split.Second);
+        panels.Panels.Add(new ResizablePanel
+        {
+            DefaultSize = 50,
+            MinSize = horizontal ? firstMinimum.Width : firstMinimum.Height,
+            Content = BuildLayout(split.First)
+        });
+        panels.Panels.Add(new ResizablePanel
+        {
+            DefaultSize = 50,
+            MinSize = horizontal ? secondMinimum.Width : secondMinimum.Height,
+            Content = BuildLayout(split.Second)
+        });
+        return panels;
+    }
+
+    private static Size GetMinimumSize(SessionLayoutNode node)
+    {
+        return node switch
+        {
+            SessionPaneNode => new Size(194, 96),
+            SessionSplitNode split => CombineMinimums(
+                split,
+                GetMinimumSize(split.First),
+                GetMinimumSize(split.Second)),
+            _ => throw new ArgumentOutOfRangeException(nameof(node))
+        };
+    }
+
+    private static Size CombineMinimums(
+        SessionSplitNode split,
+        Size first,
+        Size second)
+    {
+        return split.Orientation == Avalonia.Layout.Orientation.Horizontal
+            ? new Size(
+                first.Width + second.Width + SplitGap,
+                Math.Max(first.Height, second.Height))
+            : new Size(
+                Math.Max(first.Width, second.Width),
+                first.Height + second.Height + SplitGap);
+    }
+
+    private const double SplitGap = 1;
+}

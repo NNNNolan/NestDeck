@@ -1,0 +1,216 @@
+using Remote.Core.Events;
+using Remote.Core.Hosts;
+using Remote.Rdp;
+using Remote.Services.Events;
+using Remote.Services.Sessions;
+
+namespace Remote.UI.Models.Sessions;
+
+public interface IRdpSessionConnectionFactory
+{
+    Task<IRdpSessionConnection> CreateAsync(
+        HostProfile host,
+        Guid sessionId,
+        IRdpConnectionInteraction interaction,
+        RdpCertificateVerifier certificateVerifier,
+        CancellationToken cancellationToken);
+}
+
+public interface IRdpSessionConnection : IAsyncDisposable
+{
+    RdpSessionState State { get; }
+
+    RdpFrameInfo? LatestFrame { get; }
+
+    RdpClipboardState ClipboardState { get; }
+
+    ulong ClipboardGeneration { get; }
+
+    RdpClipboardFileList? ClipboardFiles { get; }
+
+    event Action<RdpSessionStatus>? StatusChanged;
+
+    event Action<RdpFrameInfo>? FrameUpdated;
+
+    event Action<RdpSessionFault>? Faulted;
+
+    event Action<RdpClipboardState>? ClipboardStateChanged;
+
+    event Action<RdpClipboardText>? ClipboardTextReceived;
+
+    event Action<RdpClipboardFileList>? ClipboardFilesReceived;
+
+    void Start();
+
+    void Cancel(RdpCancelReason reason);
+
+    RdpOperationStatus QueueInput(RdpInputEvent input);
+
+    Task<RdpClipboardPublicationResult> PublishClipboardTextAsync(
+        string text,
+        CancellationToken cancellationToken);
+
+    Task<RdpClipboardPublicationResult> PublishClipboardFilesAsync(
+        IReadOnlyList<string> localPaths,
+        CancellationToken cancellationToken);
+
+    void CancelClipboardPublication();
+
+    Task<RdpClipboardSaveResult> SaveClipboardFilesAsync(
+        RdpClipboardFileList files,
+        string destinationDirectory,
+        RdpClipboardSaveOptions? options = null,
+        IProgress<RdpClipboardSaveProgress>? progress = null,
+        CancellationToken cancellationToken = default);
+
+    RdpFrameReadResult CopyFrame(
+        Span<byte> destination,
+        int destinationStride,
+        RdpPixelRect? region = null,
+        RdpFrameInfo? expectedFrame = null);
+}
+
+internal sealed class RdpSessionConnectionFactory(
+    RdpSessionFactory factory,
+    IEventLogService eventLog,
+    TimeProvider clock) : IRdpSessionConnectionFactory
+{
+    public async Task<IRdpSessionConnection> CreateAsync(
+        HostProfile host,
+        Guid sessionId,
+        IRdpConnectionInteraction interaction,
+        RdpCertificateVerifier certificateVerifier,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(certificateVerifier);
+        var events = new RdpConnectionEventLog(eventLog, clock, host.Id, sessionId);
+        RdpSession? session = null;
+        try
+        {
+            session = await factory.CreateSessionAsync(host, interaction, cancellationToken)
+                .ConfigureAwait(false);
+            session.CertificateVerifier = certificateVerifier;
+            events.Attach(session);
+            return new RdpSessionConnection(session, events);
+        }
+        catch (Exception exception)
+        {
+            await events.RecordCreationFailureAsync(exception).ConfigureAwait(false);
+            if (session is not null)
+            {
+                await session.DisposeAsync().ConfigureAwait(false);
+            }
+
+            throw;
+        }
+    }
+}
+
+internal sealed class RdpSessionConnection(
+    RdpSession session,
+    RdpConnectionEventLog events) : IRdpSessionConnection
+{
+    public RdpSessionState State => session.State;
+
+    public RdpFrameInfo? LatestFrame => session.LatestFrame;
+
+    public RdpClipboardState ClipboardState => session.ClipboardState;
+
+    public event Action<RdpSessionStatus>? StatusChanged
+    {
+        add => session.StatusChanged += value;
+        remove => session.StatusChanged -= value;
+    }
+
+    public event Action<RdpFrameInfo>? FrameUpdated
+    {
+        add => session.FrameUpdated += value;
+        remove => session.FrameUpdated -= value;
+    }
+
+    public event Action<RdpSessionFault>? Faulted
+    {
+        add => session.Faulted += value;
+        remove => session.Faulted -= value;
+    }
+
+    public event Action<RdpClipboardState>? ClipboardStateChanged
+    {
+        add => session.ClipboardStateChanged += value;
+        remove => session.ClipboardStateChanged -= value;
+    }
+
+    public ulong ClipboardGeneration => session.ClipboardGeneration;
+
+    public RdpClipboardFileList? ClipboardFiles => session.ClipboardFiles;
+
+    public event Action<RdpClipboardText>? ClipboardTextReceived
+    {
+        add => session.ClipboardTextReceived += value;
+        remove => session.ClipboardTextReceived -= value;
+    }
+
+    public event Action<RdpClipboardFileList>? ClipboardFilesReceived
+    {
+        add => session.ClipboardFilesReceived += value;
+        remove => session.ClipboardFilesReceived -= value;
+    }
+
+    public void Start() => session.Start();
+
+    public void Cancel(RdpCancelReason reason) => session.Cancel(reason);
+
+    public RdpOperationStatus QueueInput(RdpInputEvent input) =>
+        session.QueueInput(input);
+
+    public Task<RdpClipboardPublicationResult> PublishClipboardTextAsync(
+        string text,
+        CancellationToken cancellationToken) =>
+        session.PublishClipboardTextAsync(text, cancellationToken);
+
+    public Task<RdpClipboardPublicationResult> PublishClipboardFilesAsync(
+        IReadOnlyList<string> localPaths,
+        CancellationToken cancellationToken) =>
+        session.PublishClipboardFilesAsync(localPaths, cancellationToken);
+
+    public void CancelClipboardPublication() =>
+        session.CancelClipboardPublication();
+
+    public Task<RdpClipboardSaveResult> SaveClipboardFilesAsync(
+        RdpClipboardFileList files,
+        string destinationDirectory,
+        RdpClipboardSaveOptions? options = null,
+        IProgress<RdpClipboardSaveProgress>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        session.SaveClipboardFilesAsync(
+            files,
+            destinationDirectory,
+            options,
+            progress,
+            cancellationToken);
+
+    public RdpFrameReadResult CopyFrame(
+        Span<byte> destination,
+        int destinationStride,
+        RdpPixelRect? region = null,
+        RdpFrameInfo? expectedFrame = null)
+    {
+        return session.CopyFrame(
+            destination,
+            destinationStride,
+            region,
+            expectedFrame);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await session.DisposeAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            await events.FlushAsync().ConfigureAwait(false);
+        }
+    }
+}

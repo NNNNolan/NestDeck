@@ -1,0 +1,6 @@
+Motty
+Copyright 2026 Motty contributors
+
+The motty-v4-public.json fixture is based on the public host catalog fixture
+from https://github.com/t8y2/motty and is used under the Apache License 2.0.
+It is test data only. MoTTY application code and binaries are not included.

@@ -1,0 +1,69 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <ApplicationIcon>Assets/Remote.ico</ApplicationIcon>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Remote.Core\Remote.Core.csproj" />
+    <ProjectReference Include="..\Remote.Services\Remote.Services.csproj" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="TKCode.Arc" />
+    <PackageReference Include="TKCode.Arc.Blocks" />
+    <PackageReference Include="TKCode.Arc.Blocks.Ai" />
+    <PackageReference Include="TKCode.Arc.Special" />
+    <PackageReference Include="TKCode.Arc.Terminal" />
+  </ItemGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="Assets/Remote.ico" />
+    <AvaloniaResource Include="Assets/Import/*.png" />
+    <None Include="Assets/Import/LICENSE.1Remote.txt"
+          Link="licenses/1Remote-icon-LICENSE.txt"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+    <None Include="Assets/Import/NOTICE.1Remote.txt"
+          Link="licenses/1Remote-icon-NOTICE.txt"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+    <AvaloniaResource Include="Assets/MaterialSymbols/*.axaml" />
+    <None Include="Assets/MaterialSymbols/LICENSE.txt"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <PropertyGroup>
+    <_RemoteRdpNativeWinX64 Condition="'$(RuntimeIdentifier)' == 'win-x64' Or ('$(RuntimeIdentifier)' == '' And '$(NETCoreSdkPortableRuntimeIdentifier)' == 'win-x64')">true</_RemoteRdpNativeWinX64>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(_RemoteRdpNativeWinX64)' == 'true'">
+    <None Include="../../native/runtimes/win-x64/native/*.dll"
+          Link="runtimes/win-x64/native/%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../native/runtimes/win-x64/manifest.json"
+          Link="runtimes/win-x64/manifest.json"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../native/third-party/freerdp-3.34.1/LICENSE"
+          Link="licenses/FreeRDP-LICENSE.txt"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../native/third-party/freerdp-3.34.1/THIRD-PARTY-NOTICES.md"
+          Link="licenses/THIRD-PARTY-NOTICES.md"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../native/third-party/openssl-3.5.9/LICENSE.txt"
+          Link="licenses/OpenSSL-LICENSE.txt"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../native/third-party/cldr/CLDR-c33a1f0-LICENSE.txt"
+          Link="licenses/CLDR-c33a1f0-LICENSE.txt"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../native/third-party/cldr/CLDR-7b1090a-LICENSE.txt"
+          Link="licenses/CLDR-7b1090a-LICENSE.txt"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,187 @@
+<arc:ArcWindow xmlns="https://github.com/avaloniaui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+               xmlns:res="using:Remote.UI.Resources"
+               xmlns:vm="using:Remote.UI.ViewModels.Sessions"
+               x:Class="Remote.UI.Views.Sessions.DockerDetailsWindow"
+               x:DataType="vm:SshDockerDetailsViewModel"
+               Title="{Binding WindowTitle}"
+               Width="660"
+               Height="310"
+               MinWidth="440"
+               MinHeight="245"
+               ShowInTaskbar="False"
+               WindowStartupLocation="CenterOwner"
+               AutomationProperties.Name="{Binding WindowTitle}">
+  <arc:ArcWindow.TitleBar>
+    <arc:TitleBar x:Name="DockerDetailsTitleBar"
+                  Title="{Binding WindowTitle}"
+                  ShowMinimizeButton="False"
+                  Background="{DynamicResource TitleGlass}">
+      <arc:TitleBar.Icon>
+        <PathIcon x:Name="DockerTitleIcon"
+                  Width="21"
+                  Height="17"
+                  Foreground="{DynamicResource Blue}" />
+      </arc:TitleBar.Icon>
+    </arc:TitleBar>
+  </arc:ArcWindow.TitleBar>
+
+  <Grid>
+    <arc:ScrollArea x:Name="DockerDetailsScroll"
+                    Label="{res:Loc Key=DockerDetailsCaption}"
+                    IsVisible="{Binding IsAvailable}">
+      <StackPanel Margin="22,18"
+                  Spacing="16">
+        <StackPanel Orientation="Horizontal"
+                    Spacing="8"
+                    VerticalAlignment="Center">
+          <TextBlock x:Name="DockerDetailsName"
+                     Text="{Binding ContainerName}"
+                     FontSize="{DynamicResource UiFontSize21}"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource Ink}"
+                     VerticalAlignment="Center" />
+          <arc:Badge x:Name="DockerDetailsState"
+                     Content="{Binding StateText}"
+                     Tone="{Binding StateTone}"
+                     Size="Small"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+
+        <Grid ColumnDefinitions="*,*"
+              ColumnSpacing="12">
+          <arc:Card x:Name="DockerRuntimeCard"
+                    Title="{res:Loc Key=DockerDetailsRuntime}">
+            <Grid ColumnDefinitions="Auto,*"
+                  ColumnSpacing="12"
+                  RowSpacing="10"
+                  RowDefinitions="Auto,Auto,Auto,Auto">
+              <TextBlock Text="{res:Loc Key=DockerDetailsContainerId}"
+                         FontSize="{DynamicResource UiFontSize12}"
+                         Foreground="{DynamicResource Muted}"
+                         VerticalAlignment="Center" />
+              <TextBlock x:Name="DockerContainerIdText"
+                         Grid.Column="1"
+                         Text="{Binding ContainerIdText}"
+                         FontSize="{DynamicResource UiFontSize12}"
+                         Foreground="{DynamicResource Ink}"
+                         TextWrapping="Wrap"
+                         ToolTip.Tip="{Binding ContainerId}"
+                         VerticalAlignment="Center" />
+
+              <TextBlock Grid.Row="1"
+                         Text="{res:Loc Key=DockerDetailsImage}"
+                         FontSize="{DynamicResource UiFontSize12}"
+                         Foreground="{DynamicResource Muted}"
+                         VerticalAlignment="Center" />
+              <TextBlock Grid.Row="1"
+                         Grid.Column="1"
+                         Text="{Binding ImageText}"
+                         FontSize="{DynamicResource UiFontSize12}"
+                         Foreground="{DynamicResource Ink}"
+                         TextWrapping="Wrap"
+                         VerticalAlignment="Center" />
+
+              <TextBlock Grid.Row="2"
+                         Text="{res:Loc Key=DockerDetailsUser}"
+                         FontSize="{DynamicResource UiFontSize12}"
+                         Foreground="{DynamicResource Muted}"
+                         VerticalAlignment="Center" />
+              <TextBlock Grid.Row="2"
+                         Grid.Column="1"
+                         Text="{Binding UserText}"
+                         FontSize="{DynamicResource UiFontSize12}"
+                         Foreground="{DynamicResource Ink}"
+                         TextWrapping="Wrap"
+                         VerticalAlignment="Center" />
+
+              <TextBlock Grid.Row="3"
+                         Text="{res:Loc Key=DockerDetailsRestartCount}"
+                         FontSize="{DynamicResource UiFontSize12}"
+                         Foreground="{DynamicResource Muted}"
+                         VerticalAlignment="Center" />
+              <TextBlock Grid.Row="3"
+                         Grid.Column="1"
+                         Text="{Binding RestartCountText}"
+                         FontSize="{DynamicResource UiFontSize12}"
+                         Foreground="{DynamicResource Ink}"
+                         TextWrapping="Wrap"
+                         VerticalAlignment="Center" />
+            </Grid>
+          </arc:Card>
+
+          <arc:Card x:Name="DockerNetworkCard"
+                    Grid.Column="1"
+                    Title="{res:Loc Key=DockerDetailsNetwork}">
+            <Grid ColumnDefinitions="Auto,*"
+                  ColumnSpacing="12"
+                  RowSpacing="10"
+                  RowDefinitions="Auto,Auto,Auto,Auto">
+              <TextBlock Text="{res:Loc Key=DockerDetailsHost}"
+                         FontSize="{DynamicResource UiFontSize12}"
+                         Foreground="{DynamicResource Muted}"
+                         VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1"
+                         Text="{Binding HostName}"
+                         FontSize="{DynamicResource UiFontSize12}"
+                         Foreground="{DynamicResource Ink}"
+                         TextWrapping="Wrap"
+                         VerticalAlignment="Center" />
+
+              <TextBlock Grid.Row="1"
+                         Text="{res:Loc Key=DockerDetailsPorts}"
+                         FontSize="{DynamicResource UiFontSize12}"
+                         Foreground="{DynamicResource Muted}"
+                         VerticalAlignment="Center" />
+              <TextBlock Grid.Row="1"
+                         Grid.Column="1"
+                         Text="{Binding PortsText}"
+                         FontSize="{DynamicResource UiFontSize12}"
+                         Foreground="{DynamicResource Ink}"
+                         TextWrapping="Wrap"
+                         VerticalAlignment="Center" />
+
+              <TextBlock Grid.Row="2"
+                         Text="{res:Loc Key=DockerDetailsWorkingDirectory}"
+                         FontSize="{DynamicResource UiFontSize12}"
+                         Foreground="{DynamicResource Muted}"
+                         VerticalAlignment="Center" />
+              <TextBlock Grid.Row="2"
+                         Grid.Column="1"
+                         Text="{Binding WorkingDirectoryText}"
+                         FontSize="{DynamicResource UiFontSize12}"
+                         Foreground="{DynamicResource Ink}"
+                         TextWrapping="Wrap"
+                         VerticalAlignment="Center" />
+
+              <TextBlock Grid.Row="3"
+                         Text="{res:Loc Key=DockerDetailsMounts}"
+                         FontSize="{DynamicResource UiFontSize12}"
+                         Foreground="{DynamicResource Muted}"
+                         VerticalAlignment="Center" />
+              <TextBlock Grid.Row="3"
+                         Grid.Column="1"
+                         Text="{Binding MountsText}"
+                         FontSize="{DynamicResource UiFontSize12}"
+                         Foreground="{DynamicResource Ink}"
+                         TextWrapping="Wrap"
+                         VerticalAlignment="Center" />
+            </Grid>
+          </arc:Card>
+        </Grid>
+      </StackPanel>
+    </arc:ScrollArea>
+
+    <TextBlock x:Name="DockerDetailsStatus"
+               Text="{Binding StatusText}"
+               IsVisible="{Binding IsStatusVisible}"
+               MaxWidth="360"
+               FontSize="{DynamicResource UiFontSize12}"
+               Foreground="{DynamicResource Muted}"
+               TextWrapping="Wrap"
+               TextAlignment="Center"
+               HorizontalAlignment="Center"
+               VerticalAlignment="Center" />
+  </Grid>
+</arc:ArcWindow>

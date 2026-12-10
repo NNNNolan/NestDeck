@@ -1,0 +1,123 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:res="using:Remote.UI.Resources"
+             xmlns:vm="using:Remote.UI.ViewModels.Sessions"
+             xmlns:views="using:Remote.UI.Views.Sessions"
+             x:Class="Remote.UI.Views.Sessions.SshSessionView"
+             x:DataType="vm:SshSessionTabViewModel"
+             ClipToBounds="True">
+  <Grid RowDefinitions="*,Auto"
+        ColumnDefinitions="Auto,*">
+  <Border x:Name="MonitorDockHost"
+          Grid.RowSpan="2"
+          Width="304"
+          IsVisible="{Binding IsMonitorVisible}"
+          Background="{DynamicResource HostGlass}"
+          BorderBrush="{DynamicResource Hairline}"
+          BorderThickness="0,0,1,0">
+    <views:SshMonitorView DataContext="{Binding Monitor}" />
+  </Border>
+
+  <Grid Grid.Row="0"
+        Grid.Column="1"
+        ClipToBounds="True">
+      <arc:ScrollArea x:Name="LayoutScroll"
+                      Orientation="Both"
+                      Label="{res:Loc Key=SessionSplitAccessible}">
+        <ContentControl x:Name="LayoutHost"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Top"
+                        HorizontalContentAlignment="Stretch"
+                        VerticalContentAlignment="Stretch" />
+      </arc:ScrollArea>
+
+      <Border IsVisible="{Binding IsStatusVisible}"
+              Background="{DynamicResource WindowTint}">
+        <StackPanel Width="390"
+                    Spacing="12"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+          <Border Width="42"
+                  Height="42"
+                  CornerRadius="10"
+                  Background="{DynamicResource AccentWash}"
+                  HorizontalAlignment="Left">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Terminal}"
+                          Size="21"
+                          Foreground="{DynamicResource Accent}" />
+          </Border>
+          <TextBlock Text="{Binding StatusTitle}"
+                     FontSize="{DynamicResource UiFontSize22}"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource Ink}"
+                     TextWrapping="Wrap" />
+          <TextBlock Text="{Binding StatusDescription}"
+                     FontSize="{DynamicResource UiFontSize13}"
+                     Foreground="{DynamicResource Muted}"
+                     TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal"
+                      Spacing="8">
+            <arc:Button Variant="Secondary"
+                        Content="{res:Loc Key=Cancel}"
+                        IsVisible="{Binding CanCancel}"
+                        Command="{Binding CancelConnectionCommand}" />
+            <arc:Button Content="{res:Loc Key=Reconnect}"
+                        IsVisible="{Binding CanReconnect}"
+                        Command="{Binding ReconnectCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <Border IsVisible="{Binding HasNotice}"
+              MaxWidth="440"
+              Margin="14"
+              Padding="12,9"
+              HorizontalAlignment="Right"
+              VerticalAlignment="Top"
+              Background="{DynamicResource Raised}"
+              BorderBrush="{DynamicResource Line}"
+              BorderThickness="1"
+              CornerRadius="8">
+        <Grid ColumnDefinitions="*,Auto"
+              ColumnSpacing="10">
+          <TextBlock Text="{Binding Notice}"
+                     Foreground="{DynamicResource Ink}"
+                     TextWrapping="Wrap" />
+          <arc:Button Grid.Column="1"
+                      Variant="Ghost"
+                      Size="Small"
+                      Width="26"
+                      Height="26"
+                      MinWidth="0"
+                      MinHeight="0"
+                      Padding="0"
+                      Command="{Binding DismissNoticeCommand}"
+                      AutomationProperties.Name="{res:Loc Key=DismissNotice}">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.X}" Size="12" />
+          </arc:Button>
+        </Grid>
+      </Border>
+  </Grid>
+
+  <Border x:Name="FileDockHost"
+          Grid.Row="1"
+          Grid.Column="1"
+          IsVisible="{Binding IsFileDockVisible}"
+          Background="{DynamicResource FileGlass}"
+          BorderBrush="{DynamicResource Line}"
+          BorderThickness="0,1,0,0">
+    <views:SshFileDockView DataContext="{Binding Files}" />
+  </Border>
+
+  <views:SshConnectionInteractionView DataContext="{Binding Interaction}"
+                                      Grid.RowSpan="2"
+                                      Grid.ColumnSpan="2" />
+
+  <Grid Grid.RowSpan="2"
+        Grid.ColumnSpan="2"
+        IsVisible="{Binding IsFileDockVisible}">
+    <views:SshConnectionInteractionView DataContext="{Binding Files.Pane.Interaction}" />
+  </Grid>
+  </Grid>
+</UserControl>

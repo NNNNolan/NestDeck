@@ -1,0 +1,35 @@
+using Remote.Core.Hosts;
+
+namespace Remote.UI.ViewModels.Sessions;
+
+public abstract class SessionTabViewModel : LocalizedObservableObject, IAsyncDisposable
+{
+    protected SessionTabViewModel(HostProfile host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        Host = host;
+    }
+
+    public event Action<SessionTabViewModel>? CloseRequested;
+
+    public HostProfile Host { get; }
+
+    public abstract Guid SessionId { get; }
+
+    public abstract string TabTitle { get; }
+
+    public abstract string TabAccessibleName { get; }
+
+    public virtual bool IsRdp => false;
+
+    public bool IsSsh => !IsRdp;
+
+    internal abstract void SetSelected(bool selected);
+
+    public abstract ValueTask DisposeAsync();
+
+    protected void NotifyCloseRequested()
+    {
+        CloseRequested?.Invoke(this);
+    }
+}

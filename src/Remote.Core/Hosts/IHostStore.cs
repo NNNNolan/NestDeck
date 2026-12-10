@@ -1,0 +1,48 @@
+using Remote.Core.Importing;
+using Remote.Core.Security;
+
+namespace Remote.Core.Hosts;
+
+public interface IHostStore
+{
+    Task<IReadOnlyList<HostProfile>> ListAsync(CancellationToken cancellationToken = default);
+
+    Task<HostProfile?> GetAsync(Guid id, CancellationToken cancellationToken = default);
+
+    Task<HostProfile> SaveAsync(HostProfile host, CancellationToken cancellationToken = default);
+
+    Task<HostProfile> SaveWithLoginSecretAsync(
+        HostProfile host,
+        Func<SecretReference, CancellationToken, ValueTask> writeLoginSecret,
+        CancellationToken cancellationToken = default);
+
+    Task DeleteAsync(Guid id, long expectedRevision, CancellationToken cancellationToken = default);
+
+    Task<SecretCleanupResult> CleanupPendingSecretsAsync(
+        ISecretStore secretStore,
+        CancellationToken cancellationToken = default);
+
+    Task<SecretCleanupResult> CleanupPendingSecretsAsync(
+        ISecretStore secretStore,
+        IReadOnlySet<SecretReference> references,
+        CancellationToken cancellationToken = default) =>
+        CleanupPendingSecretsAsync(secretStore, cancellationToken);
+
+    Task<HostImportCatalog> GetImportCatalogAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<bool> TryCommitImportAsync(
+        HostImportCatalog expected,
+        IReadOnlyList<HostProfile> hosts,
+        IReadOnlyList<ImportSourceBinding> sourceBindings,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> TryCommitCredentialImportAsync(
+        HostImportCatalog expected,
+        IReadOnlyList<HostProfile> hosts,
+        IReadOnlyList<ImportSourceBinding> sourceBindings,
+        IReadOnlyDictionary<SecretReference, SecretMaterial> credentials,
+        ISecretStore secretStore,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("The host store does not support credential migration.");
+}
