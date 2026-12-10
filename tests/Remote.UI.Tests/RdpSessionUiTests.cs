@@ -13,6 +13,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Data.Sqlite;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Remote.Core.Connections;
 using Remote.Core.Hosts;
 using Remote.Core.Security;
 using Remote.Rdp;
@@ -259,7 +260,10 @@ public sealed class RdpSessionUiTests
     }
 
     [TestMethod]
-    public async Task RdpCertificatePrompt_ReturnsAcceptOnceAndRejectDecisions()
+    [DataRow(RdpCertificateDecision.AcceptOnce)]
+    [DataRow(RdpCertificateDecision.AcceptAndRemember)]
+    [DataRow(RdpCertificateDecision.Reject)]
+    public async Task RdpCertificatePrompt_ReturnsChosenDecision(RdpCertificateDecision expected)
     {
         var host = await CreateRdpHostAsync("Certificate lab", "198.51.100.23");
         var request = CreateCertificateRequest(host);
@@ -283,41 +287,38 @@ public sealed class RdpSessionUiTests
                     accept.CertificateFingerprint);
                 Assert.IsTrue(accept.HasCertificateWarning);
 
-                accept.AcceptCertificateOnceCommand.Execute(null);
-                Assert.AreEqual(
-                    RdpCertificateDecision.AcceptOnce,
-                    await decision);
+                switch (expected)
+                {
+                    case RdpCertificateDecision.AcceptOnce:
+                        accept.AcceptCertificateOnceCommand.Execute(null);
+                        break;
+                    case RdpCertificateDecision.AcceptAndRemember:
+                        accept.AcceptAndRememberCertificateCommand.Execute(null);
+                        break;
+                    default:
+                        accept.RejectCertificateCommand.Execute(null);
+                        break;
+                }
+
+                Assert.AreEqual(expected, await decision);
                 Assert.IsFalse(accept.IsCertificateDialogOpen);
             }
             finally
             {
                 accept.Dispose();
             }
-
-            var reject = new RdpConnectionInteractionViewModel();
-            try
-            {
-                var decision = reject.VerifyCertificateAsync(
-                    request,
-                    CancellationToken.None);
-                await WaitUntilAsync(
-                    () => reject.IsCertificateDialogOpen,
-                    "The second RDP certificate dialog did not open.");
-                reject.RejectCertificateCommand.Execute(null);
-                Assert.AreEqual(
-                    RdpCertificateDecision.Reject,
-                    await decision);
-                Assert.IsFalse(reject.IsCertificateDialogOpen);
-            }
-            finally
-            {
-                reject.Dispose();
-            }
         });
     }
 
     [TestMethod]
-    public async Task RdpCertificateDialog_FitsLargeSurfaceWithoutHorizontalClipping()
+    [DataRow("en", false, RdpCertificatePurpose.Desktop)]
+    [DataRow("zh-Hans", false, RdpCertificatePurpose.Gateway)]
+    [DataRow("en", true, RdpCertificatePurpose.Gateway)]
+    [DataRow("zh-Hans", true, RdpCertificatePurpose.Desktop)]
+    public async Task RdpCertificateDialog_FitsLargeSurfaceAndReturnsPermanentTrust(
+        string culture,
+        bool changed,
+        RdpCertificatePurpose purpose)
     {
         var host = await CreateRdpHostAsync(
             "Certificate layout lab",
@@ -325,12 +326,15 @@ public sealed class RdpSessionUiTests
         var fingerprint = string.Join(
             ":",
             Enumerable.Range(0, 32).Select(value => value.ToString("X2")));
-        var request = CreateCertificateRequest(
-            host,
-            fingerprint);
+        var previousFingerprint = changed
+            ? string.Join(":", Enumerable.Range(32, 32).Select(value => value.ToString("X2")))
+            : null;
+        var request = CreateCertificateRequest(host, fingerprint, previousFingerprint, purpose);
 
         await RunUiAsync(async () =>
         {
+            var originalCulture = Strings.Culture;
+            Strings.UseCulture(CultureInfo.GetCultureInfo(culture));
             Palette.Apply(dark: false);
             var interaction = new RdpConnectionInteractionViewModel();
             var view = new RdpConnectionInteractionView
@@ -374,12 +378,18 @@ public sealed class RdpSessionUiTests
                 var certificateFingerprint = FindNamed<SelectableTextBlock>(
                     window,
                     "CertificateFingerprintText");
-                var reject = FindNamed<Button>(
+                var oldFingerprint = FindNamed<SelectableTextBlock>(
+                    window,
+                    "PreviousCertificateFingerprintText");
+                var reject = FindNamed<Arc.Button>(
                     window,
                     "RejectCertificateButton");
-                var accept = FindNamed<Button>(
+                var accept = FindNamed<Arc.Button>(
                     window,
                     "AcceptCertificateOnceButton");
+                var remember = FindNamed<Arc.Button>(
+                    window,
+                    "AcceptAndRememberCertificateButton");
 
                 Assert.AreEqual(Arc.ControlSize.Large, dialog.Size);
                 Assert.IsTrue(
@@ -396,6 +406,22 @@ public sealed class RdpSessionUiTests
                 Assert.AreEqual(
                     fingerprint,
                     certificateFingerprint.Text);
+                Assert.AreEqual(changed, interaction.HasPreviousCertificateFingerprint);
+                Assert.AreEqual(changed, oldFingerprint.IsVisible);
+                Assert.AreEqual(previousFingerprint ?? string.Empty, oldFingerprint.Text);
+                Assert.AreEqual(Strings.Get(changed
+                    ? "RdpCertificateChangedTitle"
+                    : purpose == RdpCertificatePurpose.Gateway
+                        ? "RdpGatewayCertificateTitle"
+                        : "RdpDesktopCertificateTitle"), dialog.Title);
+                Assert.IsTrue(interaction.HasCertificateWarning);
+                Assert.AreEqual("CN=rdp.test", interaction.CertificateSubject);
+                Assert.AreEqual("CN=test-issuer", interaction.CertificateIssuer);
+                Assert.AreEqual("rdp.test", interaction.CertificateName);
+                Assert.IsFalse(string.IsNullOrWhiteSpace(interaction.CertificateValidity));
+                Assert.AreEqual(Arc.ButtonVariant.Secondary, accept.Variant);
+                Assert.AreEqual(Arc.ButtonVariant.Primary, remember.Variant);
+                Assert.AreEqual(culture == "en" ? "Trust this certificate" : "信任此证书", remember.Content);
                 Assert.IsTrue(
                     endpoint.IsEffectivelyVisible &&
                     certificateFingerprint.IsEffectivelyVisible,
@@ -408,7 +434,19 @@ public sealed class RdpSessionUiTests
                     body,
                     certificateFingerprint,
                     "certificate fingerprint");
-                var acceptPoint = default(Point);
+                if (changed)
+                {
+                    AssertHorizontalBounds(body, oldFingerprint, "previous certificate fingerprint");
+                }
+
+                await DialogLayoutAssertions.WaitForActionsInsideAsync(
+                    window,
+                    dialog.Surface,
+                    Strings.Get("RdpRejectCertificate"),
+                    Strings.Get("RdpAcceptCertificateOnce"),
+                    Strings.Get("RdpAcceptAndRememberCertificate"));
+
+                var rememberPoint = default(Point);
                 await WaitUntilAsync(
                     () =>
                     {
@@ -420,28 +458,33 @@ public sealed class RdpSessionUiTests
                                TryGetHittableButtonPoint(
                                    window,
                                    accept,
-                                   out acceptPoint);
+                                   out _) &&
+                               TryGetHittableButtonPoint(
+                                   window,
+                                   remember,
+                                   out rememberPoint);
                     },
                     "The certificate footer buttons did not become hittable.");
 
                 CaptureVerificationScreenshot(
                     window,
                     @"session-polish\r09-certificate-dialog",
-                    "certificate-dialog-light.png");
+                    $"certificate-dialog-{culture}-{(changed ? "changed" : "new")}-light.png");
 
                 window.MouseDown(
-                    acceptPoint,
+                    rememberPoint,
                     MouseButton.Left,
                     RawInputModifiers.None);
                 window.MouseUp(
-                    acceptPoint,
+                    rememberPoint,
                     MouseButton.Left,
                     RawInputModifiers.None);
                 Assert.AreEqual(
-                    RdpCertificateDecision.AcceptOnce,
+                    RdpCertificateDecision.AcceptAndRemember,
                     await decision
                         .AsTask()
                         .WaitAsync(TimeSpan.FromSeconds(5)));
+                Assert.AreEqual(3, (int)RdpCertificateDecision.AcceptAndRemember);
             }
             finally
             {
@@ -449,6 +492,38 @@ public sealed class RdpSessionUiTests
                 window.Close();
                 interaction.Dispose();
                 Dispatcher.UIThread.RunJobs();
+                Strings.UseCulture(originalCulture);
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task RdpCertificatePrompt_CancellationClearsPendingTrustDecision()
+    {
+        var host = await CreateRdpHostAsync("Certificate cancellation lab", "198.51.100.24");
+        await RunUiAsync(async () =>
+        {
+            var interaction = new RdpConnectionInteractionViewModel();
+            try
+            {
+                using var cancellation = new CancellationTokenSource();
+                var decision = interaction.VerifyCertificateAsync(CreateCertificateRequest(host), cancellation.Token).AsTask();
+                await WaitUntilAsync(() => interaction.IsCertificateDialogOpen,
+                    "The RDP certificate dialog did not open.");
+
+                cancellation.Cancel();
+                await WaitUntilAsync(() => !interaction.IsCertificateDialogOpen,
+                    "The cancelled RDP certificate dialog remained open.");
+                await Assert.ThrowsAsync<OperationCanceledException>(() => decision);
+                interaction.AcceptAndRememberCertificateCommand.Execute(null);
+                Assert.IsTrue(decision.IsCanceled);
+                Assert.IsFalse(interaction.HasOpenDialog);
+                Assert.AreEqual(string.Empty, interaction.CertificateFingerprint);
+                Assert.AreEqual(string.Empty, interaction.PreviousCertificateFingerprint);
+            }
+            finally
+            {
+                interaction.Dispose();
             }
         });
     }
@@ -2245,6 +2320,51 @@ public sealed class RdpSessionUiTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task CertificateTrustStoreFailure_HasDistinctPresentationAndKeepsTabOpen(bool wrapped)
+    {
+        var host = await CreateRdpHostAsync("Certificate store failure lab", "198.51.100.27");
+        var storeFailure = new HostConnectionException(
+            HostConnectionError.HostKeyVerificationUnavailable,
+            "trust-store-read-or-save-failed");
+        Exception failure = wrapped
+            ? new RdpBridgeException(RdpBridgeFailureKind.Callback,
+                "certificate-callback-failed", innerException: storeFailure)
+            : storeFailure;
+        var presentation = RdpErrorPresenter.ForException(failure);
+        Assert.AreEqual("RdpCertificateTrustFailed", presentation.TitleKey);
+        Assert.AreEqual("RdpCertificateTrustFailedDescription", presentation.MessageKey);
+
+        var factory = new UiRdpConnectionFactory();
+        factory.EnqueueFailure(failure);
+        await RunUiAsync(async () =>
+        {
+            var workspace = new WorkspaceViewModel(
+                _service,
+                new UiSshConnectionFactory(),
+                rdpFactory: factory);
+            try
+            {
+                await workspace.ConnectHostAsync(host);
+                await WaitUntilAsync(() => workspace.SelectedRdpSession?.State == RdpSessionState.Failed,
+                    "The certificate trust store failure was not presented.");
+                var session = workspace.SelectedRdpSession!;
+                Assert.AreEqual(Strings.Get("RdpCertificateTrustFailed"), session.StatusTitle);
+                Assert.AreEqual(Strings.Get("RdpCertificateTrustFailedDescription"), session.StatusDescription);
+                Assert.AreNotEqual(Strings.Get("RdpBackendUnavailable"), session.StatusTitle);
+                Assert.IsFalse(session.StatusDescription.Contains(storeFailure.Message, StringComparison.Ordinal));
+                Assert.AreEqual(1, workspace.Tabs.Count);
+                Assert.IsTrue(session.CanReconnect);
+            }
+            finally
+            {
+                await workspace.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
     public async Task BackendFailure_HasDistinctPresentationAndKeepsTabOpen()
     {
         var host = await CreateRdpHostAsync("Backend lab", "198.51.100.28");
@@ -2655,7 +2775,9 @@ public sealed class RdpSessionUiTests
 
     private static RdpCertificateRequest CreateCertificateRequest(
         HostProfile host,
-        string fingerprint = "AA:BB:CC")
+        string fingerprint = "AA:BB:CC",
+        string? previousFingerprint = null,
+        RdpCertificatePurpose purpose = RdpCertificatePurpose.Desktop)
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var evidence = (RdpCertificateEvidence)Activator.CreateInstance(
@@ -2680,12 +2802,13 @@ public sealed class RdpSessionUiTests
             binder: null,
             args:
             [
-                RdpCertificateKind.Unknown,
-                RdpCertificateFlags.Pem,
-                RdpCertificatePurpose.Desktop,
+                previousFingerprint is null ? RdpCertificateKind.Unknown : RdpCertificateKind.Changed,
+                RdpCertificateFlags.Pem | (previousFingerprint is null ? RdpCertificateFlags.None : RdpCertificateFlags.Changed),
+                purpose,
                 host.Address,
                 host.Port,
                 evidence,
+                previousFingerprint,
             ],
             culture: CultureInfo.InvariantCulture)!;
     }

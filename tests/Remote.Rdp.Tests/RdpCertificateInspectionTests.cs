@@ -830,8 +830,9 @@ public sealed class RdpCertificateInspectionTests
 
         Assert.AreEqual(0, (int)RdpCertificateDecision.Reject);
         Assert.AreEqual(2, (int)RdpCertificateDecision.AcceptOnce);
+        Assert.AreEqual(3, (int)RdpCertificateDecision.AcceptAndRemember);
         CollectionAssert.AreEqual(
-            new[] { 0, 2 },
+            new[] { 0, 2, 3 },
             Enum.GetValues<RdpCertificateDecision>()
                 .Select(decision => (int)decision)
                 .ToArray());

@@ -40,6 +40,9 @@ public static class RemoteServiceRegistration
             provider.GetRequiredService<SqliteHostStore>());
         services.AddSingleton<IHostKeyTrustRepository>(
             _ => new SqliteHostKeyTrustRepository(resolvedDatabasePath));
+        services.AddSingleton<IRdpCertificateTrustStore>(
+            _ => new SqliteRdpCertificateTrustStore(resolvedDatabasePath));
+        services.AddSingleton<RdpCertificateTrustService>();
         services.AddSingleton<ISecretStore>(_ => SystemSecretStore.CreateDefault());
         services.AddSingleton<SensitiveTextRedactor>();
         services.AddSingleton<ConversationAliasRegistry>();

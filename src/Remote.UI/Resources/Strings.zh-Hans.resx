@@ -575,6 +575,8 @@
   <data name="RdpAuthenticationFailedDescription" xml:space="preserve"><value>请检查账号、密码和域。</value></data>
   <data name="RdpCertificateRejected" xml:space="preserve"><value>证书已拒绝</value></data>
   <data name="RdpCertificateRejectedDescription" xml:space="preserve"><value>远程桌面连接已停止。</value></data>
+  <data name="RdpCertificateTrustFailed" xml:space="preserve"><value>证书信任失败</value></data>
+  <data name="RdpCertificateTrustFailedDescription" xml:space="preserve"><value>无法读取或保存证书信任记录，请重试</value></data>
   <data name="RdpBackendUnavailable" xml:space="preserve"><value>RDP 组件不可用</value></data>
   <data name="RdpBackendUnavailableDescription" xml:space="preserve"><value>远程桌面后端无法在此计算机上启动。</value></data>
   <data name="RdpConfigurationFailed" xml:space="preserve"><value>RDP 配置无效</value></data>
@@ -591,6 +593,7 @@
   <data name="RdpGatewayCredentialTitle" xml:space="preserve"><value>{0}@{1} 的网关密码</value></data>
   <data name="RdpDesktopCertificateTitle" xml:space="preserve"><value>检查桌面证书</value></data>
   <data name="RdpGatewayCertificateTitle" xml:space="preserve"><value>检查网关证书</value></data>
+  <data name="RdpCertificateChangedTitle" xml:space="preserve"><value>RDP证书已更改</value></data>
   <data name="RdpDesktopCertificate" xml:space="preserve"><value>桌面</value></data>
   <data name="RdpGatewayCertificate" xml:space="preserve"><value>网关</value></data>
   <data name="RdpCertificatePurpose" xml:space="preserve"><value>用途</value></data>
@@ -602,12 +605,14 @@
   <data name="RdpCertificateValidity" xml:space="preserve"><value>有效期 {0} 至 {1}</value></data>
   <data name="RdpCertificateTrust" xml:space="preserve"><value>信任</value></data>
   <data name="RdpCertificateFingerprint" xml:space="preserve"><value>指纹</value></data>
+  <data name="RdpPreviousCertificateFingerprint" xml:space="preserve"><value>原指纹</value></data>
   <data name="RdpCertificateChainTrusted" xml:space="preserve"><value>证书链受信任</value></data>
   <data name="RdpCertificateChainUntrusted" xml:space="preserve"><value>证书链不受信任</value></data>
   <data name="RdpCertificateHostnameMatches" xml:space="preserve"><value>主机名匹配</value></data>
   <data name="RdpCertificateHostnameMismatch" xml:space="preserve"><value>主机名不匹配</value></data>
   <data name="RdpCertificateWarning" xml:space="preserve"><value>此证书未完全受信任。核对端点和指纹后再接受。</value></data>
   <data name="RdpAcceptCertificateOnce" xml:space="preserve"><value>仅本次接受</value></data>
+  <data name="RdpAcceptAndRememberCertificate" xml:space="preserve"><value>信任此证书</value></data>
   <data name="RdpRejectCertificate" xml:space="preserve"><value>拒绝</value></data>
   <data name="RdpFullscreen" xml:space="preserve"><value>RDP 全屏</value></data>
   <data name="ExitRdpFullscreen" xml:space="preserve"><value>退出 RDP 全屏</value></data>

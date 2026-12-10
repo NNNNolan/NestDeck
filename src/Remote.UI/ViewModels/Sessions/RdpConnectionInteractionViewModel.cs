@@ -54,12 +54,14 @@ public sealed partial class RdpConnectionInteractionViewModel :
     public bool HasOpenDialog =>
         IsCredentialDialogOpen || IsCertificateDialogOpen;
 
-    public string CertificateTitle => _certificateRequest?.Purpose switch
-    {
-        RdpCertificatePurpose.Gateway =>
-            Strings.Get("RdpGatewayCertificateTitle"),
-        _ => Strings.Get("RdpDesktopCertificateTitle"),
-    };
+    public string CertificateTitle => HasPreviousCertificateFingerprint
+        ? Strings.Get("RdpCertificateChangedTitle")
+        : _certificateRequest?.Purpose switch
+        {
+            RdpCertificatePurpose.Gateway =>
+                Strings.Get("RdpGatewayCertificateTitle"),
+            _ => Strings.Get("RdpDesktopCertificateTitle"),
+        };
 
     public string CertificatePurpose => _certificateRequest?.Purpose switch
     {
@@ -76,6 +78,12 @@ public sealed partial class RdpConnectionInteractionViewModel :
 
     public string CertificateFingerprint =>
         _certificateRequest?.Evidence.Fingerprint ?? string.Empty;
+
+    public string PreviousCertificateFingerprint =>
+        _certificateRequest?.PreviousFingerprint ?? string.Empty;
+
+    public bool HasPreviousCertificateFingerprint =>
+        !string.IsNullOrWhiteSpace(PreviousCertificateFingerprint);
 
     public string CertificateSubject =>
         _certificateRequest?.Evidence.Subject ?? string.Empty;
@@ -246,6 +254,10 @@ public sealed partial class RdpConnectionInteractionViewModel :
         CompleteCertificate(RdpCertificateDecision.AcceptOnce);
 
     [RelayCommand]
+    private void AcceptAndRememberCertificate() =>
+        CompleteCertificate(RdpCertificateDecision.AcceptAndRemember);
+
+    [RelayCommand]
     private void RejectCertificate() =>
         CompleteCertificate(RdpCertificateDecision.Reject);
 
@@ -384,6 +396,8 @@ public sealed partial class RdpConnectionInteractionViewModel :
         OnPropertyChanged(nameof(CertificatePurpose));
         OnPropertyChanged(nameof(CertificateEndpoint));
         OnPropertyChanged(nameof(CertificateFingerprint));
+        OnPropertyChanged(nameof(PreviousCertificateFingerprint));
+        OnPropertyChanged(nameof(HasPreviousCertificateFingerprint));
         OnPropertyChanged(nameof(CertificateSubject));
         OnPropertyChanged(nameof(CertificateIssuer));
         OnPropertyChanged(nameof(CertificateName));

@@ -11,7 +11,7 @@ internal static class DialogLayoutAssertions
 {
     public static async Task WaitForActionsInsideAsync(
         Window window,
-        Arc.DialogSurface dialog,
+        Control dialog,
         params string[] actionLabels)
     {
         Assert.IsTrue(actionLabels.Length > 0);

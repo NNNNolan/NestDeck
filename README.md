@@ -1,6 +1,6 @@
 # Remote
 
-Remote 是一个基于 .NET 11、Avalonia 和 TKCode.Arc 的 SSH/RDP 桌面管理工具。SSH 工作区以终端为主，文件、Docker、监控、AI 和分屏功能按需展开；RDP 在 Windows x64 上提供远程桌面会话。
+Remote 是一个基于 .NET 11、Avalonia 和 TKCode.Arc 的 SSH/RDP 桌面管理工具。SSH 工作区以终端为主，文件、Docker、监控、AI 和分屏功能按需展开；RDP 提供远程桌面会话。
 
 ## 功能
 
@@ -46,18 +46,52 @@ SSH 密码、API Key 等敏感值只写入 Windows Credential Manager 或 Linux 
 | `src/Remote.Transfers` | 上传下载队列 |
 | `src/Remote.AI` | AI 客户端和历史记录 |
 | `tests` | 模块测试与 `Remote.IntegrationTests` |
-| `native` | FreeRDP 桥接、Windows x64 运行库和第三方组件 |
+| `native` | FreeRDP 桥接、原生运行库和第三方组件 |
 | `vendor/sshnet` | `Remote.SSH.NET` 本地 NuGet 包源 |
 | `docs` | 需求、详细设计和界面原型 |
 | `project` | 外部参考项目，不参与当前解决方案构建 |
 
 ## 构建与运行
 
-需要 .NET SDK `11.0.100`。RDP 运行包需要 Windows x64。
+需要 .NET SDK `11.0.100`。
 
 ```powershell
 dotnet restore Remote.slnx --disable-parallel
 dotnet build Remote.slnx --no-restore --disable-build-servers -maxcpucount:1 -p:UseSharedCompilation=false
 dotnet test Remote.slnx --no-build --no-restore -maxcpucount:1 -- RunConfiguration.MaxCpuCount=1
 dotnet run --project src/Remote.UI/Remote.UI.csproj
+```
+
+## 平台打包
+
+以下命令生成自包含发布目录，不包含安装器或代码签名。
+
+Windows x64
+
+```powershell
+dotnet publish src/Remote.UI/Remote.UI.csproj -c Release -r win-x64 --self-contained true -o artifacts/publish/win-x64
+```
+
+Linux x64
+
+```bash
+dotnet publish src/Remote.UI/Remote.UI.csproj -c Release -r linux-x64 --self-contained true -o artifacts/publish/linux-x64
+```
+
+Linux ARM64
+
+```bash
+dotnet publish src/Remote.UI/Remote.UI.csproj -c Release -r linux-arm64 --self-contained true -o artifacts/publish/linux-arm64
+```
+
+macOS Apple 芯片
+
+```bash
+dotnet publish src/Remote.UI/Remote.UI.csproj -c Release -r osx-arm64 --self-contained true -o artifacts/publish/osx-arm64
+```
+
+macOS Intel
+
+```bash
+dotnet publish src/Remote.UI/Remote.UI.csproj -c Release -r osx-x64 --self-contained true -o artifacts/publish/osx-x64
 ```

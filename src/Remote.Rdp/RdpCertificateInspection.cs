@@ -24,12 +24,15 @@ public enum RdpCertificateDecision
     Reject = 0,
 
     /// <summary>Accept this certificate for the current connection only.</summary>
-    AcceptOnce = 2
+    AcceptOnce = 2,
+
+    /// <summary>Remember this certificate for the endpoint and accept the connection.</summary>
+    AcceptAndRemember = 3
 }
 
 /// <summary>
-/// Asynchronously decides whether one RDP certificate is accepted for this connection only.
-/// Implementations must return an explicit decision; no persistent trust is stored.
+/// Asynchronously decides whether one RDP certificate is accepted.
+/// Persistent decisions must be saved by the application before accepting the native connection.
 /// </summary>
 public delegate Task<RdpCertificateDecision> RdpCertificateVerifier(
     RdpCertificateRequest request,
@@ -46,7 +49,8 @@ public sealed class RdpCertificateRequest
         RdpCertificatePurpose purpose,
         string host,
         int port,
-        RdpCertificateEvidence evidence)
+        RdpCertificateEvidence evidence,
+        string? previousFingerprint = null)
     {
         SourceKind = sourceKind;
         Flags = flags;
@@ -54,6 +58,7 @@ public sealed class RdpCertificateRequest
         Host = host;
         Port = port;
         Evidence = evidence;
+        PreviousFingerprint = previousFingerprint;
     }
 
     public RdpCertificateKind SourceKind { get; }
@@ -67,6 +72,8 @@ public sealed class RdpCertificateRequest
     public int Port { get; }
 
     public RdpCertificateEvidence Evidence { get; }
+
+    public string? PreviousFingerprint { get; }
 }
 
 /// <summary>

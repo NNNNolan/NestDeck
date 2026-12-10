@@ -575,6 +575,8 @@
   <data name="RdpAuthenticationFailedDescription" xml:space="preserve"><value>Check the account, password, and domain.</value></data>
   <data name="RdpCertificateRejected" xml:space="preserve"><value>Certificate rejected</value></data>
   <data name="RdpCertificateRejectedDescription" xml:space="preserve"><value>The remote desktop connection was stopped.</value></data>
+  <data name="RdpCertificateTrustFailed" xml:space="preserve"><value>Certificate trust failed</value></data>
+  <data name="RdpCertificateTrustFailedDescription" xml:space="preserve"><value>Unable to read or save the certificate trust record. Please retry.</value></data>
   <data name="RdpBackendUnavailable" xml:space="preserve"><value>RDP components unavailable</value></data>
   <data name="RdpBackendUnavailableDescription" xml:space="preserve"><value>The remote desktop backend could not start on this computer.</value></data>
   <data name="RdpConfigurationFailed" xml:space="preserve"><value>RDP configuration is invalid</value></data>
@@ -591,6 +593,7 @@
   <data name="RdpGatewayCredentialTitle" xml:space="preserve"><value>Gateway password for {0}@{1}</value></data>
   <data name="RdpDesktopCertificateTitle" xml:space="preserve"><value>Review the desktop certificate</value></data>
   <data name="RdpGatewayCertificateTitle" xml:space="preserve"><value>Review the gateway certificate</value></data>
+  <data name="RdpCertificateChangedTitle" xml:space="preserve"><value>The RDP certificate has changed</value></data>
   <data name="RdpDesktopCertificate" xml:space="preserve"><value>Desktop</value></data>
   <data name="RdpGatewayCertificate" xml:space="preserve"><value>Gateway</value></data>
   <data name="RdpCertificatePurpose" xml:space="preserve"><value>Purpose</value></data>
@@ -602,12 +605,14 @@
   <data name="RdpCertificateValidity" xml:space="preserve"><value>Valid {0} to {1}</value></data>
   <data name="RdpCertificateTrust" xml:space="preserve"><value>Trust</value></data>
   <data name="RdpCertificateFingerprint" xml:space="preserve"><value>Fingerprint</value></data>
+  <data name="RdpPreviousCertificateFingerprint" xml:space="preserve"><value>Previous fingerprint</value></data>
   <data name="RdpCertificateChainTrusted" xml:space="preserve"><value>Certificate chain trusted</value></data>
   <data name="RdpCertificateChainUntrusted" xml:space="preserve"><value>Certificate chain not trusted</value></data>
   <data name="RdpCertificateHostnameMatches" xml:space="preserve"><value>Hostname matches</value></data>
   <data name="RdpCertificateHostnameMismatch" xml:space="preserve"><value>Hostname does not match</value></data>
   <data name="RdpCertificateWarning" xml:space="preserve"><value>This certificate is not fully trusted. Accept it only after checking the endpoint and fingerprint.</value></data>
   <data name="RdpAcceptCertificateOnce" xml:space="preserve"><value>Accept for this connection</value></data>
+  <data name="RdpAcceptAndRememberCertificate" xml:space="preserve"><value>Trust this certificate</value></data>
   <data name="RdpRejectCertificate" xml:space="preserve"><value>Reject</value></data>
   <data name="RdpFullscreen" xml:space="preserve"><value>RDP fullscreen</value></data>
   <data name="ExitRdpFullscreen" xml:space="preserve"><value>Exit RDP fullscreen</value></data>

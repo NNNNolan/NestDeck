@@ -54,6 +54,7 @@ public static class AppServiceRegistration
         services.AddSingleton<IRdpSessionConnectionFactory>(static provider =>
             new RdpSessionConnectionFactory(
                 provider.GetRequiredService<RdpSessionFactory>(),
+                provider.GetRequiredService<RdpCertificateTrustService>(),
                 provider.GetRequiredService<IEventLogService>(),
                 provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<WorkspaceViewModel>(static provider =>

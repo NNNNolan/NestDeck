@@ -72,6 +72,7 @@ public interface IRdpSessionConnection : IAsyncDisposable
 
 internal sealed class RdpSessionConnectionFactory(
     RdpSessionFactory factory,
+    RdpCertificateTrustService certificateTrust,
     IEventLogService eventLog,
     TimeProvider clock) : IRdpSessionConnectionFactory
 {
@@ -89,7 +90,7 @@ internal sealed class RdpSessionConnectionFactory(
         {
             session = await factory.CreateSessionAsync(host, interaction, cancellationToken)
                 .ConfigureAwait(false);
-            session.CertificateVerifier = certificateVerifier;
+            session.CertificateVerifier = certificateTrust.CreateVerifier(certificateVerifier, cancellationToken);
             events.Attach(session);
             return new RdpSessionConnection(session, events);
         }

@@ -18,6 +18,10 @@ public static class RdpErrorPresenter
         ArgumentNullException.ThrowIfNull(exception);
         return exception switch
         {
+            HostConnectionException { Error: HostConnectionError.HostKeyVerificationUnavailable } =>
+                new("RdpCertificateTrustFailed", "RdpCertificateTrustFailedDescription"),
+            RdpBridgeException { InnerException: HostConnectionException { Error: HostConnectionError.HostKeyVerificationUnavailable } } =>
+                new("RdpCertificateTrustFailed", "RdpCertificateTrustFailedDescription"),
             RdpBridgeException =>
                 new("RdpBackendUnavailable", "RdpBackendUnavailableDescription"),
             HostConnectionException { Error: HostConnectionError.Authentication } =>

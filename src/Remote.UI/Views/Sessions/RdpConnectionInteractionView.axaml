@@ -53,7 +53,7 @@
                   BorderThickness="1"
                   CornerRadius="8"
                   Padding="12">
-            <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
+            <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
                   ColumnDefinitions="Auto,*"
                   RowSpacing="8"
                   ColumnSpacing="14">
@@ -144,6 +144,20 @@
                                    FontFamily="Cascadia Mono,Consolas,monospace"
                                    Foreground="{DynamicResource Ink}"
                                    TextWrapping="Wrap" />
+
+              <TextBlock Grid.Row="8"
+                         IsVisible="{Binding HasPreviousCertificateFingerprint}"
+                         Text="{res:Loc Key=RdpPreviousCertificateFingerprint}"
+                         Foreground="{DynamicResource Muted}"
+                         VerticalAlignment="Top" />
+              <SelectableTextBlock x:Name="PreviousCertificateFingerprintText"
+                                   Grid.Row="8"
+                                   Grid.Column="1"
+                                   IsVisible="{Binding HasPreviousCertificateFingerprint}"
+                                   Text="{Binding PreviousCertificateFingerprint}"
+                                   FontFamily="Cascadia Mono,Consolas,monospace"
+                                   Foreground="{DynamicResource Ink}"
+                                   TextWrapping="Wrap" />
             </Grid>
           </Border>
         </ScrollViewer>
@@ -158,8 +172,13 @@
                       Content="{res:Loc Key=RdpRejectCertificate}"
                       Command="{Binding RejectCertificateCommand}" />
           <arc:Button x:Name="AcceptCertificateOnceButton"
+                      Variant="Secondary"
                       Content="{res:Loc Key=RdpAcceptCertificateOnce}"
                       Command="{Binding AcceptCertificateOnceCommand}" />
+          <arc:Button x:Name="AcceptAndRememberCertificateButton"
+                      Variant="Primary"
+                      Content="{res:Loc Key=RdpAcceptAndRememberCertificate}"
+                      Command="{Binding AcceptAndRememberCertificateCommand}" />
         </StackPanel>
       </arc:Dialog.Actions>
     </arc:Dialog>
