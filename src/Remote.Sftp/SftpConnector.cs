@@ -2,17 +2,16 @@ using System.Net.Sockets;
 using Remote.Core.Connections;
 using Remote.Core.Security;
 using Remote.Security;
-using Renci.SshNet;
-using Renci.SshNet.Common;
+using Remote.Ssh;
+using VelaShell.Ssh.Channels;
+using VelaShell.Ssh.Diagnostics;
+using VelaShell.Ssh.Sftp;
 
 namespace Remote.Sftp;
 
 public sealed class SftpConnector
 {
-    private readonly ISecretProvider _secretProvider;
-    private readonly HostKeyTrustService _trust;
-    private readonly IHostKeyApprover? _hostKeyApprover;
-    private readonly SensitiveTextRedactor _redactor;
+    private readonly SshConnector _sshConnector;
 
     public SftpConnector(
         ISecretProvider secretProvider,
@@ -20,10 +19,9 @@ public sealed class SftpConnector
         IHostKeyApprover? hostKeyApprover = null,
         SensitiveTextRedactor? redactor = null)
     {
-        _secretProvider = secretProvider ?? throw new ArgumentNullException(nameof(secretProvider));
-        _trust = trust ?? throw new ArgumentNullException(nameof(trust));
-        _hostKeyApprover = hostKeyApprover;
-        _redactor = redactor ?? new SensitiveTextRedactor();
+        ArgumentNullException.ThrowIfNull(secretProvider);
+        ArgumentNullException.ThrowIfNull(trust);
+        _sshConnector = new SshConnector(secretProvider, trust, hostKeyApprover, redactor);
     }
 
     public async ValueTask<SftpSession> ConnectAsync(
@@ -31,271 +29,109 @@ public sealed class SftpConnector
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        await _trust.PrepareAsync(spec.Endpoint, cancellationToken).ConfigureAwait(false);
-
-        for (var attempt = 0; attempt < 2; attempt++)
-        {
-            var setup = await CreateClientAsync(spec, cancellationToken).ConfigureAwait(false);
-            HostKeyChallenge? rejectedChallenge = null;
-            Exception? hostKeyValidationFailure = null;
-            string? acceptedFingerprint = null;
-            setup.Client.HostKeyReceived += (_, args) =>
-            {
-                try
-                {
-                    var evaluation = _trust.Evaluate(spec.Endpoint, args.HostKeyName, args.FingerPrintSHA256);
-                    args.CanTrust = evaluation.CanConnect;
-                    if (evaluation.CanConnect)
-                    {
-                        Volatile.Write(ref acceptedFingerprint, args.FingerPrintSHA256);
-                    }
-                    else
-                    {
-                        Interlocked.Exchange(ref rejectedChallenge, evaluation.Challenge);
-                    }
-                }
-                catch (Exception exception)
-                {
-                    args.CanTrust = false;
-                    Interlocked.Exchange(ref rejectedChallenge, null);
-                    Interlocked.CompareExchange(ref hostKeyValidationFailure, exception, null);
-                }
-            };
-
-            try
-            {
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeout.CancelAfter(spec.ConnectTimeout);
-                await setup.Client.ConnectAsync(timeout.Token).ConfigureAwait(false);
-                return new SftpSession(setup.Client, spec.Endpoint, setup.Disposables, Volatile.Read(ref acceptedFingerprint));
-            }
-            catch (OperationCanceledException exception)
-            {
-                setup.Dispose();
-                if (cancellationToken.IsCancellationRequested)
-                {
-                    throw new OperationCanceledException(exception.Message, exception, cancellationToken);
-                }
-
-                var validationFailure = Volatile.Read(ref hostKeyValidationFailure);
-                if (validationFailure is not null)
-                {
-                    throw new HostConnectionException(
-                        HostConnectionError.HostKeyVerificationUnavailable,
-                        "The server host key could not be verified.",
-                        validationFailure);
-                }
-
-                throw new HostConnectionException(
-                    HostConnectionError.Timeout,
-                    "SFTP connection timed out.",
-                    exception);
-            }
-            catch (Exception exception)
-            {
-                setup.Dispose();
-                var validationFailure = Volatile.Read(ref hostKeyValidationFailure);
-                if (validationFailure is not null)
-                {
-                    throw new HostConnectionException(
-                        HostConnectionError.HostKeyVerificationUnavailable,
-                        "The server host key could not be verified.",
-                        validationFailure);
-                }
-
-                if (exception is SshOperationTimeoutException)
-                {
-                    throw new HostConnectionException(
-                        HostConnectionError.Timeout,
-                        "SFTP connection timed out.",
-                        exception);
-                }
-
-                var challenge = Volatile.Read(ref rejectedChallenge);
-                if (challenge is null)
-                {
-                    throw MapException(exception);
-                }
-
-                if (attempt == 0 && _hostKeyApprover is not null)
-                {
-                    var decision = await _hostKeyApprover
-                        .ApproveAsync(challenge, cancellationToken)
-                        .ConfigureAwait(false);
-                    if (decision == HostKeyDecision.Reject)
-                    {
-                        throw new HostKeyRejectedException(challenge, "The host key was rejected by the user.");
-                    }
-
-                    try
-                    {
-                        await _trust
-                            .ApplyDecisionAsync(challenge, decision, cancellationToken)
-                            .ConfigureAwait(false);
-                    }
-                    catch (Exception trustException) when (trustException is not OperationCanceledException)
-                    {
-                        throw new HostConnectionException(
-                            HostConnectionError.HostKeyVerificationUnavailable,
-                            "The host key decision could not be stored.",
-                            trustException);
-                    }
-
-                    continue;
-                }
-
-                throw new HostKeyRejectedException(
-                    challenge,
-                    "The host key is not trusted for this endpoint.");
-            }
-        }
-
-        throw new HostConnectionException(
-            HostConnectionError.HostKeyRejected,
-            "The host key could not be verified.");
-    }
-
-    private async ValueTask<ClientSetup> CreateClientAsync(
-        SshConnectionSpec spec,
-        CancellationToken cancellationToken)
-    {
         cancellationToken.ThrowIfCancellationRequested();
-        switch (spec.Authentication)
-        {
-            case SshAuthentication.Password password:
-            {
-                using var secret = await ResolveSecretAsync(password.Secret, cancellationToken).ConfigureAwait(false);
-                var method = new PasswordAuthenticationMethod(spec.Username, secret.CopyAsString());
-                var connectionInfo = new ConnectionInfo(
-                    spec.Endpoint.Host,
-                    spec.Endpoint.Port,
-                    spec.Username,
-                    method)
-                {
-                    Timeout = spec.ConnectTimeout,
-                };
-                SshKeyExchangePolicy.Apply(connectionInfo.KeyExchangeAlgorithms);
-                var client = new SftpClient(connectionInfo)
-                {
-                    KeepAliveInterval = spec.KeepAliveInterval,
-                };
-                return new ClientSetup(client, []);
-            }
-            case SshAuthentication.PrivateKey privateKey:
-                return await CreatePrivateKeyClientAsync(spec, privateKey, cancellationToken).ConfigureAwait(false);
-            default:
-                throw new HostConnectionException(
-                    HostConnectionError.Configuration,
-                    "Unsupported SFTP authentication method.");
-        }
-    }
 
-    private async ValueTask<ClientSetup> CreatePrivateKeyClientAsync(
-        SshConnectionSpec spec,
-        SshAuthentication.PrivateKey privateKey,
-        CancellationToken cancellationToken)
-    {
-        SecretMaterial? passphrase = null;
-        PrivateKeyFile? keyFile = null;
+        var lease = await _sshConnector
+            .ConnectTransportAsync(spec, progress: null, cancellationToken)
+            .ConfigureAwait(false);
+        SftpFileSystem? fileSystem = null;
         try
         {
-            if (privateKey.Passphrase is { } passphraseReference)
+            fileSystem = await SftpFileSystem
+                .ConnectAsync(lease.Connection, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(lease.Fingerprint))
             {
-                passphrase = await ResolveSecretAsync(passphraseReference, cancellationToken).ConfigureAwait(false);
-                keyFile = new PrivateKeyFile(privateKey.KeyFilePath, passphrase.CopyAsString());
-            }
-            else
-            {
-                keyFile = new PrivateKeyFile(privateKey.KeyFilePath);
+                throw new HostConnectionException(
+                    HostConnectionError.HostKeyVerificationUnavailable,
+                    "The server host key fingerprint is unavailable.");
             }
 
-            var method = new PrivateKeyAuthenticationMethod(spec.Username, keyFile);
-            var connectionInfo = new ConnectionInfo(
-                spec.Endpoint.Host,
-                spec.Endpoint.Port,
-                spec.Username,
-                method)
-            {
-                Timeout = spec.ConnectTimeout,
-            };
-            SshKeyExchangePolicy.Apply(connectionInfo.KeyExchangeAlgorithms);
-            var client = new SftpClient(connectionInfo)
-            {
-                KeepAliveInterval = spec.KeepAliveInterval,
-            };
-            var setup = new ClientSetup(client, [keyFile]);
-            keyFile = null;
-            return setup;
+            return new SftpSession(
+                new VelaSftpFileSystemBackend(fileSystem),
+                lease,
+                spec.Endpoint,
+                lease.Fingerprint);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException exception)
         {
+            var cleanupFailure = await DisposeFailedAttemptAsync(fileSystem, lease).ConfigureAwait(false);
+            if (cleanupFailure is not null)
+            {
+                throw new AggregateException(exception, cleanupFailure);
+            }
+
             throw;
         }
-        catch (Exception exception) when (IsPrivateKeyLoadFailure(exception))
+        catch (Exception exception)
         {
-            throw new HostConnectionException(
-                HostConnectionError.PrivateKey,
-                "The private key could not be loaded.",
-                exception);
-        }
-        finally
-        {
-            passphrase?.Dispose();
-            keyFile?.Dispose();
+            var cleanupFailure = await DisposeFailedAttemptAsync(fileSystem, lease).ConfigureAwait(false);
+            var failure = MapException(exception);
+            if (cleanupFailure is not null)
+            {
+                throw new AggregateException(failure, cleanupFailure);
+            }
+
+            throw failure;
         }
     }
 
-    private static bool IsPrivateKeyLoadFailure(Exception exception) =>
-        exception is IOException or UnauthorizedAccessException or SshException or ArgumentException or
-            NotSupportedException or System.Security.Cryptography.CryptographicException;
-
-    private async ValueTask<SecretMaterial> ResolveSecretAsync(
-        SecretReference reference,
-        CancellationToken cancellationToken)
+    internal static HostConnectionException MapException(Exception exception)
     {
-        var secret = await _secretProvider.ResolveAsync(reference, cancellationToken).ConfigureAwait(false);
-        return secret ?? throw new HostConnectionException(
-            HostConnectionError.Configuration,
-            "The referenced SFTP credential is unavailable.");
-    }
+        if (exception is HostConnectionException hostConnectionException)
+        {
+            return hostConnectionException;
+        }
 
-    internal HostConnectionException MapException(Exception exception)
-    {
-        var detail = _redactor.RedactForLog(exception);
         return exception switch
         {
-            SshAuthenticationException => new HostConnectionException(
-                HostConnectionError.Authentication,
-                "SFTP authentication failed.",
-                exception),
-            SshPassPhraseNullOrEmptyException => new HostConnectionException(
-                HostConnectionError.PrivateKey,
-                "The private key passphrase is missing or invalid.",
-                exception),
-            PlatformNotSupportedException or
-                System.Security.Cryptography.CryptographicException => new HostConnectionException(
-                    HostConnectionError.Protocol,
-                    "The SSH key exchange is unavailable on this platform.",
+            SftpUnavailableException unavailable
+                when unavailable.FailureKind == SftpUnavailableKind.HandshakeTimeout ||
+                     unavailable.Reason == SshFailureReason.Timeout =>
+                new HostConnectionException(
+                    HostConnectionError.Timeout,
+                    "SFTP handshake timed out.",
                     exception),
+            SftpUnavailableException => new HostConnectionException(
+                HostConnectionError.Protocol,
+                "The SFTP subsystem is unavailable.",
+                exception),
+            SshConnectionClosedException => new HostConnectionException(
+                HostConnectionError.Network,
+                "The SSH connection closed while opening SFTP.",
+                exception),
+            SshChannelException => new HostConnectionException(
+                HostConnectionError.Protocol,
+                "The SFTP channel could not be opened.",
+                exception),
+            SshException { Reason: SshFailureReason.Timeout } => new HostConnectionException(
+                HostConnectionError.Timeout,
+                "SFTP connection timed out.",
+                exception),
+            SshException
+            {
+                Reason: SshFailureReason.ClosedByPeer or
+                    SshFailureReason.Disconnected or
+                    SshFailureReason.KeepAliveTimeout
+            } => new HostConnectionException(
+                HostConnectionError.Network,
+                "The SSH connection closed while opening SFTP.",
+                exception),
+            SshException => new HostConnectionException(
+                HostConnectionError.Protocol,
+                "SFTP negotiation failed.",
+                exception),
             SocketException => new HostConnectionException(
                 HostConnectionError.Network,
                 "The SFTP endpoint could not be reached.",
                 exception),
-            SshConnectionException => new HostConnectionException(
-                HostConnectionError.Network,
-                detail,
-                exception),
-            SshException => new HostConnectionException(
-                HostConnectionError.Protocol,
-                detail,
+            TimeoutException => new HostConnectionException(
+                HostConnectionError.Timeout,
+                "SFTP connection timed out.",
                 exception),
             IOException => new HostConnectionException(
-                HostConnectionError.PrivateKey,
-                "The private key could not be read.",
-                exception),
-            UnauthorizedAccessException => new HostConnectionException(
-                HostConnectionError.PrivateKey,
-                "Access to the private key was denied.",
+                HostConnectionError.Network,
+                "The SFTP connection failed.",
                 exception),
             _ => new HostConnectionException(
                 HostConnectionError.Network,
@@ -304,19 +140,37 @@ public sealed class SftpConnector
         };
     }
 
-    private sealed class ClientSetup(SftpClient client, IReadOnlyList<IDisposable> disposables) : IDisposable
+    private static async ValueTask<Exception?> DisposeFailedAttemptAsync(
+        SftpFileSystem? fileSystem,
+        SshConnectionLease lease)
     {
-        public SftpClient Client { get; } = client;
-
-        public IReadOnlyList<IDisposable> Disposables { get; } = disposables;
-
-        public void Dispose()
+        var errors = new List<Exception>();
+        if (fileSystem is not null)
         {
-            Client.Dispose();
-            foreach (var disposable in Disposables)
+            try
             {
-                disposable.Dispose();
+                await fileSystem.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                errors.Add(exception);
             }
         }
+
+        try
+        {
+            await lease.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            errors.Add(exception);
+        }
+
+        return errors.Count switch
+        {
+            0 => null,
+            1 => errors[0],
+            _ => new AggregateException("SFTP connection cleanup failed.", errors),
+        };
     }
 }

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Remote.Core.Connections;
@@ -16,6 +17,146 @@ public sealed class SshTerminalIntegrationTests
     {
         PropertyNameCaseInsensitive = true,
     };
+
+    [TestMethod]
+    [Timeout(30000)]
+    public async Task TransportLeaseAndSessionParallelDisposeAreStable()
+    {
+        await using var fixture = await StartFixtureAsync();
+        var connector = new SshConnector(
+            new FixedSecretProvider(fixture.Startup.TestPassword),
+            new HostKeyTrustService(),
+            new TrustOnceApprover());
+        var spec = new SshConnectionSpec(
+            NetworkEndpoint.Create("127.0.0.1", fixture.Startup.Port),
+            fixture.Startup.TestUsername,
+            new SshAuthentication.Password(new SecretReference("ssh/integration-test")));
+
+        var lease = await connector.ConnectTransportAsync(
+            spec,
+            progress: null,
+            CancellationToken.None);
+        StringAssert.StartsWith(lease.Fingerprint, "SHA256:");
+        var firstLeaseDispose = lease.DisposeAsync().AsTask();
+        var secondLeaseDispose = lease.DisposeAsync().AsTask();
+        await Task.WhenAll(firstLeaseDispose, secondLeaseDispose)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.IsTrue(firstLeaseDispose.IsCompletedSuccessfully);
+        Assert.IsTrue(secondLeaseDispose.IsCompletedSuccessfully);
+
+        var session = await connector.ConnectAsync(spec, CancellationToken.None);
+        var firstSessionDispose = session.DisposeAsync().AsTask();
+        var secondSessionDispose = session.DisposeAsync().AsTask();
+        await Task.WhenAll(firstSessionDispose, secondSessionDispose)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.IsTrue(firstSessionDispose.IsCompletedSuccessfully);
+        Assert.IsTrue(secondSessionDispose.IsCompletedSuccessfully);
+    }
+
+    [TestMethod]
+    [Timeout(30000)]
+    public async Task TrustStoreFailureIsReportedAsHostKeyVerificationUnavailable()
+    {
+        await using var fixture = await StartFixtureAsync();
+        var connector = new SshConnector(
+            new FixedSecretProvider(fixture.Startup.TestPassword),
+            new HostKeyTrustService(),
+            new TrustApprover());
+        var spec = new SshConnectionSpec(
+            NetworkEndpoint.Create("127.0.0.1", fixture.Startup.Port),
+            fixture.Startup.TestUsername,
+            new SshAuthentication.Password(new SecretReference("ssh/integration-test")));
+
+        var exception = await Assert.ThrowsExactlyAsync<HostConnectionException>(
+            async () => await connector.ConnectAsync(spec, CancellationToken.None));
+
+        Assert.AreEqual(HostConnectionError.HostKeyVerificationUnavailable, exception.Error);
+    }
+
+    [TestMethod]
+    [Timeout(30000)]
+    public async Task PrivateKeyAuthenticationOpensTerminalAndRunsFixedCommand()
+    {
+        var keyPath = Path.Combine(
+            Path.GetTempPath(),
+            $"remote-ssh-{Guid.NewGuid():N}.pem");
+        var fixtureKeyPath = keyPath + ".fixture";
+        var passphrase = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        try
+        {
+            using (var key = RSA.Create(2048))
+            {
+                var pem = key.ExportEncryptedPkcs8PrivateKeyPem(
+                    passphrase,
+                    new PbeParameters(
+                        PbeEncryptionAlgorithm.Aes256Cbc,
+                        HashAlgorithmName.SHA256,
+                        iterationCount: 10000));
+                await File.WriteAllTextAsync(keyPath, pem, Encoding.ASCII);
+                await File.WriteAllTextAsync(
+                    fixtureKeyPath,
+                    key.ExportRSAPrivateKeyPem(),
+                    Encoding.ASCII);
+            }
+
+            await using var fixture = await StartFixtureAsync(fixtureKeyPath);
+            var connector = new SshConnector(
+                new FixedSecretProvider(passphrase),
+                new HostKeyTrustService(),
+                new TrustOnceApprover());
+            var spec = new SshConnectionSpec(
+                NetworkEndpoint.Create("127.0.0.1", fixture.Startup.Port),
+                fixture.Startup.TestUsername,
+                new SshAuthentication.PrivateKey(
+                    keyPath,
+                    new SecretReference("ssh/integration-test-passphrase")));
+
+            SshSession session;
+            try
+            {
+                session = await connector.ConnectAsync(spec, CancellationToken.None);
+            }
+            catch (HostConnectionException exception)
+            {
+                var stats = await fixture.GetAuthenticationStatsAsync(CancellationToken.None);
+                throw new AssertFailedException(
+                    $"Private-key authentication failed. attempts={stats.PublicKeyAttemptCount}, " +
+                    $"mismatches={stats.PublicKeyMismatchCount}, " +
+                    $"signatureFailures={stats.PublicKeySignatureFailureCount}.",
+                    exception);
+            }
+
+            await using (session)
+            {
+                await using var terminal = session.OpenTerminal(new PtySize(80, 24));
+                await ReadUntilAsync(terminal, "ready", CancellationToken.None);
+
+                var command = await session.RunFixedAsync(
+                    SshFixedAction.SystemIdentity,
+                    CancellationToken.None);
+                Assert.AreEqual(0, command.ExitStatus);
+                StringAssert.Contains(command.StandardOutput, "Linux");
+
+                await terminal.WriteAsync(
+                    Encoding.UTF8.GetBytes("echo private-key-auth\n"),
+                    CancellationToken.None);
+                var output = await ReadUntilAsync(
+                    terminal,
+                    "private-key-auth",
+                    CancellationToken.None);
+                Assert.IsTrue(output.Contains("private-key-auth", StringComparison.Ordinal));
+            }
+
+            var authenticationStats =
+                await fixture.GetAuthenticationStatsAsync(CancellationToken.None);
+            Assert.AreEqual(1, authenticationStats.AcceptedPublicKeySignatureCount);
+        }
+        finally
+        {
+            File.Delete(keyPath);
+            File.Delete(fixtureKeyPath);
+        }
+    }
 
     [TestMethod]
     [Timeout(30000)]
@@ -469,7 +610,8 @@ public sealed class SshTerminalIntegrationTests
         }
     }
 
-    private static async Task<TerminalFixture> StartFixtureAsync()
+    private static async Task<TerminalFixture> StartFixtureAsync(
+        string? clientKeyPath = null)
     {
         var modulePath = Environment.GetEnvironmentVariable("REMOTE_SSH2_MODULE");
         if (string.IsNullOrWhiteSpace(modulePath))
@@ -496,6 +638,10 @@ public sealed class SshTerminalIntegrationTests
             "Fixtures",
             "ssh-loopback.cjs"));
         startInfo.Environment["REMOTE_SSH2_MODULE"] = modulePath;
+        if (clientKeyPath is not null)
+        {
+            startInfo.Environment["REMOTE_SSH_CLIENT_KEY"] = clientKeyPath;
+        }
 
         var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException("The SSH fixture process could not start.");
@@ -551,6 +697,12 @@ public sealed class SshTerminalIntegrationTests
         int[] ReceivedBytes,
         int[] Windows);
 
+    private sealed record FixtureAuthenticationStats(
+        int PublicKeyAttemptCount,
+        int PublicKeyMismatchCount,
+        int PublicKeySignatureFailureCount,
+        int AcceptedPublicKeySignatureCount);
+
     private sealed class TerminalFixture(
         Process process,
         FixtureStartup startup) : IAsyncDisposable
@@ -601,6 +753,18 @@ public sealed class SshTerminalIntegrationTests
                 JsonOptions);
             return state
                 ?? throw new InvalidOperationException("The SSH fixture returned an invalid shell state.");
+        }
+
+        public async Task<FixtureAuthenticationStats> GetAuthenticationStatsAsync(
+            CancellationToken cancellationToken)
+        {
+            var response = await SendControlAsync("stats", cancellationToken);
+            var stats = JsonSerializer.Deserialize<FixtureAuthenticationStats>(
+                response.GetRawText(),
+                JsonOptions);
+            return stats
+                ?? throw new InvalidOperationException(
+                    "The SSH fixture returned invalid authentication statistics.");
         }
 
         public async ValueTask DisposeAsync()
@@ -674,6 +838,17 @@ public sealed class SshTerminalIntegrationTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             return ValueTask.FromResult(HostKeyDecision.TrustOnce);
+        }
+    }
+
+    private sealed class TrustApprover : IHostKeyApprover
+    {
+        public ValueTask<HostKeyDecision> ApproveAsync(
+            HostKeyChallenge challenge,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult(HostKeyDecision.Trust);
         }
     }
 }

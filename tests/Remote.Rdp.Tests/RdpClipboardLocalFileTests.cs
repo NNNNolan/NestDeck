@@ -1,9 +1,8 @@
-using System.Collections.Concurrent;
+using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Remote.Rdp;
-using Remote.Rdp.Native;
-using Remote.Rdp.Tests.Fakes;
+using VelaShell.Rdp;
 
 namespace Remote.Rdp.Tests;
 
@@ -11,195 +10,139 @@ namespace Remote.Rdp.Tests;
 public sealed class RdpClipboardLocalFileTests
 {
     [TestMethod]
-    public async Task LocalFileWorker_ReturnsSizeAndRangeForTheActiveRevision()
+    public async Task LocalFileWorker_ReturnsSizeAndRangeForThePublishedFile()
     {
         using var directory = new TestDirectory();
-        var fixture = CreateReadySession();
-        try
-        {
-            var path = Path.Combine(directory.Path, "sample.bin");
-            File.WriteAllText(path, "abc");
-            fixture.Native.ClipboardPublicationRevision = 100;
-            fixture.Native.DuringClipboardPublishFiles = revision =>
-                fixture.Native.EmitClipboardPublication(
-                    revision,
-                    (int)RdpNativeStatus.Ok);
-            var publication = await fixture.Session.PublishClipboardFilesAsync([path])
-                .WaitAsync(TimeSpan.FromSeconds(1));
-            var responses =
-                new ConcurrentQueue<RdpNativeClipboardLocalFileResponse>();
-            fixture.Native.OnLocalFileResponse = responses.Enqueue;
-
-            fixture.Native.EmitClipboardLocalFileRequest(
-                new RdpNativeClipboardLocalFileRequest(
-                    RdpNativeClipboardContentsKind.Size,
-                    StreamId: 1,
-                    ListIndex: 0,
-                    Generation: publication.Revision,
-                    Offset: 0,
-                    Length: 0));
-            Assert.IsTrue(SpinWait.SpinUntil(
-                () => responses.Count >= 1,
-                TimeSpan.FromSeconds(1)));
-            Assert.IsTrue(responses.TryDequeue(out var size));
-            Assert.AreEqual(RdpNativeStatus.Ok, size.Status);
-            Assert.AreEqual(3UL, size.FileSize);
-            Assert.IsTrue(size.Data.IsEmpty);
-
-            fixture.Native.EmitClipboardLocalFileRequest(
-                new RdpNativeClipboardLocalFileRequest(
-                    RdpNativeClipboardContentsKind.Range,
-                    StreamId: 2,
-                    ListIndex: 0,
-                    Generation: publication.Revision,
-                    Offset: 0,
-                    Length: 3));
-            Assert.IsTrue(SpinWait.SpinUntil(
-                () => responses.Count >= 1,
-                TimeSpan.FromSeconds(1)));
-            Assert.IsTrue(responses.TryDequeue(out var range));
-            Assert.AreEqual(RdpNativeStatus.Ok, range.Status);
-            CollectionAssert.AreEqual(
-                "abc"u8.ToArray(),
-                range.Data.ToArray());
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task LocalFileWorker_FailsARequestFromAReplacedPublication()
-    {
-        using var directory = new TestDirectory();
-        var fixture = CreateReadySession();
-        try
-        {
-            var path = Path.Combine(directory.Path, "sample.bin");
-            File.WriteAllText(path, "abc");
-            fixture.Native.ClipboardPublicationRevision = 110;
-            fixture.Native.DuringClipboardPublishFiles = revision =>
-                fixture.Native.EmitClipboardPublication(
-                    revision,
-                    (int)RdpNativeStatus.Ok);
-            var files = await fixture.Session.PublishClipboardFilesAsync([path])
-                .WaitAsync(TimeSpan.FromSeconds(1));
-
-            fixture.Native.ClipboardPublicationRevision = 111;
-            fixture.Native.DuringClipboardPublishText = revision =>
-                fixture.Native.EmitClipboardPublication(
-                    revision,
-                    (int)RdpNativeStatus.Ok);
-            await fixture.Session.PublishClipboardTextAsync("next")
-                .WaitAsync(TimeSpan.FromSeconds(1));
-
-            var responses =
-                new ConcurrentQueue<RdpNativeClipboardLocalFileResponse>();
-            fixture.Native.OnLocalFileResponse = responses.Enqueue;
-            fixture.Native.EmitClipboardLocalFileRequest(
-                new RdpNativeClipboardLocalFileRequest(
-                    RdpNativeClipboardContentsKind.Size,
-                    StreamId: 3,
-                    ListIndex: 0,
-                    Generation: files.Revision,
-                    Offset: 0,
-                    Length: 0));
-
-            Assert.IsTrue(SpinWait.SpinUntil(
-                () => responses.Count >= 1,
-                TimeSpan.FromSeconds(1)));
-            Assert.IsTrue(responses.TryDequeue(out var response));
-            Assert.AreEqual(
-                RdpNativeStatus.ClipboardFormatUnavailable,
-                response.Status);
-            Assert.AreEqual(files.Revision, response.Generation);
-            Assert.AreEqual(3u, response.StreamId);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task LocalFileWorker_IgnoresRequestsAfterDispose()
-    {
-        using var directory = new TestDirectory();
-        var fixture = CreateReadySession();
+        await using var fixture = await CreateReadySessionAsync();
         var path = Path.Combine(directory.Path, "sample.bin");
-        File.WriteAllText(path, "abc");
-        fixture.Native.ClipboardPublicationRevision = 120;
-        fixture.Native.DuringClipboardPublishFiles = revision =>
-            fixture.Native.EmitClipboardPublication(
-                revision,
-                (int)RdpNativeStatus.Ok);
+        await File.WriteAllTextAsync(path, "abc");
+        fixture.Managed.SupportsFileClipboard = true;
         var publication = await fixture.Session.PublishClipboardFilesAsync([path])
-            .WaitAsync(TimeSpan.FromSeconds(1));
-        var responses =
-            new ConcurrentQueue<RdpNativeClipboardLocalFileResponse>();
-        fixture.Native.OnLocalFileResponse = responses.Enqueue;
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.IsTrue(publication.IsSuccess);
+
+        fixture.Managed.RaiseClipboard(
+            new RdpClipboardEvent(6, 1, 0, FileRequest(flags: 1, length: 0)));
+        await fixture.Managed.WaitForFileResponsesAsync(1);
+        var size = fixture.Managed.FileResponses.Single();
+        Assert.IsTrue(size.Success);
+        Assert.AreEqual(
+            3UL,
+            BinaryPrimitives.ReadUInt64LittleEndian(size.Data));
+
+        fixture.Managed.RaiseClipboard(
+            new RdpClipboardEvent(6, 2, 0, FileRequest(flags: 2, length: 3)));
+        await fixture.Managed.WaitForFileResponsesAsync(2);
+        var range = fixture.Managed.FileResponses[1];
+        Assert.IsTrue(range.Success);
+        CollectionAssert.AreEqual("abc"u8.ToArray(), range.Data);
+    }
+
+    [TestMethod]
+    public async Task LocalFileWorker_KeepsThePublishedHandleIfThePathIsReplaced()
+    {
+        using var directory = new TestDirectory();
+        await using var fixture = await CreateReadySessionAsync();
+        var path = Path.Combine(directory.Path, "sample.bin");
+        var replacement = Path.Combine(directory.Path, "replacement.bin");
+        await File.WriteAllTextAsync(path, "abc");
+        await File.WriteAllTextAsync(replacement, "xyz");
+        File.SetLastWriteTimeUtc(
+            replacement,
+            File.GetLastWriteTimeUtc(path));
+        fixture.Managed.SupportsFileClipboard = true;
+        var publication = await fixture.Session.PublishClipboardFilesAsync([path])
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.IsTrue(publication.IsSuccess);
+
+        try
+        {
+            File.Move(replacement, path, overwrite: true);
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException)
+        {
+            // Windows denies replacement while the publication's read handle is open.
+        }
+
+        fixture.Managed.RaiseClipboard(
+            new RdpClipboardEvent(6, 1, 0, FileRequest(flags: 2, length: 3)));
+        await fixture.Managed.WaitForFileResponsesAsync(1);
+        var range = fixture.Managed.FileResponses.Single();
+        Assert.IsTrue(range.Success);
+        CollectionAssert.AreEqual("abc"u8.ToArray(), range.Data);
+
         await fixture.Session.DisposeAsync();
+        if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
 
-        fixture.Native.EmitClipboardLocalFileRequest(
-            new RdpNativeClipboardLocalFileRequest(
-                RdpNativeClipboardContentsKind.Range,
-                StreamId: 4,
-                ListIndex: 0,
-                Generation: publication.Revision,
-                Offset: 0,
-                Length: 3));
+        if (File.Exists(replacement))
+        {
+            File.Delete(replacement);
+        }
+    }
 
-        await Task.Delay(100);
-        Assert.AreEqual(0, responses.Count);
+    [TestMethod]
+    public async Task LocalFileWorker_RejectsARequestFromAReplacedPublication()
+    {
+        using var directory = new TestDirectory();
+        await using var fixture = await CreateReadySessionAsync();
+        var path = Path.Combine(directory.Path, "sample.bin");
+        await File.WriteAllTextAsync(path, "abc");
+        fixture.Managed.SupportsFileClipboard = true;
+        await fixture.Session.PublishClipboardFilesAsync([path]);
+        await fixture.Session.PublishClipboardTextAsync("next");
+
+        fixture.Managed.RaiseClipboard(
+            new RdpClipboardEvent(6, 3, 0, FileRequest(flags: 1, length: 0)));
+        await fixture.Managed.WaitForFileResponsesAsync(1);
+
+        Assert.IsFalse(fixture.Managed.FileResponses.Single().Success);
     }
 
     [TestMethod]
     public async Task LocalFileWorker_CancelPublicationClearsTheFileLedger()
     {
         using var directory = new TestDirectory();
-        var fixture = CreateReadySession();
-        try
-        {
-            var path = Path.Combine(directory.Path, "sample.bin");
-            File.WriteAllText(path, "abc");
-            fixture.Native.ClipboardPublicationRevision = 130;
-            var publication = fixture.Session.PublishClipboardFilesAsync([path]);
-            Assert.IsTrue(SpinWait.SpinUntil(
-                () => fixture.Native.ClipboardPublishFilesCalls == 1,
-                TimeSpan.FromSeconds(1)));
+        await using var fixture = await CreateReadySessionAsync();
+        var path = Path.Combine(directory.Path, "sample.bin");
+        await File.WriteAllTextAsync(path, "abc");
+        fixture.Managed.SupportsFileClipboard = true;
+        fixture.Managed.AutoAcknowledgeOffers = false;
 
-            fixture.Session.CancelClipboardPublication();
-            var result = await publication.WaitAsync(TimeSpan.FromSeconds(1));
-            Assert.AreEqual(RdpClipboardStatus.Cancelled, result.Status);
+        var publication = fixture.Session.PublishClipboardFilesAsync([path]);
+        await fixture.Managed.WaitForOffersAsync(1);
+        fixture.Session.CancelClipboardPublication();
+        Assert.AreEqual(
+            RdpClipboardStatus.Cancelled,
+            (await publication.WaitAsync(TimeSpan.FromSeconds(5))).Status);
 
-            var responses =
-                new ConcurrentQueue<RdpNativeClipboardLocalFileResponse>();
-            fixture.Native.OnLocalFileResponse = responses.Enqueue;
-            fixture.Native.EmitClipboardLocalFileRequest(
-                new RdpNativeClipboardLocalFileRequest(
-                    RdpNativeClipboardContentsKind.Size,
-                    StreamId: 5,
-                    ListIndex: 0,
-                    Generation: 130,
-                    Offset: 0,
-                    Length: 0));
+        fixture.Managed.RaiseClipboard(
+            new RdpClipboardEvent(6, 4, 0, FileRequest(flags: 1, length: 0)));
+        await fixture.Managed.WaitForFileResponsesAsync(1);
 
-            Assert.IsTrue(SpinWait.SpinUntil(
-                () => responses.Count >= 1,
-                TimeSpan.FromSeconds(1)));
-            Assert.IsTrue(responses.TryDequeue(out var response));
-            Assert.AreEqual(
-                RdpNativeStatus.ClipboardFormatUnavailable,
-                response.Status);
-            Assert.AreEqual(130UL, response.Generation);
-            Assert.AreEqual(0UL, response.FileSize);
-            Assert.IsTrue(response.Data.IsEmpty);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
+        Assert.IsFalse(fixture.Managed.FileResponses.Single().Success);
+    }
+
+    [TestMethod]
+    public async Task LocalFileWorker_IgnoresRequestsAfterDispose()
+    {
+        using var directory = new TestDirectory();
+        var fixture = await CreateReadySessionAsync();
+        var path = Path.Combine(directory.Path, "sample.bin");
+        await File.WriteAllTextAsync(path, "abc");
+        fixture.Managed.SupportsFileClipboard = true;
+        await fixture.Session.PublishClipboardFilesAsync([path]);
+        await fixture.Session.DisposeAsync();
+        var before = fixture.Managed.FileResponses.Count;
+
+        fixture.Managed.RaiseClipboard(
+            new RdpClipboardEvent(6, 5, 0, FileRequest(flags: 2, length: 3)));
+        await Task.Delay(100);
+
+        Assert.AreEqual(before, fixture.Managed.FileResponses.Count);
     }
 
     [TestMethod]
@@ -273,27 +216,34 @@ public sealed class RdpClipboardLocalFileTests
         var fileSet = await RdpLocalClipboardFileSet.CreateAsync(
             [root],
             CancellationToken.None);
-        var names = fileSet.Entries
-            .Select(entry => entry.RelativePath)
-            .ToArray();
+        try
+        {
+            var names = fileSet.Entries
+                .Select(entry => entry.RelativePath)
+                .ToArray();
 
-        CollectionAssert.Contains(names, "root\\real.txt");
-        Assert.IsFalse(
-            names.Contains("root\\link", StringComparer.OrdinalIgnoreCase));
-        Assert.IsFalse(
-            names.Contains(
-                "root\\link\\inside.txt",
-                StringComparer.OrdinalIgnoreCase));
-        Assert.IsFalse(
-            names.Contains("root\\link.txt", StringComparer.OrdinalIgnoreCase));
-        Assert.Throws<IOException>(
-            () => RdpLocalClipboardFileSet.Create(
-                [directoryLink],
-                CancellationToken.None));
-        Assert.Throws<IOException>(
-            () => RdpLocalClipboardFileSet.Create(
-                [fileLink],
-                CancellationToken.None));
+            CollectionAssert.Contains(names, "root\\real.txt");
+            Assert.IsFalse(
+                names.Contains("root\\link", StringComparer.OrdinalIgnoreCase));
+            Assert.IsFalse(
+                names.Contains(
+                    "root\\link\\inside.txt",
+                    StringComparer.OrdinalIgnoreCase));
+            Assert.IsFalse(
+                names.Contains("root\\link.txt", StringComparer.OrdinalIgnoreCase));
+            Assert.Throws<IOException>(
+                () => RdpLocalClipboardFileSet.Create(
+                    [directoryLink],
+                    CancellationToken.None));
+            Assert.Throws<IOException>(
+                () => RdpLocalClipboardFileSet.Create(
+                    [fileLink],
+                    CancellationToken.None));
+        }
+        finally
+        {
+            fileSet.Cancel();
+        }
     }
 
     [TestMethod]
@@ -320,32 +270,56 @@ public sealed class RdpClipboardLocalFileTests
         Directory.CreateDirectory(Path.Combine(root, "empty"));
         CreateSparseFile(
             Path.Combine(root, "large.bin"),
-            checked((long)RdpNativeConstants.MaxClipboardTotalBytes - 1));
+            checked((long)RdpClipboardLimits.MaxTotalBytes - 1));
         File.WriteAllBytes(Path.Combine(root, "tail.bin"), [0x01]);
         File.WriteAllBytes(Path.Combine(root, "zero.bin"), []);
 
         var atLimit = await RdpLocalClipboardFileSet.CreateAsync(
             [root],
             CancellationToken.None);
-        var totalBytes = atLimit.Entries
-            .Where(entry => !entry.IsDirectory)
-            .Aggregate(0UL, (total, entry) => total + entry.Size);
+        try
+        {
+            var totalBytes = atLimit.Entries
+                .Where(entry => !entry.IsDirectory)
+                .Aggregate(0UL, (total, entry) => total + entry.Size);
 
-        Assert.AreEqual(
-            RdpNativeConstants.MaxClipboardTotalBytes,
-            totalBytes);
-        Assert.IsTrue(atLimit.Entries.Any(entry =>
-            entry.IsDirectory &&
-            entry.RelativePath == "root\\empty"));
-        Assert.IsTrue(atLimit.Entries.Any(entry =>
-            entry.RelativePath == "root\\zero.bin" &&
-            entry.Size == 0));
+            Assert.AreEqual(RdpClipboardLimits.MaxTotalBytes, totalBytes);
+            Assert.IsTrue(atLimit.Entries.Any(entry =>
+                entry.IsDirectory &&
+                entry.RelativePath == "root\\empty"));
+            Assert.IsTrue(atLimit.Entries.Any(entry =>
+                entry.RelativePath == "root\\zero.bin" &&
+                entry.Size == 0));
+        }
+        finally
+        {
+            atLimit.Cancel();
+        }
 
         File.WriteAllBytes(Path.Combine(root, "overflow.bin"), [0x01]);
         Assert.Throws<IOException>(
             () => RdpLocalClipboardFileSet.Create(
                 [root],
                 CancellationToken.None));
+    }
+
+    private static async Task<RdpSessionFixture> CreateReadySessionAsync()
+    {
+        var fixture = await RdpTestFixtures.CreateConnectedSessionAsync();
+        fixture.Managed.RaiseClipboard(new RdpClipboardEvent(2, 0, 0, []));
+        return fixture;
+    }
+
+    private static byte[] FileRequest(
+        uint flags,
+        ulong offset = 0,
+        uint length = 0)
+    {
+        var data = new byte[16];
+        BinaryPrimitives.WriteUInt32LittleEndian(data, flags);
+        BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(4), offset);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(12), length);
+        return data;
     }
 
     private const uint FsctlSetSparse = 0x000900C4;
@@ -386,17 +360,6 @@ public sealed class RdpClipboardLocalFileTests
         uint outputSize,
         out uint bytesReturned,
         nint overlapped);
-
-    private static (
-        FakeRdpNativeBridge Bridge,
-        FakeRdpNativeSession Native,
-        RdpSession Session) CreateReadySession()
-    {
-        var fixture = RdpTestFixtures.CreateConnectedSession();
-        fixture.Native.ClipboardGeneration = 1;
-        fixture.Native.EmitClipboardState(RdpNativeClipboardState.Ready);
-        return fixture;
-    }
 
     private sealed class TestDirectory : IDisposable
     {

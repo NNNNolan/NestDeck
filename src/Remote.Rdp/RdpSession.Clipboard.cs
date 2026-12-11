@@ -1,27 +1,41 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Channels;
-using Remote.Rdp.Native;
+using VelaShell.Rdp;
 
 namespace Remote.Rdp;
 
 public sealed partial class RdpSession
 {
+    private static readonly TimeSpan ClipboardFormatResponseTimeout =
+        TimeSpan.FromSeconds(30);
+
+    private readonly object _clipboardGate = new();
+    private readonly Dictionary<uint, TaskCompletionSource<byte[]>> _fileResponses = [];
+    private readonly HashSet<uint> _remoteClipboardLocks = [];
     private RdpClipboardState _clipboardState = RdpClipboardState.Unavailable;
     private ulong _clipboardGeneration;
+    private ulong _clipboardRevision;
     private RdpClipboardFileList? _clipboardFiles;
-    private ClipboardPublicationWaiter? _clipboardPublication;
-    private RdpLocalClipboardFileSet? _clipboardLocalFiles;
-    private RdpClipboardSaveOperation? _clipboardSave;
-    private Channel<RdpNativeClipboardLocalFileRequest>? _clipboardRequests;
+    private IRdpSession? _clipboardManaged;
+    private Channel<RdpClipboardEvent>? _clipboardEvents;
     private CancellationTokenSource? _clipboardWorkerCancellation;
     private Task? _clipboardWorker;
+    private Task? _clipboardShutdown;
+    private CancellationTokenSource? _clipboardPublicationCancellation;
+    private TaskCompletionSource<byte[]>? _formatResponse;
+    private RdpClipboardSaveOperation? _clipboardSave;
+    private uint _requestedFormat;
+    private uint _nextFileStream;
+    private byte[]? _publishedText;
+    private RdpLocalClipboardFileSet? _publishedFiles;
 
     public RdpClipboardState ClipboardState
     {
         get
         {
-            lock (_gate)
+            lock (_clipboardGate)
             {
                 return _clipboardState;
             }
@@ -32,7 +46,7 @@ public sealed partial class RdpSession
     {
         get
         {
-            lock (_gate)
+            lock (_clipboardGate)
             {
                 return _clipboardGeneration;
             }
@@ -43,7 +57,7 @@ public sealed partial class RdpSession
     {
         get
         {
-            lock (_gate)
+            lock (_clipboardGate)
             {
                 return _clipboardFiles;
             }
@@ -62,49 +76,127 @@ public sealed partial class RdpSession
     {
         ArgumentNullException.ThrowIfNull(text);
         cancellationToken.ThrowIfCancellationRequested();
-        var bytes = EncodeClipboardText(text);
-        ClipboardPublicationWaiter? waiter = null;
+        var candidateText = RdpClipboardCodec.EncodeText(text);
+        CancellationTokenSource? publication = null;
+        byte[]? previousText = null;
+        RdpLocalClipboardFileSet? previousFiles = null;
+        RdpClipboardStatus status;
+        Exception? failure = null;
+        var committed = false;
         try
         {
-            IRdpNativeSession native;
-            lock (_gate)
+            IRdpSession managed;
+            lock (_clipboardGate)
             {
-                var status = GetClipboardPublicationStatusLocked();
-                if (status is not null)
+                var publicationStatus = GetClipboardPublicationStatusLocked();
+                if (publicationStatus is not null)
                 {
-                    return new RdpClipboardPublicationResult(0, status.Value);
+                    return new RdpClipboardPublicationResult(
+                        0,
+                        publicationStatus.Value);
                 }
 
-                CancelLocalClipboardFilesLocked();
-                waiter = new ClipboardPublicationWaiter(null);
-                _clipboardPublication = waiter;
-                native = EnterNativeCallLocked();
+                managed = _clipboardManaged ??
+                    throw new InvalidOperationException("The managed clipboard is unavailable.");
+                publication = CancellationTokenSource.CreateLinkedTokenSource(
+                    cancellationToken,
+                    _lifetime.Token);
+                _clipboardPublicationCancellation = publication;
+                previousText = _publishedText;
+                previousFiles = _publishedFiles;
+                _publishedText = candidateText;
+                _publishedFiles = null;
             }
 
-            RdpNativeStatus nativeStatus;
-            ulong revision = 0;
             try
             {
-                nativeStatus = native.ClipboardPublishText(bytes, out revision);
+                await managed
+                    .OfferFormatsAsync(
+                        $"{RdpClipboardCodec.UnicodeText}\tUnicodeText\n",
+                        publication.Token)
+                    .ConfigureAwait(false);
             }
-            finally
+            catch (Exception exception)
             {
-                ExitNativeCall();
+                failure = exception;
             }
 
-            BindClipboardPublication(waiter, revision, nativeStatus);
-            return await waiter.Completion.Task
-                .WaitAsync(cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch
-        {
-            AbandonClipboardPublication(waiter);
-            throw;
+            lock (_clipboardGate)
+            {
+                if (failure is null &&
+                    ReferenceEquals(_clipboardPublicationCancellation, publication) &&
+                    !publication.IsCancellationRequested &&
+                    _clipboardState == RdpClipboardState.Ready)
+                {
+                    status = RdpClipboardStatus.Ok;
+                    committed = true;
+                }
+                else
+                {
+                    if (ReferenceEquals(_clipboardPublicationCancellation, publication) &&
+                        _clipboardState == RdpClipboardState.Ready)
+                    {
+                        _publishedText = previousText;
+                        _publishedFiles = previousFiles;
+                        previousText = null;
+                        previousFiles = null;
+                    }
+
+                    status = failure is OperationCanceledException &&
+                        publication.IsCancellationRequested
+                        ? cancellationToken.IsCancellationRequested ||
+                          _clipboardState == RdpClipboardState.Ready
+                            ? RdpClipboardStatus.Cancelled
+                            : RdpClipboardStatus.Unavailable
+                        : failure is null
+                            ? RdpClipboardStatus.Cancelled
+                            : MapPublicationFailure(failure, cancellationToken);
+                }
+            }
+
+            if (committed)
+            {
+                if (previousText is not null)
+                {
+                    CryptographicOperations.ZeroMemory(previousText);
+                }
+
+                previousFiles?.Cancel();
+            }
+            else
+            {
+                CryptographicOperations.ZeroMemory(candidateText);
+                previousText = null;
+                if (previousFiles is not null)
+                {
+                    previousFiles.Cancel();
+                    previousFiles = null;
+                }
+            }
+
+            lock (_clipboardGate)
+            {
+                return new RdpClipboardPublicationResult(
+                    committed ? ++_clipboardRevision : 0,
+                    status);
+            }
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(bytes);
+            if (!committed)
+            {
+                CryptographicOperations.ZeroMemory(candidateText);
+            }
+
+            if (previousText is not null)
+            {
+                CryptographicOperations.ZeroMemory(previousText);
+                previousText = null;
+            }
+
+            previousFiles?.Cancel();
+
+            ReleaseClipboardPublication(publication);
         }
     }
 
@@ -114,102 +206,849 @@ public sealed partial class RdpSession
     {
         ArgumentNullException.ThrowIfNull(localPaths);
         cancellationToken.ThrowIfCancellationRequested();
-        var fileSet = await RdpLocalClipboardFileSet
-            .CreateAsync(localPaths, cancellationToken)
-            .ConfigureAwait(false);
-        ClipboardPublicationWaiter? waiter = null;
+        CancellationTokenSource? publication = null;
+        RdpLocalClipboardFileSet? fileSet = null;
+        var committed = false;
+        RdpClipboardStatus status = RdpClipboardStatus.Cancelled;
+        Exception? failure = null;
         try
         {
-            IRdpNativeSession native;
-            lock (_gate)
+            IRdpSession managed;
+            lock (_clipboardGate)
             {
-                var status = GetClipboardPublicationStatusLocked();
-                if (status is not null)
+                var publicationStatus = GetClipboardPublicationStatusLocked();
+                if (publicationStatus is not null)
                 {
-                    fileSet.Cancel();
-                    return new RdpClipboardPublicationResult(0, status.Value);
+                    return new RdpClipboardPublicationResult(
+                        0,
+                        publicationStatus.Value);
                 }
 
-                EnsureClipboardWorkerLocked();
-                CancelLocalClipboardFilesLocked();
-                _clipboardLocalFiles = fileSet;
-                waiter = new ClipboardPublicationWaiter(fileSet);
-                _clipboardPublication = waiter;
-                native = EnterNativeCallLocked();
+                if (_supportsFileClipboard?.Invoke() != true)
+                {
+                    return new RdpClipboardPublicationResult(
+                        0,
+                        RdpClipboardStatus.FormatUnavailable);
+                }
+
+                managed = _clipboardManaged ??
+                    throw new InvalidOperationException("The managed clipboard is unavailable.");
+                publication = CancellationTokenSource.CreateLinkedTokenSource(
+                    cancellationToken,
+                    _lifetime.Token);
+                _clipboardPublicationCancellation = publication;
             }
 
-            RdpNativeStatus nativeStatus;
-            ulong revision = 0;
+            fileSet = await RdpLocalClipboardFileSet
+                .CreateAsync(localPaths, publication.Token)
+                .ConfigureAwait(false);
+            byte[]? previousText = null;
+            RdpLocalClipboardFileSet? previousFiles = null;
+            lock (_clipboardGate)
+            {
+                if (!ReferenceEquals(_clipboardPublicationCancellation, publication) ||
+                    _clipboardState != RdpClipboardState.Ready)
+                {
+                    fileSet.Cancel();
+                    return new RdpClipboardPublicationResult(
+                        0,
+                        RdpClipboardStatus.Cancelled);
+                }
+
+                previousText = _publishedText;
+                previousFiles = _publishedFiles;
+                _publishedText = null;
+                _publishedFiles = fileSet;
+            }
+
             try
             {
-                nativeStatus = native.ClipboardPublishFiles(fileSet.NativeFiles, out revision);
+                await managed
+                    .OfferFormatsAsync(
+                        $"{RdpClipboardCodec.FileGroupDescriptorW}\tFileGroupDescriptorW\n" +
+                        $"{RdpClipboardCodec.FileContents}\tFileContents\n",
+                        publication.Token)
+                    .ConfigureAwait(false);
             }
-            finally
+            catch (Exception exception)
             {
-                ExitNativeCall();
+                failure = exception;
             }
 
-            BindClipboardPublication(waiter, revision, nativeStatus);
-            return await waiter.Completion.Task
-                .WaitAsync(cancellationToken)
-                .ConfigureAwait(false);
+            lock (_clipboardGate)
+            {
+                if (failure is null &&
+                    ReferenceEquals(_clipboardPublicationCancellation, publication) &&
+                    !publication.IsCancellationRequested &&
+                    _clipboardState == RdpClipboardState.Ready)
+                {
+                    status = RdpClipboardStatus.Ok;
+                    committed = true;
+                }
+                else
+                {
+                    if (ReferenceEquals(_clipboardPublicationCancellation, publication) &&
+                        _clipboardState == RdpClipboardState.Ready)
+                    {
+                        _publishedText = previousText;
+                        _publishedFiles = previousFiles;
+                        previousText = null;
+                        previousFiles = null;
+                    }
+
+                    status = failure is OperationCanceledException &&
+                        publication.IsCancellationRequested
+                        ? cancellationToken.IsCancellationRequested ||
+                          _clipboardState == RdpClipboardState.Ready
+                            ? RdpClipboardStatus.Cancelled
+                            : RdpClipboardStatus.Unavailable
+                        : failure is null
+                            ? RdpClipboardStatus.Cancelled
+                            : MapPublicationFailure(failure, cancellationToken);
+                }
+            }
+
+            if (committed)
+            {
+                if (previousText is not null)
+                {
+                    CryptographicOperations.ZeroMemory(previousText);
+                }
+
+                previousFiles?.Cancel();
+            }
+            else
+            {
+                fileSet?.Cancel();
+                if (previousText is not null)
+                {
+                    CryptographicOperations.ZeroMemory(previousText);
+                    previousText = null;
+                }
+
+                if (previousFiles is not null)
+                {
+                    previousFiles.Cancel();
+                    previousFiles = null;
+                }
+            }
+
+            lock (_clipboardGate)
+            {
+                return new RdpClipboardPublicationResult(
+                    committed ? ++_clipboardRevision : 0,
+                    status);
+            }
         }
-        catch
+        finally
         {
-            AbandonClipboardPublication(waiter);
-            fileSet.Cancel();
-            throw;
+            if (!committed)
+            {
+                fileSet?.Cancel();
+            }
+
+            ReleaseClipboardPublication(publication);
         }
     }
 
     public void CancelClipboardPublication()
     {
-        ClipboardPublicationWaiter? waiter;
-        lock (_gate)
+        CancellationTokenSource? publication;
+        lock (_clipboardGate)
         {
-            if (_closing || _disposed || _cancelRequested || _terminal is not null)
+            publication = _clipboardPublicationCancellation;
+        }
+
+        publication?.Cancel();
+    }
+
+    private void AttachClipboard(IRdpSession managed)
+    {
+        var events = Channel.CreateUnbounded<RdpClipboardEvent>(
+            new UnboundedChannelOptions
+            {
+                AllowSynchronousContinuations = false,
+                SingleReader = true,
+                SingleWriter = false
+            });
+        var cancellation = new CancellationTokenSource();
+        lock (_clipboardGate)
+        {
+            _clipboardManaged = managed;
+            _clipboardEvents = events;
+            _clipboardWorkerCancellation = cancellation;
+            _clipboardShutdown = null;
+            _clipboardState = RdpClipboardState.Unavailable;
+            _clipboardGeneration = 0;
+            _clipboardFiles = null;
+        }
+
+        managed.ClipboardEvent += OnClipboardEvent;
+        _clipboardWorker = Task.Run(
+            () => RunClipboardWorkerAsync(
+                managed,
+                events.Reader,
+                cancellation.Token));
+    }
+
+    private void OnClipboardEvent(RdpClipboardEvent value)
+    {
+        switch (value.Kind)
+        {
+            case 2:
+                SetClipboardState(RdpClipboardState.Ready);
+                return;
+            case 5:
+                CompleteFormatResponse(value);
+                return;
+            case 7:
+                CompleteFileResponse(value);
+                return;
+            case 10:
+                SetClipboardState(RdpClipboardState.Disconnected);
+                RaiseFault(
+                    new IOException(
+                        Encoding.UTF8.GetString(value.Data)),
+                    "clipboard channel");
+                return;
+        }
+
+        ChannelWriter<RdpClipboardEvent>? writer;
+        lock (_clipboardGate)
+        {
+            writer = _clipboardEvents?.Writer;
+        }
+
+        if (writer is null || !writer.TryWrite(value))
+        {
+            RaiseFault(
+                new InvalidOperationException(
+                    "The managed RDP clipboard event queue is closed."),
+                "clipboard queue");
+        }
+    }
+
+    private async Task RunClipboardWorkerAsync(
+        IRdpSession managed,
+        ChannelReader<RdpClipboardEvent> reader,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await foreach (var value in reader
+                               .ReadAllAsync(cancellationToken)
+                               .ConfigureAwait(false))
+            {
+                try
+                {
+                    switch (value.Kind)
+                    {
+                        case 3:
+                        case 9:
+                            await HandleRemoteFormatsAsync(
+                                    managed,
+                                    value,
+                                    cancellationToken)
+                                .ConfigureAwait(false);
+                            break;
+                        case 4:
+                            await RespondLocalFormatAsync(
+                                    managed,
+                                    value.A,
+                                    cancellationToken)
+                                .ConfigureAwait(false);
+                            break;
+                        case 6:
+                            await RespondLocalFileAsync(
+                                    managed,
+                                    value,
+                                    cancellationToken)
+                                .ConfigureAwait(false);
+                            break;
+                        case 11:
+                        case 12:
+                            HandleClipboardLock(value);
+                            break;
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception exception)
+                {
+                    RaiseFault(exception, "clipboard worker");
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async Task HandleRemoteFormatsAsync(
+        IRdpSession managed,
+        RdpClipboardEvent value,
+        CancellationToken cancellationToken)
+    {
+        Dictionary<uint, string> formats = [];
+        if (value.Kind == 3)
+        {
+            foreach (var line in Encoding.UTF8
+                         .GetString(value.Data)
+                         .Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var parts = line.Split('\t', 2);
+                if (parts.Length == 2 &&
+                    uint.TryParse(parts[0], out var format))
+                {
+                    formats[format] = parts[1];
+                }
+            }
+        }
+
+        ulong generation;
+        lock (_clipboardGate)
+        {
+            if (_clipboardState != RdpClipboardState.Ready ||
+                !ReferenceEquals(_clipboardManaged, managed))
             {
                 return;
             }
 
-            waiter = _clipboardPublication;
-            _clipboardPublication = null;
-            CancelLocalClipboardFilesLocked();
+            generation = ++_clipboardGeneration;
+            _clipboardFiles = null;
+            CancelClipboardSaveLocked(RdpClipboardSaveFailure.StaleGeneration);
         }
 
-        waiter?.FileSet?.Cancel();
-        waiter?.Completion.TrySetResult(
-            new RdpClipboardPublicationResult(
-                waiter.Revision,
-                RdpClipboardStatus.Cancelled));
+        if (_supportsFileClipboard?.Invoke() == true &&
+            formats.TryGetValue(
+                RdpClipboardCodec.FileGroupDescriptorW,
+                out var fileFormatName) &&
+            fileFormatName.Equals(
+                "FileGroupDescriptorW",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            var data = await RequestFormatAsync(
+                    managed,
+                    RdpClipboardCodec.FileGroupDescriptorW,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            var files = CreateClipboardFileList(generation, data);
+            if (files is null)
+            {
+                return;
+            }
+
+            lock (_clipboardGate)
+            {
+                if (generation != _clipboardGeneration ||
+                    _clipboardState != RdpClipboardState.Ready)
+                {
+                    return;
+                }
+
+                _clipboardFiles = files;
+            }
+
+            DispatchClipboardFiles(files);
+            return;
+        }
+
+        if (formats.TryGetValue(RdpClipboardCodec.UnicodeText, out var textFormatName) &&
+            textFormatName.Equals("UnicodeText", StringComparison.OrdinalIgnoreCase))
+        {
+            var data = await RequestFormatAsync(
+                    managed,
+                    RdpClipboardCodec.UnicodeText,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            var text = RdpClipboardCodec.DecodeText(data);
+            lock (_clipboardGate)
+            {
+                if (generation != _clipboardGeneration ||
+                    _clipboardState != RdpClipboardState.Ready)
+                {
+                    return;
+                }
+            }
+
+            DispatchClipboardText(new RdpClipboardText(generation, text));
+        }
     }
 
-    private static byte[] EncodeClipboardText(string text)
+    private RdpClipboardFileList? CreateClipboardFileList(
+        ulong generation,
+        byte[] data)
     {
-        byte[] bytes;
+        IReadOnlyList<RdpWireClipboardFile> wireFiles;
         try
         {
-            bytes = new UTF8Encoding(false, true).GetBytes(text);
+            wireFiles = RdpClipboardCodec.DecodeFiles(data);
         }
-        catch (EncoderFallbackException exception)
+        catch (InvalidDataException exception)
         {
-            throw new ArgumentException(
-                "Clipboard text must be valid UTF-16.",
-                nameof(text),
-                exception);
+            RaiseFault(exception, "clipboard file list");
+            return null;
         }
 
-        if (bytes.Length == 0 ||
-            bytes.Length > RdpNativeConstants.MaxClipboardTextBytes ||
-            text.Contains('\0', StringComparison.Ordinal))
+        var files = new RdpClipboardFile[wireFiles.Count];
+        for (var index = 0; index < files.Length; index++)
         {
-            CryptographicOperations.ZeroMemory(bytes);
-            throw new ArgumentException(
-                "Clipboard text is empty, contains NUL, or exceeds the supported size.",
-                nameof(text));
+            var file = wireFiles[index];
+            if (!RdpClipboardPathRules.TryNormalizeRelative(
+                    file.Name,
+                    out var relativePath) ||
+                !string.Equals(relativePath, file.Name, StringComparison.Ordinal))
+            {
+                RaiseFault(
+                    new InvalidDataException(
+                        "The remote clipboard file path is invalid."),
+                    "clipboard file list");
+                return null;
+            }
+
+            files[index] = new RdpClipboardFile(
+                (uint)index,
+                relativePath,
+                file.IsDirectory,
+                file.IsDirectory || file.IsSizeKnown,
+                file.Length);
         }
 
-        return bytes;
+        return new RdpClipboardFileList(generation, files);
+    }
+
+    private async Task<byte[]> RequestFormatAsync(
+        IRdpSession managed,
+        uint format,
+        CancellationToken cancellationToken)
+    {
+        var response =
+            new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_clipboardGate)
+        {
+            if (_formatResponse is not null)
+            {
+                throw new InvalidOperationException(
+                    "Only one managed RDP clipboard format request can be pending.");
+            }
+
+            _formatResponse = response;
+            _requestedFormat = format;
+        }
+
+        try
+        {
+            await managed.RequestFormatAsync(format, cancellationToken).ConfigureAwait(false);
+            return await response.Task
+                .WaitAsync(ClipboardFormatResponseTimeout, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_clipboardGate)
+            {
+                if (ReferenceEquals(_formatResponse, response))
+                {
+                    _formatResponse = null;
+                }
+            }
+        }
+    }
+
+    private void CompleteFormatResponse(RdpClipboardEvent value)
+    {
+        TaskCompletionSource<byte[]>? response;
+        uint requestedFormat;
+        lock (_clipboardGate)
+        {
+            response = _formatResponse;
+            requestedFormat = _requestedFormat;
+            if (response is null || value.B != requestedFormat)
+            {
+                return;
+            }
+
+            _formatResponse = null;
+        }
+
+        if (value.A != 0)
+        {
+            response.TrySetResult(value.Data);
+        }
+        else
+        {
+            response.TrySetException(
+                new IOException("The remote clipboard rejected the format request."));
+        }
+    }
+
+    private async Task RespondLocalFormatAsync(
+        IRdpSession managed,
+        uint format,
+        CancellationToken cancellationToken)
+    {
+        byte[]? data = null;
+        lock (_clipboardGate)
+        {
+            if (format == RdpClipboardCodec.UnicodeText)
+            {
+                data = _publishedText;
+            }
+            else if (format == RdpClipboardCodec.FileGroupDescriptorW)
+            {
+                data = _publishedFiles?.DescriptorBytes;
+            }
+        }
+
+        await managed
+            .RespondFormatAsync(data ?? [], data is not null, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task RespondLocalFileAsync(
+        IRdpSession managed,
+        RdpClipboardEvent request,
+        CancellationToken cancellationToken)
+    {
+        var success = false;
+        try
+        {
+            if (request.Data.Length is not (16 or 20))
+            {
+                throw new InvalidDataException("Invalid clipboard file request.");
+            }
+
+            var flags = BinaryPrimitives.ReadUInt32LittleEndian(request.Data);
+            var offset = BinaryPrimitives.ReadUInt64LittleEndian(request.Data.AsSpan(4));
+            var length = BinaryPrimitives.ReadUInt32LittleEndian(request.Data.AsSpan(12));
+            RdpLocalClipboardFileSet? fileSet;
+            lock (_clipboardGate)
+            {
+                if (_clipboardState != RdpClipboardState.Ready)
+                {
+                    return;
+                }
+
+                fileSet = _publishedFiles;
+            }
+
+            if (fileSet is null ||
+                !fileSet.TryGetEntry(request.B, out var entry) ||
+                !entry.IsCurrent())
+            {
+                throw new InvalidDataException("The clipboard file source is stale.");
+            }
+
+            byte[] data;
+            if (flags == 1 && !entry.IsDirectory)
+            {
+                data = new byte[8];
+                BinaryPrimitives.WriteUInt64LittleEndian(data, entry.Size);
+            }
+            else if (flags == 2)
+            {
+                if (entry.IsDirectory ||
+                    length > RdpClipboardLimits.MaxRangeBytes ||
+                    offset > entry.Size ||
+                    length > entry.Size - offset)
+                {
+                    throw new InvalidDataException("Invalid clipboard file range.");
+                }
+
+                data = new byte[length];
+                var handle = entry.Content?.SafeFileHandle ??
+                    throw new InvalidDataException(
+                        "The clipboard file handle is unavailable.");
+                var read = 0;
+                while (read < data.Length)
+                {
+                    var count = await RandomAccess.ReadAsync(
+                            handle,
+                            data.AsMemory(read),
+                            checked((long)offset + read),
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                    if (count == 0)
+                    {
+                        throw new EndOfStreamException(
+                            "The local clipboard file changed during transfer.");
+                    }
+
+                    read += count;
+                }
+            }
+            else
+            {
+                throw new InvalidDataException("Invalid clipboard file request flags.");
+            }
+
+            if (!entry.IsCurrent())
+            {
+                throw new InvalidDataException("The local clipboard file changed.");
+            }
+
+            await managed
+                .RespondFileAsync(request.A, data, true, cancellationToken)
+                .ConfigureAwait(false);
+            success = true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception exception) when (
+            exception is InvalidDataException or IOException or
+                UnauthorizedAccessException or ArgumentException)
+        {
+            RaiseFault(exception, "clipboard file request");
+        }
+        finally
+        {
+            if (!success && !cancellationToken.IsCancellationRequested)
+            {
+                try
+                {
+                    await managed
+                        .RespondFileAsync(request.A, [], false, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                }
+            }
+        }
+    }
+
+    private void HandleClipboardLock(RdpClipboardEvent value)
+    {
+        lock (_clipboardGate)
+        {
+            if (value.Kind == 11)
+            {
+                if (!_remoteClipboardLocks.Add(value.A))
+                {
+                    throw new InvalidDataException(
+                        "The remote clipboard locked the same data version twice.");
+                }
+            }
+            else if (!_remoteClipboardLocks.Remove(value.A))
+            {
+                throw new InvalidDataException(
+                    "The remote clipboard unlocked data it did not lock.");
+            }
+        }
+    }
+
+    internal async Task<byte[]> RequestClipboardFileAsync(
+        ulong generation,
+        uint listIndex,
+        uint flags,
+        ulong offset,
+        uint length,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        IRdpSession managed;
+        uint stream;
+        var response =
+            new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_clipboardGate)
+        {
+            if (_clipboardState != RdpClipboardState.Ready ||
+                generation != _clipboardGeneration)
+            {
+                throw new InvalidOperationException("The clipboard generation is stale.");
+            }
+
+            if (length > RdpClipboardLimits.MaxRangeBytes)
+            {
+                throw new InvalidDataException("The clipboard request range is too large.");
+            }
+
+            managed = _clipboardManaged ??
+                throw new InvalidOperationException("The managed clipboard is unavailable.");
+            stream = unchecked(++_nextFileStream);
+            if (stream == 0 || !_fileResponses.TryAdd(stream, response))
+            {
+                throw new InvalidOperationException("Clipboard request identifiers were exhausted.");
+            }
+        }
+
+        try
+        {
+            await managed
+                .RequestFileAsync(
+                    stream,
+                    listIndex,
+                    flags,
+                    offset,
+                    length,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            return await response.Task
+                .WaitAsync(timeout, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_clipboardGate)
+            {
+                _fileResponses.Remove(stream);
+            }
+        }
+    }
+
+    private void CompleteFileResponse(RdpClipboardEvent value)
+    {
+        TaskCompletionSource<byte[]>? response;
+        lock (_clipboardGate)
+        {
+            if (!_fileResponses.Remove(value.A, out response))
+            {
+                return;
+            }
+        }
+
+        var responseFlags = value.ResponseFlags ??
+            (value.B != 0 ? (ushort)1 : (ushort)2);
+        if (responseFlags == 1)
+        {
+            response.TrySetResult(value.Data);
+        }
+        else
+        {
+            response.TrySetException(
+                new IOException(
+                    responseFlags == 2
+                        ? "The remote clipboard rejected the file request."
+                        : "The remote clipboard returned invalid file response flags."));
+        }
+    }
+
+    private void SetClipboardState(RdpClipboardState state)
+    {
+        var changed = false;
+        lock (_clipboardGate)
+        {
+            if (_clipboardState == state)
+            {
+                return;
+            }
+
+            _clipboardState = state;
+            changed = true;
+            if (state != RdpClipboardState.Ready)
+            {
+                InvalidateClipboardLocked(
+                    state == RdpClipboardState.Disconnected
+                        ? RdpClipboardStatus.Unavailable
+                        : RdpClipboardStatus.Cancelled);
+            }
+        }
+
+        if (changed)
+        {
+            DispatchClipboardState(state);
+        }
+    }
+
+    private void CancelClipboardLocked(RdpClipboardStatus status)
+    {
+        lock (_clipboardGate)
+        {
+            if (_clipboardState == RdpClipboardState.Unavailable &&
+                _clipboardManaged is null)
+            {
+                return;
+            }
+
+            _clipboardState = status == RdpClipboardStatus.Cancelled
+                ? RdpClipboardState.Disconnected
+                : RdpClipboardState.Unavailable;
+            InvalidateClipboardLocked(status);
+        }
+    }
+
+    private void InvalidateClipboardLocked(RdpClipboardStatus status)
+    {
+        _clipboardGeneration = 0;
+        _clipboardFiles = null;
+        _remoteClipboardLocks.Clear();
+        _publishedFiles?.Cancel();
+        _publishedFiles = null;
+        if (_publishedText is not null)
+        {
+            CryptographicOperations.ZeroMemory(_publishedText);
+            _publishedText = null;
+        }
+
+        _clipboardPublicationCancellation?.Cancel();
+        _formatResponse?.TrySetCanceled(_clipboardWorkerCancellation?.Token ??
+            CancellationToken.None);
+        _formatResponse = null;
+        foreach (var response in _fileResponses.Values)
+        {
+            response.TrySetCanceled(
+                _clipboardWorkerCancellation?.Token ?? CancellationToken.None);
+        }
+
+        _fileResponses.Clear();
+        CancelClipboardSaveLocked(
+            status == RdpClipboardStatus.Cancelled
+                ? RdpClipboardSaveFailure.Canceled
+                : RdpClipboardSaveFailure.Unavailable);
+    }
+
+    private Task StopClipboardAsync()
+    {
+        lock (_clipboardGate)
+        {
+            return _clipboardShutdown ??= StopClipboardCoreAsync();
+        }
+    }
+
+    private async Task StopClipboardCoreAsync()
+    {
+        IRdpSession? managed;
+        Channel<RdpClipboardEvent>? events;
+        CancellationTokenSource? cancellation;
+        Task? worker;
+        lock (_clipboardGate)
+        {
+            managed = _clipboardManaged;
+            _clipboardManaged = null;
+            events = _clipboardEvents;
+            _clipboardEvents = null;
+            cancellation = _clipboardWorkerCancellation;
+            _clipboardWorkerCancellation = null;
+            worker = _clipboardWorker;
+            _clipboardWorker = null;
+            InvalidateClipboardLocked(RdpClipboardStatus.Unavailable);
+            _clipboardState = RdpClipboardState.Disconnected;
+        }
+
+        if (managed is not null)
+        {
+            managed.ClipboardEvent -= OnClipboardEvent;
+        }
+
+        cancellation?.Cancel();
+        events?.Writer.TryComplete();
+        if (worker is not null)
+        {
+            try
+            {
+                await worker.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellation?.IsCancellationRequested == true)
+            {
+            }
+        }
+
+        cancellation?.Dispose();
+        DispatchClipboardState(RdpClipboardState.Disconnected);
     }
 
     private RdpClipboardStatus? GetClipboardPublicationStatusLocked()
@@ -224,754 +1063,45 @@ public sealed partial class RdpSession
             return RdpClipboardStatus.Unavailable;
         }
 
-        return _clipboardPublication is not null
+        return _clipboardPublicationCancellation is not null
             ? RdpClipboardStatus.Busy
             : null;
     }
 
-    private void BindClipboardPublication(
-        ClipboardPublicationWaiter waiter,
-        ulong revision,
-        RdpNativeStatus nativeStatus)
+    private void ReleaseClipboardPublication(
+        CancellationTokenSource? publication)
     {
-        if (nativeStatus == RdpNativeStatus.Ok && revision == 0)
-        {
-            nativeStatus = RdpNativeStatus.InvalidArgument;
-        }
-
-        if (nativeStatus != RdpNativeStatus.Ok)
-        {
-            lock (_gate)
-            {
-                if (ReferenceEquals(_clipboardPublication, waiter))
-                {
-                    _clipboardPublication = null;
-                    CancelLocalClipboardFilesLocked();
-                }
-            }
-
-            waiter.FileSet?.Cancel();
-            waiter.Completion.TrySetResult(
-                new RdpClipboardPublicationResult(
-                    revision,
-                    MapClipboardStatus(nativeStatus)));
-            return;
-        }
-
-        lock (_gate)
-        {
-            if (!ReferenceEquals(_clipboardPublication, waiter))
-            {
-                waiter.FileSet?.Cancel();
-                return;
-            }
-
-            waiter.Revision = revision;
-            if (waiter.FileSet is not null &&
-                ReferenceEquals(_clipboardLocalFiles, waiter.FileSet))
-            {
-                waiter.FileSet.Bind(revision);
-            }
-
-            foreach (var early in waiter.EarlyPublications)
-            {
-                if (early.Revision == revision)
-                {
-                    CompleteClipboardPublicationLocked(waiter, early.Status);
-                    break;
-                }
-            }
-        }
-    }
-
-    private void CompleteClipboardPublicationLocked(
-        ClipboardPublicationWaiter waiter,
-        int nativeStatus)
-    {
-        if (!ReferenceEquals(_clipboardPublication, waiter))
+        if (publication is null)
         {
             return;
         }
 
-        _clipboardPublication = null;
-        var status = MapClipboardStatus(nativeStatus);
-        if (status != RdpClipboardStatus.Ok &&
-            waiter.FileSet is not null &&
-            ReferenceEquals(_clipboardLocalFiles, waiter.FileSet))
+        lock (_clipboardGate)
         {
-            CancelLocalClipboardFilesLocked();
+            if (ReferenceEquals(_clipboardPublicationCancellation, publication))
+            {
+                _clipboardPublicationCancellation = null;
+            }
         }
 
-        waiter.Completion.TrySetResult(
-            new RdpClipboardPublicationResult(waiter.Revision, status));
+        publication.Dispose();
     }
 
-    private void AbandonClipboardPublication(ClipboardPublicationWaiter? waiter)
+    private static RdpClipboardStatus MapPublicationFailure(
+        Exception exception,
+        CancellationToken callerToken)
     {
-        if (waiter is null)
+        return exception switch
         {
-            return;
-        }
-
-        lock (_gate)
-        {
-            if (ReferenceEquals(_clipboardPublication, waiter))
-            {
-                _clipboardPublication = null;
-                CancelLocalClipboardFilesLocked();
-            }
-        }
-
-        waiter.FileSet?.Cancel();
-    }
-
-    private void HandleClipboardPublication(RdpNativeClipboardPublication value)
-    {
-        using var scope = RdpCallbackContext.Enter();
-        try
-        {
-            lock (_gate)
-            {
-                if (_closing ||
-                    _disposed ||
-                    _cancelRequested ||
-                    _terminal is not null ||
-                    _clipboardPublication is not { } waiter)
-                {
-                    return;
-                }
-
-                if (waiter.Revision == 0)
-                {
-                    waiter.EarlyPublications.Add(value);
-                    return;
-                }
-
-                if (value.Revision == waiter.Revision)
-                {
-                    CompleteClipboardPublicationLocked(waiter, value.Status);
-                }
-            }
-        }
-        catch (Exception exception)
-        {
-            RecordCallbackFailure(exception, "clipboard publication callback", true);
-        }
-    }
-
-    private void HandleClipboardState(RdpNativeClipboardState value)
-    {
-        using var scope = RdpCallbackContext.Enter();
-        try
-        {
-            var state = value switch
-            {
-                RdpNativeClipboardState.Unavailable => RdpClipboardState.Unavailable,
-                RdpNativeClipboardState.Ready => RdpClipboardState.Ready,
-                RdpNativeClipboardState.Disconnected => RdpClipboardState.Disconnected,
-                _ => throw new RdpBridgeException(
-                    RdpBridgeFailureKind.Callback,
-                    "The native RDP clipboard state is not supported.")
-            };
-            var changed = false;
-            lock (_gate)
-            {
-                if (_closing ||
-                    _disposed ||
-                    _cancelRequested ||
-                    _terminal is not null)
-                {
-                    return;
-                }
-
-                if (_clipboardState != state)
-                {
-                    _clipboardState = state;
-                    changed = true;
-                }
-
-                if (state != RdpClipboardState.Ready)
-                {
-                    InvalidateClipboardLocked(RdpClipboardStatus.Unavailable, state);
-                }
-            }
-
-            if (changed)
-            {
-                var failure = DispatchClipboardState(state);
-                if (failure is not null)
-                {
-                    RaiseClipboardCallbackFault(failure, "clipboard state callback");
-                }
-            }
-        }
-        catch (Exception exception)
-        {
-            RecordCallbackFailure(exception, "clipboard state callback", true);
-        }
-    }
-
-    private void HandleClipboardText(RdpNativeClipboardText value)
-    {
-        using var scope = RdpCallbackContext.Enter();
-        try
-        {
-            RdpClipboardText text;
-            lock (_gate)
-            {
-                if (!ObserveClipboardGenerationLocked(value.Generation) ||
-                    value.Status != (int)RdpNativeStatus.Ok)
-                {
-                    return;
-                }
-
-                text = new RdpClipboardText(value.Generation, value.Text);
-            }
-
-            var failure = DispatchClipboardText(text);
-            if (failure is not null)
-            {
-                RaiseClipboardCallbackFault(failure, "clipboard text callback");
-            }
-        }
-        catch (Exception exception)
-        {
-            RecordCallbackFailure(exception, "clipboard text callback", true);
-        }
-    }
-
-    private void HandleClipboardFiles(RdpNativeClipboardFileList value)
-    {
-        using var scope = RdpCallbackContext.Enter();
-        try
-        {
-            lock (_gate)
-            {
-                if (!ObserveClipboardGenerationLocked(value.Generation))
-                {
-                    return;
-                }
-
-                if (value.Status != (int)RdpNativeStatus.Ok)
-                {
-                    _clipboardFiles = null;
-                    return;
-                }
-            }
-
-            var files = new RdpClipboardFile[value.Files.Count];
-            for (var index = 0; index < files.Length; index++)
-            {
-                var file = value.Files[index];
-                if (!RdpClipboardPathRules.TryNormalizeRelative(
-                        file.Name,
-                        out var relativePath))
-                {
-                    throw new RdpBridgeException(
-                        RdpBridgeFailureKind.Callback,
-                        "The native RDP clipboard file path is invalid.");
-                }
-
-                files[index] = new RdpClipboardFile(
-                    file.ListIndex,
-                    relativePath,
-                    (file.Flags & RdpNativeConstants.ClipboardFileDirectory) != 0,
-                    (file.Flags & RdpNativeConstants.ClipboardFileSizeKnown) != 0,
-                    file.FileSize);
-            }
-
-            RdpClipboardFileList list;
-            lock (_gate)
-            {
-                if (_closing ||
-                    _disposed ||
-                    _cancelRequested ||
-                    _terminal is not null ||
-                    _clipboardState != RdpClipboardState.Ready ||
-                    value.Generation != _clipboardGeneration)
-                {
-                    return;
-                }
-
-                list = new RdpClipboardFileList(value.Generation, files);
-                _clipboardFiles = list;
-            }
-
-            var failure = DispatchClipboardFiles(list);
-            if (failure is not null)
-            {
-                RaiseClipboardCallbackFault(failure, "clipboard file callback");
-            }
-        }
-        catch (Exception exception)
-        {
-            RecordCallbackFailure(exception, "clipboard file callback", true);
-        }
-    }
-
-    private bool ObserveClipboardGenerationLocked(ulong generation)
-    {
-        if (_closing ||
-            _disposed ||
-            _cancelRequested ||
-            _terminal is not null ||
-            _clipboardState != RdpClipboardState.Ready ||
-            generation == 0 ||
-            generation < _clipboardGeneration)
-        {
-            return false;
-        }
-
-        if (generation > _clipboardGeneration)
-        {
-            _clipboardGeneration = generation;
-            _clipboardFiles = null;
-            CancelClipboardSaveLocked(RdpClipboardSaveFailure.StaleGeneration);
-        }
-
-        return true;
-    }
-
-    private void HandleClipboardLocalFileRequest(
-        RdpNativeClipboardLocalFileRequest request)
-    {
-        using var scope = RdpCallbackContext.Enter();
-        try
-        {
-            ChannelWriter<RdpNativeClipboardLocalFileRequest> writer;
-            lock (_gate)
-            {
-                if (_closing ||
-                    _disposed ||
-                    _cancelRequested ||
-                    _terminal is not null ||
-                    _clipboardState != RdpClipboardState.Ready)
-                {
-                    return;
-                }
-
-                EnsureClipboardWorkerLocked();
-                writer = _clipboardRequests!.Writer;
-            }
-
-            if (!writer.TryWrite(request))
-            {
-                throw new RdpBridgeException(
-                    RdpBridgeFailureKind.Callback,
-                    "The managed RDP clipboard request queue is closed.");
-            }
-        }
-        catch (Exception exception)
-        {
-            RecordCallbackFailure(exception, "clipboard file request callback", true);
-        }
-    }
-
-    private void HandleClipboardRemoteFileContents(
-        RdpNativeClipboardRemoteFileChunk chunk)
-    {
-        using var scope = RdpCallbackContext.Enter();
-        try
-        {
-            RdpClipboardSaveOperation? save;
-            lock (_gate)
-            {
-                if (_closing ||
-                    _disposed ||
-                    _cancelRequested ||
-                    _terminal is not null ||
-                    _clipboardState != RdpClipboardState.Ready ||
-                    _clipboardSave is null ||
-                    chunk.Generation != _clipboardGeneration)
-                {
-                    return;
-                }
-
-                save = _clipboardSave;
-            }
-
-            save.AcceptChunk(chunk);
-        }
-        catch (Exception exception)
-        {
-            RecordCallbackFailure(exception, "clipboard remote file callback", true);
-        }
-    }
-
-    private void InvalidateClipboardLocked(
-        RdpClipboardStatus status,
-        RdpClipboardState state = RdpClipboardState.Disconnected)
-    {
-        _clipboardState = state;
-        _clipboardGeneration = 0;
-        _clipboardFiles = null;
-        CancelLocalClipboardFilesLocked();
-        CancelClipboardSaveLocked(
-            status == RdpClipboardStatus.Cancelled
-                ? RdpClipboardSaveFailure.Canceled
-                : RdpClipboardSaveFailure.Unavailable);
-        if (_clipboardPublication is { } waiter)
-        {
-            _clipboardPublication = null;
-            waiter.Completion.TrySetResult(
-                new RdpClipboardPublicationResult(waiter.Revision, status));
-        }
-    }
-
-    private void CancelLocalClipboardFilesLocked()
-    {
-        var fileSet = _clipboardLocalFiles;
-        _clipboardLocalFiles = null;
-        fileSet?.Cancel();
-    }
-
-    private void CancelClipboardSaveLocked(RdpClipboardSaveFailure failure)
-    {
-        var save = _clipboardSave;
-        save?.Cancel(failure);
-    }
-
-    private void EnsureClipboardWorkerLocked()
-    {
-        if (_clipboardRequests is not null)
-        {
-            return;
-        }
-
-        var channel = Channel.CreateUnbounded<RdpNativeClipboardLocalFileRequest>(
-            new UnboundedChannelOptions
-            {
-                AllowSynchronousContinuations = false,
-                SingleReader = true,
-                SingleWriter = false
-            });
-        var cancellation = new CancellationTokenSource();
-        _clipboardRequests = channel;
-        _clipboardWorkerCancellation = cancellation;
-        _clipboardWorker = Task.Run(
-            () => RunClipboardWorkerAsync(channel.Reader, cancellation.Token));
-    }
-
-    private async Task StopClipboardWorkerAsync()
-    {
-        Channel<RdpNativeClipboardLocalFileRequest>? channel;
-        CancellationTokenSource? cancellation;
-        Task? worker;
-        RdpClipboardSaveOperation? save;
-        lock (_gate)
-        {
-            save = _clipboardSave;
-            InvalidateClipboardLocked(RdpClipboardStatus.Cancelled);
-            channel = _clipboardRequests;
-            cancellation = _clipboardWorkerCancellation;
-            worker = _clipboardWorker;
-            _clipboardRequests = null;
-            _clipboardWorkerCancellation = null;
-            _clipboardWorker = null;
-        }
-
-        cancellation?.Cancel();
-        channel?.Writer.TryComplete();
-        if (worker is not null)
-        {
-            await worker.ConfigureAwait(false);
-        }
-
-        if (save is not null)
-        {
-            await save.Completion.ConfigureAwait(false);
-        }
-
-        cancellation?.Dispose();
-    }
-
-    private async Task RunClipboardWorkerAsync(
-        ChannelReader<RdpNativeClipboardLocalFileRequest> reader,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            await foreach (var request in reader
-                               .ReadAllAsync(cancellationToken)
-                               .ConfigureAwait(false))
-            {
-                try
-                {
-                    await ProcessClipboardFileRequestAsync(request, cancellationToken)
-                        .ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (Exception exception)
-                {
-                    RaiseFault(exception, "clipboard file worker");
-                }
-            }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-        }
-    }
-
-    private async Task ProcessClipboardFileRequestAsync(
-        RdpNativeClipboardLocalFileRequest request,
-        CancellationToken sessionCancellation)
-    {
-        RdpLocalClipboardFileSet? fileSet;
-        lock (_gate)
-        {
-            if (_closing ||
-                _disposed ||
-                _cancelRequested ||
-                _terminal is not null ||
-                _clipboardState != RdpClipboardState.Ready)
-            {
-                return;
-            }
-
-            fileSet = _clipboardLocalFiles;
-        }
-
-        if (fileSet is null)
-        {
-            await RespondClipboardLocalFileFailureAsync(
-                    request,
-                    RdpClipboardStatus.StaleGeneration,
-                    sessionCancellation)
-                .ConfigureAwait(false);
-            return;
-        }
-
-        try
-        {
-            await fileSet.Binding.Task.WaitAsync(sessionCancellation).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (
-            sessionCancellation.IsCancellationRequested ||
-            fileSet.Cancellation.IsCancellationRequested)
-        {
-            if (!sessionCancellation.IsCancellationRequested)
-            {
-                await RespondClipboardLocalFileFailureAsync(
-                        request,
-                        RdpClipboardStatus.StaleGeneration,
-                        CancellationToken.None)
-                    .ConfigureAwait(false);
-            }
-
-            return;
-        }
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
-            sessionCancellation,
-            fileSet.Cancellation.Token);
-        var cancellationToken = cancellation.Token;
-        if (request.Generation != fileSet.Revision ||
-            !fileSet.TryGetEntry(request.ListIndex, out var entry))
-        {
-            await RespondClipboardLocalFileFailureAsync(
-                    request,
-                    RdpClipboardStatus.StaleGeneration,
-                    sessionCancellation)
-                .ConfigureAwait(false);
-            return;
-        }
-
-        try
-        {
-            if (!entry.MatchesCurrentMetadata())
-            {
-                await RespondClipboardLocalFileFailureAsync(
-                        request,
-                        RdpClipboardStatus.FormatUnavailable,
-                        sessionCancellation)
-                    .ConfigureAwait(false);
-                return;
-            }
-
-            if (request.Kind == RdpNativeClipboardContentsKind.Size)
-            {
-                var responded = await RespondClipboardLocalFileAsync(
-                        fileSet,
-                        request,
-                        entry.Size,
-                        ReadOnlyMemory<byte>.Empty,
-                        cancellationToken)
-                    .ConfigureAwait(false);
-                if (!responded && !sessionCancellation.IsCancellationRequested)
-                {
-                    await RespondClipboardLocalFileFailureAsync(
-                            request,
-                            RdpClipboardStatus.StaleGeneration,
-                            CancellationToken.None)
-                        .ConfigureAwait(false);
-                }
-
-                return;
-            }
-
-            if (entry.IsDirectory ||
-                request.Offset > entry.Size ||
-                request.Length > entry.Size - request.Offset)
-            {
-                await RespondClipboardLocalFileFailureAsync(
-                        request,
-                        RdpClipboardStatus.FormatUnavailable,
-                        sessionCancellation)
-                    .ConfigureAwait(false);
-                return;
-            }
-
-            var data = new byte[request.Length];
-            var read = 0;
-            await using (var stream = new FileStream(
-                             entry.FullPath,
-                             FileMode.Open,
-                             FileAccess.Read,
-                             FileShare.Read,
-                             64 * 1024,
-                             FileOptions.Asynchronous | FileOptions.SequentialScan))
-            {
-                while (read < data.Length)
-                {
-                    var count = await RandomAccess.ReadAsync(
-                            stream.SafeFileHandle,
-                            data.AsMemory(read),
-                            checked((long)request.Offset + read),
-                            cancellationToken)
-                        .ConfigureAwait(false);
-                    if (count == 0)
-                    {
-                        throw new EndOfStreamException(
-                            "The local clipboard file ended before the requested range.");
-                    }
-
-                    read += count;
-                }
-            }
-
-            if (!entry.MatchesCurrentMetadata())
-            {
-                await RespondClipboardLocalFileFailureAsync(
-                        request,
-                        RdpClipboardStatus.StaleGeneration,
-                        sessionCancellation)
-                    .ConfigureAwait(false);
-                return;
-            }
-
-            var rangeResponded = await RespondClipboardLocalFileAsync(
-                    fileSet,
-                    request,
-                    entry.Size,
-                    data,
-                    cancellationToken)
-                .ConfigureAwait(false);
-            if (!rangeResponded && !sessionCancellation.IsCancellationRequested)
-            {
-                await RespondClipboardLocalFileFailureAsync(
-                        request,
-                        RdpClipboardStatus.StaleGeneration,
-                        CancellationToken.None)
-                    .ConfigureAwait(false);
-            }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            if (!sessionCancellation.IsCancellationRequested)
-            {
-                await RespondClipboardLocalFileFailureAsync(
-                        request,
-                        RdpClipboardStatus.StaleGeneration,
-                        CancellationToken.None)
-                    .ConfigureAwait(false);
-            }
-
-            return;
-        }
-        catch
-        {
-            await RespondClipboardLocalFileFailureAsync(
-                    request,
-                    RdpClipboardStatus.FormatUnavailable,
-                    sessionCancellation)
-                .ConfigureAwait(false);
-        }
-    }
-
-    private Task RespondClipboardLocalFileFailureAsync(
-        RdpNativeClipboardLocalFileRequest request,
-        RdpClipboardStatus status,
-        CancellationToken cancellationToken) =>
-        RespondClipboardLocalFileAsync(
-            null,
-            request,
-            0,
-            ReadOnlyMemory<byte>.Empty,
-            cancellationToken,
-            status);
-
-    private Task<bool> RespondClipboardLocalFileAsync(
-        RdpLocalClipboardFileSet? fileSet,
-        RdpNativeClipboardLocalFileRequest request,
-        ulong fileSize,
-        ReadOnlyMemory<byte> data,
-        CancellationToken cancellationToken,
-        RdpClipboardStatus status = RdpClipboardStatus.Ok)
-    {
-        IRdpNativeSession native;
-        lock (_gate)
-        {
-            if (cancellationToken.IsCancellationRequested ||
-                _closing ||
-                _disposed ||
-                _cancelRequested ||
-                _terminal is not null ||
-                _clipboardState != RdpClipboardState.Ready ||
-                (status == RdpClipboardStatus.Ok &&
-                 (fileSet is null ||
-                  !ReferenceEquals(_clipboardLocalFiles, fileSet) ||
-                  fileSet.Revision != request.Generation)))
-            {
-                return Task.FromResult(false);
-            }
-
-            native = EnterNativeCallLocked();
-        }
-
-        RdpNativeStatus nativeStatus;
-        try
-        {
-            nativeStatus = native.ClipboardRespondLocalFile(
-                new RdpNativeClipboardLocalFileResponse(
-                    request.Generation,
-                    request.StreamId,
-                    status == RdpClipboardStatus.Ok
-                        ? RdpNativeStatus.Ok
-                        : RdpNativeStatus.ClipboardFormatUnavailable,
-                    fileSize,
-                    data));
-        }
-        finally
-        {
-            ExitNativeCall();
-        }
-
-        if (nativeStatus is not RdpNativeStatus.Ok and
-            not RdpNativeStatus.InvalidArgument and
-            not RdpNativeStatus.StaleClipboardGeneration and
-            not RdpNativeStatus.InvalidState)
-        {
-            RaiseFault(
-                new RdpBridgeException(
-                    RdpBridgeFailureKind.Callback,
-                    "The native RDP clipboard file response could not be delivered.",
-                    (int)nativeStatus),
-                "clipboard file response");
-        }
-
-        return Task.FromResult(true);
+            OperationCanceledException when callerToken.IsCancellationRequested =>
+                RdpClipboardStatus.Cancelled,
+            OperationCanceledException => RdpClipboardStatus.Unavailable,
+            TimeoutException => RdpClipboardStatus.NativeFailure,
+            InvalidOperationException or NotSupportedException =>
+                RdpClipboardStatus.Unavailable,
+            IOException => RdpClipboardStatus.RemoteRejected,
+            _ => RdpClipboardStatus.NativeFailure
+        };
     }
 
     private Exception? DispatchClipboardState(RdpClipboardState state)
@@ -995,16 +1125,20 @@ public sealed partial class RdpSession
             }
         }
 
+        if (failure is not null)
+        {
+            RaiseFault(failure, "clipboard state callback");
+        }
+
         return failure;
     }
 
-    private Exception? DispatchClipboardText(RdpClipboardText text)
+    private void DispatchClipboardText(RdpClipboardText text)
     {
-        Exception? failure = null;
         var handlers = ClipboardTextReceived;
         if (handlers is null)
         {
-            return null;
+            return;
         }
 
         foreach (Action<RdpClipboardText> handler in handlers.GetInvocationList())
@@ -1015,20 +1149,17 @@ public sealed partial class RdpSession
             }
             catch (Exception exception)
             {
-                failure ??= exception;
+                RaiseFault(exception, "clipboard text callback");
             }
         }
-
-        return failure;
     }
 
-    private Exception? DispatchClipboardFiles(RdpClipboardFileList files)
+    private void DispatchClipboardFiles(RdpClipboardFileList files)
     {
-        Exception? failure = null;
         var handlers = ClipboardFilesReceived;
         if (handlers is null)
         {
-            return null;
+            return;
         }
 
         foreach (Action<RdpClipboardFileList> handler in handlers.GetInvocationList())
@@ -1039,64 +1170,9 @@ public sealed partial class RdpSession
             }
             catch (Exception exception)
             {
-                failure ??= exception;
+                RaiseFault(exception, "clipboard file callback");
             }
         }
-
-        return failure;
-    }
-
-    private void RaiseClipboardCallbackFault(Exception exception, string context)
-    {
-        RaiseFault(
-            exception is RdpBridgeException
-            {
-                Kind: RdpBridgeFailureKind.Callback
-            }
-                ? exception
-                : new RdpBridgeException(
-                    RdpBridgeFailureKind.Callback,
-                    "A managed RDP clipboard observer failed.",
-                    innerException: exception),
-            context);
-    }
-
-    private static RdpClipboardStatus MapClipboardStatus(RdpNativeStatus status) =>
-        status switch
-        {
-            RdpNativeStatus.Ok => RdpClipboardStatus.Ok,
-            RdpNativeStatus.Cancelled => RdpClipboardStatus.Cancelled,
-            RdpNativeStatus.QueueFull => RdpClipboardStatus.Busy,
-            RdpNativeStatus.ClipboardUnavailable => RdpClipboardStatus.Unavailable,
-            RdpNativeStatus.ClipboardFormatUnavailable =>
-                RdpClipboardStatus.FormatUnavailable,
-            RdpNativeStatus.ClipboardRemoteRejected =>
-                RdpClipboardStatus.RemoteRejected,
-            RdpNativeStatus.StaleClipboardGeneration =>
-                RdpClipboardStatus.StaleGeneration,
-            RdpNativeStatus.ClipboardFileTooLarge =>
-                RdpClipboardStatus.FileTooLarge,
-            RdpNativeStatus.ClipboardRequestLimit =>
-                RdpClipboardStatus.RequestLimit,
-            _ => RdpClipboardStatus.NativeFailure
-        };
-
-    private static RdpClipboardStatus MapClipboardStatus(int status) =>
-        Enum.IsDefined(typeof(RdpNativeStatus), status)
-            ? MapClipboardStatus((RdpNativeStatus)status)
-            : RdpClipboardStatus.NativeFailure;
-
-    private sealed class ClipboardPublicationWaiter(
-        RdpLocalClipboardFileSet? fileSet)
-    {
-        internal RdpLocalClipboardFileSet? FileSet { get; } = fileSet;
-
-        internal TaskCompletionSource<RdpClipboardPublicationResult> Completion { get; } =
-            new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        internal ulong Revision { get; set; }
-
-        internal List<RdpNativeClipboardPublication> EarlyPublications { get; } = [];
     }
 }
 
@@ -1104,22 +1180,19 @@ internal sealed class RdpLocalClipboardFileSet
 {
     private RdpLocalClipboardFileSet(
         RdpLocalClipboardEntry[] entries,
-        RdpNativeClipboardPublishFile[] nativeFiles)
+        byte[] descriptorBytes)
     {
         Entries = entries;
-        NativeFiles = nativeFiles;
+        DescriptorBytes = descriptorBytes;
     }
-
-    internal ulong Revision { get; private set; }
 
     internal RdpLocalClipboardEntry[] Entries { get; }
 
-    internal RdpNativeClipboardPublishFile[] NativeFiles { get; }
-
-    internal TaskCompletionSource Binding { get; } =
-        new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal byte[] DescriptorBytes { get; }
 
     internal CancellationTokenSource Cancellation { get; } = new();
+
+    private int _disposed;
 
     internal static async ValueTask<RdpLocalClipboardFileSet> CreateAsync(
         IReadOnlyList<string> localPaths,
@@ -1144,66 +1217,93 @@ internal sealed class RdpLocalClipboardFileSet
 
         cancellationToken.ThrowIfCancellationRequested();
         var entries = new List<RdpLocalClipboardEntry>();
-        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var localPath in localPaths)
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            ValidateSelectedPath(localPath);
-            var fullPath = Path.GetFullPath(localPath);
-            ValidateSelectedFullPath(fullPath);
-            AddSelectedPath(fullPath, entries, paths, cancellationToken);
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-        entries.Sort((left, right) =>
-            StringComparer.OrdinalIgnoreCase.Compare(
-                left.RelativePath,
-                right.RelativePath));
-        var totalBytes = 0UL;
-        foreach (var entry in entries)
-        {
-            if (entry.IsDirectory)
+            var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var rootNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var localPath in localPaths)
             {
-                continue;
+                cancellationToken.ThrowIfCancellationRequested();
+                ValidateSelectedPath(localPath);
+                var fullPath = Path.GetFullPath(localPath);
+                ValidateSelectedFullPath(fullPath);
+                var rootName = Path.GetFileName(
+                    Path.TrimEndingDirectorySeparator(fullPath));
+                if (!rootNames.Add(rootName))
+                {
+                    throw new IOException(
+                        "Clipboard root file names must be unique.");
+                }
+
+                AddSelectedPath(
+                    fullPath,
+                    entries,
+                    paths,
+                    cancellationToken);
             }
 
-            if (entry.Size >
-                RdpNativeConstants.MaxClipboardTotalBytes - totalBytes)
+            entries.Sort(static (left, right) =>
+                StringComparer.OrdinalIgnoreCase.Compare(
+                    left.RelativePath,
+                    right.RelativePath));
+            var normalized = new RdpLocalClipboardEntry[entries.Count];
+            var wire = new RdpWireClipboardFile[entries.Count];
+            var total = 0UL;
+            for (var index = 0; index < entries.Count; index++)
             {
-                throw new IOException(
-                    "The local clipboard selection exceeds the supported total size.");
+                var entry = entries[index] with { ListIndex = (uint)index };
+                normalized[index] = entry;
+                wire[index] = new RdpWireClipboardFile(
+                    entry.RelativePath,
+                    entry.IsDirectory,
+                    entry.Size);
+                if (!entry.IsDirectory)
+                {
+                    total = checked(total + entry.Size);
+                    if (total > RdpClipboardLimits.MaxTotalBytes)
+                    {
+                        throw new IOException(
+                            "The local clipboard selection exceeds the supported total size.");
+                    }
+                }
             }
 
-            totalBytes += entry.Size;
+            return new RdpLocalClipboardFileSet(
+                normalized,
+                RdpClipboardCodec.EncodeFiles(wire));
         }
-
-        var normalized = new RdpLocalClipboardEntry[entries.Count];
-        var files = new RdpNativeClipboardPublishFile[entries.Count];
-        for (var index = 0; index < entries.Count; index++)
+        catch
         {
-            var entry = entries[index] with { ListIndex = (uint)index };
-            normalized[index] = entry;
-            files[index] = new RdpNativeClipboardPublishFile(
-                entry.IsDirectory
-                    ? RdpNativeConstants.ClipboardFileDirectory
-                    : RdpNativeConstants.ClipboardFileSizeKnown,
-                entry.Size,
-                entry.RelativePath);
+            foreach (var entry in entries)
+            {
+                entry.Content?.Dispose();
+            }
+
+            throw;
         }
-
-        return new RdpLocalClipboardFileSet(normalized, files);
-    }
-
-    internal void Bind(ulong revision)
-    {
-        Revision = revision;
-        Binding.TrySetResult();
     }
 
     internal void Cancel()
     {
-        Cancellation.Cancel();
-        Binding.TrySetCanceled(Cancellation.Token);
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            Cancellation.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        foreach (var entry in Entries)
+        {
+            entry.Content?.Dispose();
+        }
+
+        Cancellation.Dispose();
     }
 
     internal bool TryGetEntry(uint listIndex, out RdpLocalClipboardEntry entry)
@@ -1324,8 +1424,7 @@ internal sealed class RdpLocalClipboardFileSet
                 fullPath,
                 true,
                 0,
-                default,
-                default),
+                null),
             entries,
             paths);
     }
@@ -1336,24 +1435,38 @@ internal sealed class RdpLocalClipboardFileSet
         List<RdpLocalClipboardEntry> entries,
         HashSet<string> paths)
     {
-        var file = new FileInfo(fullPath);
-        if (file.Length >= (long)RdpNativeConstants.MaxClipboardFileBytes)
+        var stream = new FileStream(
+            fullPath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read,
+            1,
+            FileOptions.RandomAccess);
+        try
         {
-            throw new IOException(
-                "A local clipboard file is at or above the supported size limit.");
-        }
+            var size = (ulong)RandomAccess.GetLength(stream.SafeFileHandle);
+            if (size > RdpClipboardLimits.MaxFileBytes)
+            {
+                throw new IOException(
+                    "A local clipboard file exceeds the supported size limit.");
+            }
 
-        AddEntry(
-            new RdpLocalClipboardEntry(
-                0,
-                NormalizeRelativePath(relativePath),
-                fullPath,
-                false,
-                (ulong)file.Length,
-                file.CreationTimeUtc,
-                file.LastWriteTimeUtc),
-            entries,
-            paths);
+            AddEntry(
+                new RdpLocalClipboardEntry(
+                    0,
+                    NormalizeRelativePath(relativePath),
+                    fullPath,
+                    false,
+                    size,
+                    stream),
+                entries,
+                paths);
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
     }
 
     private static void AddEntry(
@@ -1361,7 +1474,7 @@ internal sealed class RdpLocalClipboardFileSet
         List<RdpLocalClipboardEntry> entries,
         HashSet<string> paths)
     {
-        if (entries.Count >= RdpNativeConstants.MaxClipboardFileCount)
+        if (entries.Count >= RdpClipboardLimits.MaxFileCount)
         {
             throw new IOException(
                 "The local clipboard selection exceeds the supported item count.");
@@ -1407,8 +1520,7 @@ internal sealed class RdpLocalClipboardFileSet
 
         if (!Path.IsPathFullyQualified(localPath))
         {
-            throw new IOException(
-                "A local clipboard path must be absolute.");
+            throw new IOException("A local clipboard path must be absolute.");
         }
     }
 
@@ -1417,15 +1529,13 @@ internal sealed class RdpLocalClipboardFileSet
         if (fullPath.StartsWith(@"\\?\", StringComparison.Ordinal) ||
             fullPath.StartsWith(@"\\.\", StringComparison.Ordinal))
         {
-            throw new IOException(
-                "Device paths cannot be published to the clipboard.");
+            throw new IOException("Device paths cannot be published to the clipboard.");
         }
 
         if (OperatingSystem.IsWindows())
         {
             var rootLength = Path.GetPathRoot(fullPath)?.Length ?? 0;
-            if (rootLength == 0 ||
-                fullPath.IndexOf(':', rootLength) >= 0)
+            if (rootLength == 0 || fullPath.IndexOf(':', rootLength) >= 0)
             {
                 throw new IOException(
                     "Alternate data streams cannot be published to the clipboard.");
@@ -1448,10 +1558,9 @@ internal readonly record struct RdpLocalClipboardEntry(
     string FullPath,
     bool IsDirectory,
     ulong Size,
-    DateTime CreationTimeUtc,
-    DateTime LastWriteTimeUtc)
+    FileStream? Content)
 {
-    internal bool MatchesCurrentMetadata()
+    internal bool IsCurrent()
     {
         if (IsDirectory)
         {
@@ -1459,13 +1568,19 @@ internal readonly record struct RdpLocalClipboardEntry(
                 (File.GetAttributes(FullPath) & FileAttributes.ReparsePoint) == 0;
         }
 
-        var file = new FileInfo(FullPath);
-        return file.Exists &&
-            (file.Attributes & FileAttributes.ReparsePoint) == 0 &&
-            file.Length >= 0 &&
-            (ulong)file.Length == Size &&
-            file.CreationTimeUtc == CreationTimeUtc &&
-            file.LastWriteTimeUtc == LastWriteTimeUtc;
+        if (Content is null || Content.SafeFileHandle.IsClosed)
+        {
+            return false;
+        }
+
+        try
+        {
+            return (ulong)RandomAccess.GetLength(Content.SafeFileHandle) == Size;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
     }
 }
 
@@ -1487,7 +1602,7 @@ internal static class RdpClipboardPathRules
     {
         normalized = string.Empty;
         if (string.IsNullOrEmpty(value) ||
-            value.Length >= RdpNativeConstants.MaxClipboardNameChars ||
+            value.Length >= RdpClipboardLimits.MaxNameChars ||
             value[0] is '\\' or '/' ||
             Path.IsPathRooted(value))
         {
@@ -1500,9 +1615,8 @@ internal static class RdpClipboardPathRules
             return false;
         }
 
-        for (var index = 0; index < parts.Length; index++)
+        foreach (var part in parts)
         {
-            var part = parts[index];
             if (!IsValidComponent(part))
             {
                 return false;
@@ -1532,7 +1646,8 @@ internal static class RdpClipboardPathRules
 
         foreach (var character in value)
         {
-            if (character < 0x20 || character is ':' or '*' or '?' or '"' or '<' or '>' or '|')
+            if (character < 0x20 ||
+                character is ':' or '*' or '?' or '"' or '<' or '>' or '|')
             {
                 return false;
             }

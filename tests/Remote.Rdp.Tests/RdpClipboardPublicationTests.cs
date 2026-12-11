@@ -1,7 +1,8 @@
+using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Remote.Rdp;
-using Remote.Rdp.Native;
 using Remote.Rdp.Tests.Fakes;
+using VelaShell.Rdp;
 
 namespace Remote.Rdp.Tests;
 
@@ -9,294 +10,186 @@ namespace Remote.Rdp.Tests;
 public sealed class RdpClipboardPublicationTests
 {
     [TestMethod]
-    public async Task Publication_QueuesEarlyAcknowledgementsUntilTheRevisionIsKnown()
+    public async Task TextPublication_IsVisibleToRemoteBeforeAckAndCommitsAfterAck()
     {
-        var fixture = CreateReadySession();
-        try
-        {
-            fixture.Native.ClipboardPublicationRevision = 10;
-            fixture.Native.DuringClipboardPublishText = revision =>
-            {
-                fixture.Native.EmitClipboardPublication(
-                    revision - 1,
-                    (int)RdpNativeStatus.Ok);
-                fixture.Native.EmitClipboardPublication(
-                    revision,
-                    (int)RdpNativeStatus.Ok);
-            };
+        await using var fixture = await CreateReadySessionAsync();
+        fixture.Managed.AutoAcknowledgeOffers = false;
 
-            var result = await fixture.Session.PublishClipboardTextAsync("hello")
-                .WaitAsync(TimeSpan.FromSeconds(1));
+        var publication = fixture.Session.PublishClipboardTextAsync("hello");
+        await fixture.Managed.WaitForOffersAsync(1);
+        Assert.IsFalse(publication.IsCompleted);
+        Assert.AreEqual(0UL, fixture.Session.ClipboardGeneration);
 
-            Assert.IsTrue(result.IsSuccess);
-            Assert.AreEqual(10UL, result.Revision);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
+        fixture.Managed.RaiseClipboard(
+            new RdpClipboardEvent(4, RdpClipboardCodec.UnicodeText, 0, []));
+        await fixture.Managed.WaitForFormatResponsesAsync(1);
+        var response = fixture.Managed.FormatResponses.Single();
+        Assert.IsTrue(response.Success);
+        Assert.AreEqual(
+            "hello",
+            RdpClipboardCodec.DecodeText(response.Data));
+
+        fixture.Managed.CompleteOffer();
+        var result = await publication.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.IsTrue(result.IsSuccess);
+        Assert.AreEqual(1UL, result.Revision);
     }
 
     [TestMethod]
-    public async Task Publication_DoesNotCompleteAReplacementWithAStaleAcknowledgement()
+    public async Task TextPublication_RejectionRestoresThePreviousPublication()
     {
-        var fixture = CreateReadySession();
-        try
-        {
-            fixture.Native.ClipboardPublicationRevision = 20;
-            fixture.Native.DuringClipboardPublishText = revision =>
-                fixture.Native.EmitClipboardPublication(
-                    revision,
-                    (int)RdpNativeStatus.Ok);
-            await fixture.Session.PublishClipboardTextAsync("first")
-                .WaitAsync(TimeSpan.FromSeconds(1));
+        await using var fixture = await CreateReadySessionAsync();
+        var first = await fixture.Session.PublishClipboardTextAsync("old");
+        Assert.IsTrue(first.IsSuccess);
 
-            fixture.Native.ClipboardPublicationRevision = 21;
-            fixture.Native.DuringClipboardPublishText = _ =>
-                fixture.Native.EmitClipboardPublication(
-                    20,
-                    (int)RdpNativeStatus.Ok);
-            var second = fixture.Session.PublishClipboardTextAsync("second");
+        fixture.Managed.AutoAcknowledgeOffers = false;
+        var second = fixture.Session.PublishClipboardTextAsync("new");
+        await fixture.Managed.WaitForOffersAsync(2);
+        fixture.Managed.CompleteOffer(false);
+        var rejected = await second.WaitAsync(TimeSpan.FromSeconds(5));
 
-            Assert.IsFalse(second.IsCompleted);
+        Assert.AreEqual(RdpClipboardStatus.RemoteRejected, rejected.Status);
+        Assert.AreEqual(0UL, rejected.Revision);
+        Assert.AreEqual(1UL, first.Revision);
 
-            fixture.Native.EmitClipboardPublication(
-                21,
-                (int)RdpNativeStatus.Ok);
-            var result = await second.WaitAsync(TimeSpan.FromSeconds(1));
-            Assert.IsTrue(result.IsSuccess);
-            Assert.AreEqual(21UL, result.Revision);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
+        fixture.Managed.RaiseClipboard(
+            new RdpClipboardEvent(4, RdpClipboardCodec.UnicodeText, 0, []));
+        await fixture.Managed.WaitForFormatResponsesAsync(1);
+        Assert.AreEqual(
+            "old",
+            RdpClipboardCodec.DecodeText(
+                fixture.Managed.FormatResponses.Single().Data));
     }
 
     [TestMethod]
-    public async Task Publication_CancellationAfterNativeAcceptanceReleasesThePublicationSlot()
+    public async Task TextPublication_CancelRollsBackAndReleasesTheSlot()
     {
-        var fixture = CreateReadySession();
-        try
-        {
-            using var cancellation = new CancellationTokenSource();
-            fixture.Native.ClipboardPublicationRevision = 30;
-            fixture.Native.DuringClipboardPublishText = _ => cancellation.Cancel();
+        await using var fixture = await CreateReadySessionAsync();
+        var first = await fixture.Session.PublishClipboardTextAsync("old");
+        fixture.Managed.AutoAcknowledgeOffers = false;
 
-            try
-            {
-                await fixture.Session.PublishClipboardTextAsync(
-                    "cancelled",
-                    cancellation.Token);
-                Assert.Fail("The cancelled publication completed.");
-            }
-            catch (OperationCanceledException)
-            {
-            }
+        var publication = fixture.Session.PublishClipboardTextAsync("cancelled");
+        await fixture.Managed.WaitForOffersAsync(2);
+        fixture.Session.CancelClipboardPublication();
+        var result = await publication.WaitAsync(TimeSpan.FromSeconds(5));
 
-            fixture.Native.ClipboardPublicationRevision = 31;
-            fixture.Native.DuringClipboardPublishText = revision =>
-                fixture.Native.EmitClipboardPublication(
-                    revision,
-                    (int)RdpNativeStatus.Ok);
-            var result = await fixture.Session.PublishClipboardTextAsync("next")
-                .WaitAsync(TimeSpan.FromSeconds(1));
+        Assert.AreEqual(RdpClipboardStatus.Cancelled, result.Status);
+        Assert.AreEqual(0UL, result.Revision);
+        Assert.AreEqual(RdpClipboardState.Ready, fixture.Session.ClipboardState);
 
-            Assert.IsTrue(result.IsSuccess);
-            Assert.AreEqual(31UL, result.Revision);
-            Assert.AreEqual(2, fixture.Native.ClipboardPublishTextCalls);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
+        fixture.Managed.AutoAcknowledgeOffers = true;
+        var next = await fixture.Session.PublishClipboardTextAsync("next");
+        Assert.IsTrue(next.IsSuccess);
+        Assert.AreEqual(first.Revision + 1, next.Revision);
     }
 
     [TestMethod]
-    public async Task Publication_CancelCompletesThePendingCallAndReleasesTheSlot()
+    public async Task TextPublication_DisconnectCompletesThePendingCall()
     {
-        var fixture = CreateReadySession();
-        try
-        {
-            fixture.Native.EmitClipboardText("seed", generation: 5);
-            fixture.Native.ClipboardPublicationRevision = 32;
-            var publication = fixture.Session.PublishClipboardTextAsync("pending");
+        await using var fixture = await CreateReadySessionAsync();
+        fixture.Managed.AutoAcknowledgeOffers = false;
+        var publication = fixture.Session.PublishClipboardTextAsync("pending");
+        await fixture.Managed.WaitForOffersAsync(1);
 
-            Assert.IsFalse(publication.IsCompleted);
-            fixture.Session.CancelClipboardPublication();
-            var result = await publication.WaitAsync(TimeSpan.FromSeconds(1));
+        fixture.Managed.RaiseClipboard(
+            new RdpClipboardEvent(10, 0, 0, Encoding.UTF8.GetBytes("clipboard lost")));
+        var result = await publication.WaitAsync(TimeSpan.FromSeconds(5));
 
-            Assert.AreEqual(RdpClipboardStatus.Cancelled, result.Status);
-            Assert.AreEqual(32UL, result.Revision);
-            Assert.AreEqual(RdpClipboardState.Ready, fixture.Session.ClipboardState);
-            Assert.AreEqual(5UL, fixture.Session.ClipboardGeneration);
-
-            fixture.Native.ClipboardPublicationRevision = 33;
-            var next = fixture.Session.PublishClipboardTextAsync("next");
-            Assert.IsFalse(next.IsCompleted);
-
-            fixture.Native.EmitClipboardPublication(
-                32,
-                (int)RdpNativeStatus.Ok);
-            Assert.IsFalse(next.IsCompleted);
-
-            fixture.Native.EmitClipboardPublication(
-                33,
-                (int)RdpNativeStatus.Ok);
-            var nextResult = await next.WaitAsync(TimeSpan.FromSeconds(1));
-            Assert.IsTrue(nextResult.IsSuccess);
-            Assert.AreEqual(33UL, nextResult.Revision);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
+        Assert.AreEqual(RdpClipboardStatus.Unavailable, result.Status);
+        Assert.AreEqual(
+            RdpClipboardState.Disconnected,
+            fixture.Session.ClipboardState);
     }
 
     [TestMethod]
-    public async Task Publication_NativeFailureClearsTheWaiter()
+    public async Task TextPublication_ConcurrentCallIsBusy()
     {
-        var fixture = CreateReadySession();
-        try
-        {
-            fixture.Native.ClipboardPublicationRevision = 40;
-            fixture.Native.ClipboardPublishTextException =
-                new InvalidOperationException("publish failed");
+        await using var fixture = await CreateReadySessionAsync();
+        fixture.Managed.AutoAcknowledgeOffers = false;
+        var first = fixture.Session.PublishClipboardTextAsync("first");
+        await fixture.Managed.WaitForOffersAsync(1);
 
-            await Assert.ThrowsAsync<InvalidOperationException>(
-                () => fixture.Session.PublishClipboardTextAsync("failed"));
+        var second = await fixture.Session.PublishClipboardTextAsync("second");
+        Assert.AreEqual(RdpClipboardStatus.Busy, second.Status);
 
-            fixture.Native.ClipboardPublishTextException = null;
-            fixture.Native.ClipboardPublicationRevision = 41;
-            fixture.Native.DuringClipboardPublishText = revision =>
-                fixture.Native.EmitClipboardPublication(
-                    revision,
-                    (int)RdpNativeStatus.Ok);
-            var result = await fixture.Session.PublishClipboardTextAsync("next")
-                .WaitAsync(TimeSpan.FromSeconds(1));
-
-            Assert.IsTrue(result.IsSuccess);
-            Assert.AreEqual(41UL, result.Revision);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
+        fixture.Managed.CompleteOffer();
+        Assert.IsTrue(
+            (await first.WaitAsync(TimeSpan.FromSeconds(5))).IsSuccess);
+        Assert.AreEqual(1, fixture.Managed.OfferedFormats.Count);
     }
 
     [TestMethod]
-    public async Task Publication_DisconnectCompletesThePendingCall()
-    {
-        var fixture = CreateReadySession();
-        try
-        {
-            fixture.Native.ClipboardPublicationRevision = 50;
-            var publication = fixture.Session.PublishClipboardTextAsync("pending");
-
-            fixture.Native.EmitClipboardState(RdpNativeClipboardState.Disconnected);
-            var result = await publication.WaitAsync(TimeSpan.FromSeconds(1));
-
-            Assert.AreEqual(RdpClipboardStatus.Unavailable, result.Status);
-            Assert.AreEqual(RdpClipboardState.Disconnected, fixture.Session.ClipboardState);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task Publication_BusyIsReportedWhileTheCurrentWaiterIsPending()
-    {
-        var fixture = CreateReadySession();
-        try
-        {
-            fixture.Native.ClipboardPublicationRevision = 60;
-            var first = fixture.Session.PublishClipboardTextAsync("first");
-            var second = await fixture.Session.PublishClipboardTextAsync("second");
-
-            Assert.AreEqual(RdpClipboardStatus.Busy, second.Status);
-            Assert.AreEqual(1, fixture.Native.ClipboardPublishTextCalls);
-
-            fixture.Native.EmitClipboardPublication(
-                60,
-                (int)RdpNativeStatus.Ok);
-            Assert.IsTrue(
-                (await first.WaitAsync(TimeSpan.FromSeconds(1))).IsSuccess);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task LocalFiles_KeepEmptyDirectoriesAndArePublishedOnlyAfterTheAck()
+    public async Task FilePublication_ReadsCapabilityAtPublishTime()
     {
         using var directory = new TestDirectory();
-        var fixture = CreateReadySession();
-        try
-        {
-            var root = Path.Combine(directory.Path, "root");
-            Directory.CreateDirectory(Path.Combine(root, "empty"));
-            File.WriteAllBytes(Path.Combine(root, "zero.bin"), []);
+        var file = Path.Combine(directory.Path, "file.txt");
+        await File.WriteAllTextAsync(file, "payload");
+        await using var fixture = await CreateReadySessionAsync();
+        Assert.IsFalse(fixture.Managed.SupportsFileClipboard);
+        Assert.AreEqual(
+            RdpClipboardStatus.FormatUnavailable,
+            (await fixture.Session.PublishClipboardFilesAsync([file])).Status);
 
-            fixture.Native.ClipboardPublicationRevision = 70;
-            fixture.Native.DuringClipboardPublishFiles = revision =>
-                fixture.Native.EmitClipboardPublication(
-                    revision,
-                    (int)RdpNativeStatus.Ok);
-            var result = await fixture.Session.PublishClipboardFilesAsync([root])
-                .WaitAsync(TimeSpan.FromSeconds(1));
+        fixture.Managed.SupportsFileClipboard = true;
+        var result = await fixture.Session.PublishClipboardFilesAsync([file])
+            .WaitAsync(TimeSpan.FromSeconds(5));
 
-            Assert.IsTrue(result.IsSuccess);
-            var files = fixture.Native.LastPublishedClipboardFiles!;
-            CollectionAssert.AreEquivalent(
-                new[]
-                {
-                    "root",
-                    "root\\empty",
-                    "root\\zero.bin"
-                },
-                files.Select(file => file.Name).ToArray());
-            var empty = files.Single(file => file.Name == "root\\empty");
-            Assert.AreEqual(RdpNativeConstants.ClipboardFileDirectory, empty.Flags);
-            var zero = files.Single(file => file.Name == "root\\zero.bin");
-            Assert.AreEqual(RdpNativeConstants.ClipboardFileSizeKnown, zero.Flags);
-            Assert.AreEqual(0UL, zero.FileSize);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
+        Assert.IsTrue(result.IsSuccess);
     }
 
     [TestMethod]
-    public async Task SessionCancel_IgnoresLateClipboardCallbacks()
+    public async Task FilePublication_IsVisibleToRemoteBeforeAck()
     {
-        var fixture = CreateReadySession();
-        try
-        {
-            var states = new List<RdpClipboardState>();
-            var texts = new List<RdpClipboardText>();
-            fixture.Session.ClipboardStateChanged += states.Add;
-            fixture.Session.ClipboardTextReceived += texts.Add;
+        using var directory = new TestDirectory();
+        var file = Path.Combine(directory.Path, "file.txt");
+        await File.WriteAllTextAsync(file, "payload");
+        await using var fixture = await CreateReadySessionAsync();
+        fixture.Managed.SupportsFileClipboard = true;
+        fixture.Managed.AutoAcknowledgeOffers = false;
 
-            fixture.Session.Cancel(RdpCancelReason.User);
-            fixture.Native.EmitClipboardState(RdpNativeClipboardState.Ready);
-            fixture.Native.EmitClipboardText("late");
+        var publication = fixture.Session.PublishClipboardFilesAsync([file]);
+        await fixture.Managed.WaitForOffersAsync(1);
+        Assert.IsFalse(publication.IsCompleted);
 
-            Assert.AreEqual(
-                RdpClipboardState.Disconnected,
-                fixture.Session.ClipboardState);
-            Assert.AreEqual(0UL, fixture.Session.ClipboardGeneration);
-            Assert.AreEqual(0, states.Count);
-            Assert.AreEqual(0, texts.Count);
-        }
-        finally
+        fixture.Managed.RaiseClipboard(
+            new RdpClipboardEvent(4, RdpClipboardCodec.FileGroupDescriptorW, 0, []));
+        await fixture.Managed.WaitForFormatResponsesAsync(1);
+        var response = fixture.Managed.FormatResponses.Single();
+        Assert.IsTrue(response.Success);
+        Assert.IsTrue(response.Data.Length > 4);
+
+        fixture.Managed.CompleteOffer();
+        var result = await publication.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.IsTrue(result.IsSuccess);
+    }
+
+    [TestMethod]
+    public async Task ReadyAndFormatsAreReplayedToLateClipboardSubscriber()
+    {
+        var factory = new FakeRdpManagedSessionFactory();
+        factory.ConnectHandler = (_, _, _) =>
         {
-            await fixture.Session.DisposeAsync();
-        }
+            var managed = new FakeRdpManagedSession();
+            managed.RaiseClipboard(new RdpClipboardEvent(2, 0, 0, []));
+            managed.RaiseClipboard(
+                new RdpClipboardEvent(
+                    3,
+                    0,
+                    0,
+                    Encoding.UTF8.GetBytes(
+                        $"{RdpClipboardCodec.UnicodeText}\tUnicodeText\n")));
+            return Task.FromResult(factory.CreateConnection(managed));
+        };
+        await using var fixture = RdpTestFixtures.CreateSession(factory: factory);
+
+        await fixture.StartAndWaitConnectedAsync();
+
+        Assert.AreEqual(RdpClipboardState.Ready, fixture.Session.ClipboardState);
+        await fixture.Managed.WaitForFormatRequestsAsync(1);
+        Assert.AreEqual(
+            RdpClipboardCodec.UnicodeText,
+            fixture.Managed.RequestedFormats.Single());
     }
 
     [TestMethod]
@@ -332,58 +225,11 @@ public sealed class RdpClipboardPublicationTests
         Assert.AreEqual("folder\\file.txt", normalized);
     }
 
-    [TestMethod]
-    public void Generation_IgnoresTextAndFilesFromOlderCallbacks()
+    private static async Task<RdpSessionFixture> CreateReadySessionAsync()
     {
-        var fixture = CreateReadySession();
-        try
-        {
-            var texts = new List<RdpClipboardText>();
-            var fileLists = new List<RdpClipboardFileList>();
-            fixture.Session.ClipboardTextReceived += texts.Add;
-            fixture.Session.ClipboardFilesReceived += fileLists.Add;
-            fixture.Native.EmitClipboardText("two", generation: 2);
-            fixture.Native.EmitClipboardText("one", generation: 1);
-            fixture.Native.EmitClipboardFiles(
-                [
-                    new RdpNativeClipboardFile(
-                        0,
-                        RdpNativeConstants.ClipboardFileSizeKnown,
-                        1,
-                        "one.txt")
-                ],
-                generation: 3);
-            fixture.Native.EmitClipboardFiles(
-                [
-                    new RdpNativeClipboardFile(
-                        0,
-                        RdpNativeConstants.ClipboardFileSizeKnown,
-                        2,
-                        "two.txt")
-                ],
-                generation: 2);
-
-            Assert.AreEqual(1, texts.Count);
-            Assert.AreEqual("two", texts[0].Text);
-            Assert.AreEqual(1, fileLists.Count);
-            Assert.AreEqual(3UL, fileLists[0].Generation);
-            Assert.AreEqual(3UL, fixture.Session.ClipboardGeneration);
-            Assert.AreEqual("one.txt", fixture.Session.ClipboardFiles!.Files[0].RelativePath);
-        }
-        finally
-        {
-            fixture.Session.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        }
-    }
-
-    private static (
-        FakeRdpNativeBridge Bridge,
-        FakeRdpNativeSession Native,
-        RdpSession Session) CreateReadySession()
-    {
-        var fixture = RdpTestFixtures.CreateConnectedSession();
-        fixture.Native.ClipboardGeneration = 1;
-        fixture.Native.EmitClipboardState(RdpNativeClipboardState.Ready);
+        var fixture = await RdpTestFixtures.CreateConnectedSessionAsync();
+        fixture.Managed.RaiseClipboard(new RdpClipboardEvent(2, 0, 0, []));
+        Assert.AreEqual(RdpClipboardState.Ready, fixture.Session.ClipboardState);
         return fixture;
     }
 

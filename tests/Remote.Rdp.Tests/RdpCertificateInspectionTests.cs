@@ -1,10 +1,11 @@
+using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Remote.Rdp;
-using Remote.Rdp.Native;
 using Remote.Rdp.Tests.Fakes;
+using VelaShell.Rdp;
 
 namespace Remote.Rdp.Tests;
 
@@ -15,804 +16,287 @@ public sealed class RdpCertificateInspectionTests
     private const string GatewayHost = "gateway.example.com";
 
     [TestMethod]
-    public async Task DefaultVerifier_RejectsWithoutParsingPem()
+    public async Task UntrustedTarget_AcceptOnceRetriesWithTheLeafPin()
     {
-        var fixture = CreateSession();
-        var faults = new List<RdpSessionFault>();
-        fixture.Session.Faulted += faults.Add;
-        try
+        var material = CreateCertificate(DesktopHost);
+        var factory = new FakeRdpManagedSessionFactory();
+        factory.ConnectHandler = (options, attempt, _) =>
         {
-            fixture.Session.Start();
+            if (attempt == 1)
+            {
+                Assert.IsNull(options.CertificatePin);
+                return Task.FromException<RdpManagedConnection>(
+                    new RdpCertificateRejectedException(
+                        material.Pem,
+                        new AuthenticationException("untrusted")));
+            }
 
-            var decision = fixture.Native.EmitCertificate("not a certificate"u8.ToArray());
-
-            Assert.AreEqual(RdpNativeCertificateDecision.Deny, decision);
-            Assert.IsFalse(fixture.Session.Completion.IsCompleted);
-            Assert.AreEqual(0, faults.Count);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task CertificateFacts_AreLocalAndExplicitAcceptOnceIsPreserved()
-    {
-        var material = CreateCertificate(includeIssuerPem: true);
-        var fixture = CreateSession();
+            Assert.IsNotNull(options.CertificatePin);
+            CollectionAssert.AreEqual(material.Pin, options.CertificatePin);
+            return Task.FromResult(factory.CreateConnection());
+        };
+        await using var fixture = RdpTestFixtures.CreateSession(factory: factory);
         RdpCertificateRequest? captured = null;
         fixture.Session.CertificateVerifier = (request, _) =>
         {
             captured = request;
             return Task.FromResult(RdpCertificateDecision.AcceptOnce);
         };
-        try
-        {
-            fixture.Session.Start();
 
-            var decision = fixture.Native.EmitCertificate(material.Pem, flags: 0x80);
+        await fixture.StartAndWaitConnectedAsync();
 
-            Assert.AreEqual(RdpNativeCertificateDecision.AcceptOnce, decision);
-            Assert.IsNotNull(captured);
-            Assert.AreEqual(RdpCertificateKind.Unknown, captured.SourceKind);
-            Assert.AreEqual(RdpCertificateFlags.Pem, captured.Flags);
-            Assert.AreEqual(RdpCertificatePurpose.Desktop, captured.Purpose);
-            Assert.AreEqual(DesktopHost, captured.Host);
-            Assert.AreEqual(3389, captured.Port);
-            Assert.IsFalse(captured.Evidence.ChainTrusted);
-            Assert.IsTrue(captured.Evidence.HostnameMatches);
-            Assert.AreEqual(material.Fingerprint, captured.Evidence.Fingerprint);
-            Assert.IsTrue(captured.Evidence.NotAfter > DateTimeOffset.UtcNow);
-            Assert.IsFalse(string.IsNullOrWhiteSpace(captured.Evidence.Subject));
-            Assert.IsFalse(string.IsNullOrWhiteSpace(captured.Evidence.Issuer));
-            Assert.IsFalse(string.IsNullOrWhiteSpace(captured.Evidence.Name));
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
+        Assert.AreEqual(2, factory.Attempts.Count);
+        Assert.IsNotNull(captured);
+        Assert.AreEqual(RdpCertificateKind.Unknown, captured.SourceKind);
+        Assert.AreEqual(RdpCertificateFlags.Pem, captured.Flags);
+        Assert.AreEqual(RdpCertificatePurpose.Desktop, captured.Purpose);
+        Assert.AreEqual(DesktopHost, captured.Host);
+        Assert.AreEqual(3389, captured.Port);
+        Assert.IsFalse(captured.Evidence.ChainTrusted);
+        Assert.IsTrue(captured.Evidence.HostnameMatches);
+        Assert.AreEqual(material.DisplayFingerprint, captured.Evidence.Fingerprint);
     }
 
     [TestMethod]
-    public async Task Verifier_CanCompleteAsynchronously()
+    public async Task RejectedCertificate_CompletesFailedWithoutRetry()
     {
-        var material = CreateCertificate();
-        var fixture = CreateSession();
-        var entered = new TaskCompletionSource(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        var decision = new TaskCompletionSource<RdpCertificateDecision>(
-            TaskCreationOptions.RunContinuationsAsynchronously);
+        var material = CreateCertificate(DesktopHost);
+        var factory = new FakeRdpManagedSessionFactory
+        {
+            ConnectHandler = (_, _, _) =>
+                Task.FromException<RdpManagedConnection>(
+                    new RdpCertificateRejectedException(
+                        material.Pem,
+                        new AuthenticationException("untrusted")))
+        };
+        await using var fixture = RdpTestFixtures.CreateSession(factory: factory);
+        var decisions = new List<RdpCertificateDecision>();
+        fixture.Session.CertificateDecisionMade += decisions.Add;
+        var verifierCalls = 0;
         fixture.Session.CertificateVerifier = (_, _) =>
         {
-            entered.TrySetResult();
-            return decision.Task;
+            verifierCalls++;
+            return Task.FromResult(RdpCertificateDecision.Reject);
         };
-        try
-        {
-            fixture.Session.Start();
-            var callback = Task.Run(
-                () => fixture.Native.EmitCertificate(material.Pem));
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(1));
 
-            Assert.IsFalse(callback.IsCompleted);
-            decision.SetResult(RdpCertificateDecision.AcceptOnce);
+        fixture.Session.Start();
 
-            Assert.AreEqual(
-                RdpNativeCertificateDecision.AcceptOnce,
-                await callback.WaitAsync(TimeSpan.FromSeconds(1)));
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
+        var terminal = await fixture.Session.Completion.WaitAsync(
+            TimeSpan.FromSeconds(5));
+        Assert.AreEqual(RdpSessionState.Failed, terminal.State);
+        Assert.AreEqual(1, verifierCalls);
+        Assert.AreEqual(1, factory.Attempts.Count);
+        CollectionAssert.AreEqual(
+            new[] { RdpCertificateDecision.Reject },
+            decisions);
     }
 
     [TestMethod]
-    public async Task Cancel_WakesVerifierBeforeNativeCancel()
+    public async Task GatewayAndTarget_AreApprovedIndependently()
     {
-        var material = CreateCertificate();
-        var fixture = CreateSession();
-        var entered = new TaskCompletionSource(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.Session.CertificateVerifier = async (_, cancellationToken) =>
+        var target = CreateCertificate(DesktopHost);
+        var gateway = CreateCertificate(GatewayHost);
+        var plan = new RdpConnectionPlan(
+            DesktopHost,
+            3389,
+            "operator",
+            gateway: new RdpGateway(GatewayHost, 443, "gateway-user"));
+        var factory = new FakeRdpManagedSessionFactory();
+        factory.ConnectHandler = (options, attempt, _) =>
         {
-            entered.TrySetResult();
-            try
+            switch (attempt)
             {
-                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-            }
-            catch (OperationCanceledException)
-            {
-            }
-
-            return RdpCertificateDecision.Reject;
-        };
-        fixture.Native.CancelEntered = new ManualResetEventSlim();
-        fixture.Native.CancelGate = new ManualResetEventSlim();
-        try
-        {
-            fixture.Session.Start();
-            var callback = Task.Run(
-                () => fixture.Native.EmitCertificate(material.Pem));
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(1));
-
-            var cancel = Task.Run(() => fixture.Session.Cancel(RdpCancelReason.User));
-            Assert.IsTrue(fixture.Native.CancelEntered.Wait(TimeSpan.FromSeconds(1)));
-            Assert.AreEqual(
-                RdpNativeCertificateDecision.Deny,
-                await callback.WaitAsync(TimeSpan.FromSeconds(1)));
-            fixture.Native.CancelGate.Set();
-            await cancel.WaitAsync(TimeSpan.FromSeconds(1));
-        }
-        finally
-        {
-            fixture.Native.CancelGate.Set();
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task Dispose_WakesVerifierBeforeNativeFree()
-    {
-        var material = CreateCertificate();
-        var fixture = CreateSession();
-        var entered = new TaskCompletionSource(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.Session.CertificateVerifier = async (_, cancellationToken) =>
-        {
-            entered.TrySetResult();
-            try
-            {
-                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-            }
-            catch (OperationCanceledException)
-            {
-            }
-
-            return RdpCertificateDecision.Reject;
-        };
-        try
-        {
-            fixture.Session.Start();
-            var callback = Task.Run(
-                () => fixture.Native.EmitCertificate(material.Pem));
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(1));
-
-            await fixture.Session.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(1));
-
-            Assert.AreEqual(1, fixture.Native.FreeCalls);
-            Assert.AreEqual(
-                RdpNativeCertificateDecision.Deny,
-                await callback.WaitAsync(TimeSpan.FromSeconds(1)));
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task SynchronousVerifierBlock_DoesNotBlockCancelOrDispose()
-    {
-        var material = CreateCertificate();
-        var fixture = CreateSession();
-        var entered = new TaskCompletionSource(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        var release = new TaskCompletionSource(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.Session.CertificateVerifier = (_, _) =>
-        {
-            entered.TrySetResult();
-            release.Task.GetAwaiter().GetResult();
-            return Task.FromResult(RdpCertificateDecision.AcceptOnce);
-        };
-        try
-        {
-            fixture.Session.Start();
-            var callback = Task.Run(
-                () => fixture.Native.EmitCertificate(material.Pem));
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(1));
-
-            await Task.Run(() => fixture.Session.Cancel(RdpCancelReason.User))
-                .WaitAsync(TimeSpan.FromSeconds(1));
-            Assert.AreEqual(
-                RdpNativeCertificateDecision.Deny,
-                await callback.WaitAsync(TimeSpan.FromSeconds(1)));
-
-            await fixture.Session.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(1));
-
-            Assert.AreEqual(1, fixture.Native.FreeCalls);
-            Assert.IsFalse(release.Task.IsCompleted);
-        }
-        finally
-        {
-            release.TrySetResult();
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task BlockingCancellationCallback_DoesNotBlockCancelOrDispose()
-    {
-        var material = CreateCertificate();
-        var fixture = CreateSession();
-        var verifierEntered = new TaskCompletionSource(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        var cancellationEntered = new TaskCompletionSource(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        var cancellationRelease = new TaskCompletionSource(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.Session.CertificateVerifier = async (_, cancellationToken) =>
-        {
-            using var registration = cancellationToken.Register(() =>
-            {
-                cancellationEntered.TrySetResult();
-                cancellationRelease.Task.GetAwaiter().GetResult();
-            });
-            verifierEntered.TrySetResult();
-            try
-            {
-                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-            }
-            catch (OperationCanceledException)
-            {
-            }
-
-            return RdpCertificateDecision.Reject;
-        };
-        try
-        {
-            fixture.Session.Start();
-            var callback = Task.Run(
-                () => fixture.Native.EmitCertificate(material.Pem));
-            await verifierEntered.Task.WaitAsync(TimeSpan.FromSeconds(1));
-
-            await Task.Run(() => fixture.Session.Cancel(RdpCancelReason.User))
-                .WaitAsync(TimeSpan.FromSeconds(1));
-            await cancellationEntered.Task.WaitAsync(TimeSpan.FromSeconds(1));
-            Assert.AreEqual(
-                RdpNativeCertificateDecision.Deny,
-                await callback.WaitAsync(TimeSpan.FromSeconds(1)));
-
-            await fixture.Session.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(1));
-
-            Assert.AreEqual(1, fixture.Native.FreeCalls);
-            Assert.IsFalse(cancellationRelease.Task.IsCompleted);
-        }
-        finally
-        {
-            cancellationRelease.TrySetResult();
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task TerminalStatus_WakesPendingVerifier()
-    {
-        var material = CreateCertificate();
-        var fixture = CreateSession();
-        var entered = new TaskCompletionSource(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.Session.CertificateVerifier = async (_, cancellationToken) =>
-        {
-            entered.TrySetResult();
-            try
-            {
-                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-            }
-            catch (OperationCanceledException)
-            {
-            }
-
-            return RdpCertificateDecision.Reject;
-        };
-        try
-        {
-            fixture.Session.Start();
-            var callback = Task.Run(
-                () => fixture.Native.EmitCertificate(material.Pem));
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(1));
-
-            fixture.Native.EmitStatus(
-                (uint)RdpNativeConnectionState.Failed,
-                (uint)RdpCancelReason.None,
-                12,
-                "authentication failed");
-
-            Assert.AreEqual(
-                RdpNativeCertificateDecision.Deny,
-                await callback.WaitAsync(TimeSpan.FromSeconds(1)));
-            var terminal = await fixture.Session.Completion.WaitAsync(TimeSpan.FromSeconds(1));
-            Assert.AreEqual(RdpSessionState.Failed, terminal.State);
-            Assert.AreEqual(0, fixture.Native.CancelCalls);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task CallbackFault_WakesPendingVerifierBeforeCancel()
-    {
-        var material = CreateCertificate();
-        var fixture = CreateSession();
-        var entered = new TaskCompletionSource(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.Session.CertificateVerifier = async (_, cancellationToken) =>
-        {
-            entered.TrySetResult();
-            try
-            {
-                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-            }
-            catch (OperationCanceledException)
-            {
-            }
-
-            return RdpCertificateDecision.Reject;
-        };
-        var expected = new InvalidOperationException("native callback failed");
-        try
-        {
-            fixture.Session.Start();
-            var callback = Task.Run(
-                () => fixture.Native.EmitCertificate(material.Pem));
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(1));
-
-            fixture.Native.Callbacks.CallbackFault(expected);
-
-            Assert.AreEqual(
-                RdpNativeCertificateDecision.Deny,
-                await callback.WaitAsync(TimeSpan.FromSeconds(1)));
-            var terminal = await fixture.Session.Completion.WaitAsync(TimeSpan.FromSeconds(1));
-            Assert.AreEqual(RdpSessionState.Failed, terminal.State);
-            Assert.AreSame(expected, terminal.Failure);
-            Assert.AreEqual(1, fixture.Native.CancelCalls);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task Timeout_RejectsAndLateAcceptHasNoNativeDecision()
-    {
-        var material = CreateCertificate();
-        var fixture = CreateSession(TimeSpan.FromMilliseconds(40));
-        var entered = new TaskCompletionSource(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        var decision = new TaskCompletionSource<RdpCertificateDecision>(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.Session.CertificateVerifier = (_, _) =>
-        {
-            entered.TrySetResult();
-            return decision.Task;
-        };
-        try
-        {
-            fixture.Session.Start();
-            var callback = Task.Run(
-                () => fixture.Native.EmitCertificate(material.Pem));
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(1));
-
-            var nativeDecision = await callback.WaitAsync(TimeSpan.FromSeconds(2));
-            decision.SetResult(RdpCertificateDecision.AcceptOnce);
-
-            Assert.AreEqual(RdpNativeCertificateDecision.Deny, nativeDecision);
-            var terminal = await fixture.Session.Completion.WaitAsync(TimeSpan.FromSeconds(1));
-            Assert.AreEqual(RdpSessionState.Failed, terminal.State);
-            Assert.IsInstanceOfType<RdpBridgeException>(terminal.Failure);
-            Assert.AreEqual(
-                RdpBridgeFailureKind.Callback,
-                ((RdpBridgeException)terminal.Failure!).Kind);
-            Assert.AreEqual(1, fixture.Native.CancelCalls);
-        }
-        finally
-        {
-            decision.TrySetResult(RdpCertificateDecision.Reject);
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task LateFault_IsObservedWithoutPollutingAnotherSession()
-    {
-        var material = CreateCertificate();
-        var fixture = CreateSession(TimeSpan.FromMilliseconds(40));
-        var decision = new TaskCompletionSource<RdpCertificateDecision>(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        var lateFault = new TaskCompletionSource<RdpSessionFault>(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.Session.CertificateVerifier = (_, _) => decision.Task;
-        fixture.Session.Faulted += value =>
-        {
-            if (value.Context == "late certificate verification")
-            {
-                lateFault.TrySetResult(value);
+                case 1:
+                    return Task.FromException<RdpManagedConnection>(
+                        new RdpCertificateRejectedException(
+                            target.Pem,
+                            new AuthenticationException("target")));
+                case 2:
+                    CollectionAssert.AreEqual(
+                        target.Pin,
+                        options.CertificatePin);
+                    Assert.IsNull(options.Gateway!.CertificatePin);
+                    return Task.FromException<RdpManagedConnection>(
+                        new RdpCertificateRejectedException(
+                            gateway.Pem,
+                            new AuthenticationException("gateway"))
+                        {
+                            IsGateway = true
+                        });
+                default:
+                    CollectionAssert.AreEqual(
+                        target.Pin,
+                        options.CertificatePin);
+                    CollectionAssert.AreEqual(
+                        gateway.Pin,
+                        options.Gateway!.CertificatePin);
+                    return Task.FromResult(factory.CreateConnection());
             }
         };
-        var expected = new InvalidOperationException("late verifier failure");
-        var second = CreateSession();
-        second.Session.CertificateVerifier = (_, _) =>
-            Task.FromResult(RdpCertificateDecision.AcceptOnce);
-        try
-        {
-            fixture.Session.Start();
-            var callback = Task.Run(
-                () => fixture.Native.EmitCertificate(material.Pem));
-            Assert.AreEqual(
-                RdpNativeCertificateDecision.Deny,
-                await callback.WaitAsync(TimeSpan.FromSeconds(2)));
-
-            decision.SetException(expected);
-            var observed = await lateFault.Task.WaitAsync(TimeSpan.FromSeconds(2));
-
-            Assert.AreSame(expected, observed.Exception);
-
-            second.Session.Start();
-            Assert.AreEqual(
-                RdpNativeCertificateDecision.AcceptOnce,
-                second.Native.EmitCertificate(material.Pem));
-            Assert.AreEqual(RdpSessionState.Connecting, second.Session.State);
-        }
-        finally
-        {
-            decision.TrySetResult(RdpCertificateDecision.Reject);
-            await fixture.Session.DisposeAsync();
-            await second.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task VerifierException_BecomesCallbackFailureAndDenies()
-    {
-        var material = CreateCertificate();
-        var fixture = CreateSession();
-        var expected = new InvalidOperationException("certificate verifier failed");
-        fixture.Session.CertificateVerifier = (_, _) =>
-            Task.FromException<RdpCertificateDecision>(expected);
-        try
-        {
-            fixture.Session.Start();
-
-            var nativeDecision = fixture.Native.EmitCertificate(material.Pem);
-            var terminal = await fixture.Session.Completion.WaitAsync(TimeSpan.FromSeconds(1));
-
-            Assert.AreEqual(RdpNativeCertificateDecision.Deny, nativeDecision);
-            Assert.AreEqual(RdpSessionState.Failed, terminal.State);
-            Assert.IsInstanceOfType<RdpBridgeException>(terminal.Failure);
-            var failure = (RdpBridgeException)terminal.Failure!;
-            Assert.AreEqual(RdpBridgeFailureKind.Callback, failure.Kind);
-            Assert.AreSame(expected, failure.InnerException);
-            Assert.AreEqual("certificate callback", terminal.Detail);
-            Assert.AreEqual(1, fixture.Native.CancelCalls);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task GatewayCertificate_UsesGatewayPurposeAndAllowsHttp()
-    {
-        var material = CreateCertificate(GatewayHost);
-        var fixture = CreateSession(gateway: true);
-        RdpCertificateRequest? gatewayRequest = null;
-        RdpCertificateRequest? desktopRequest = null;
+        await using var fixture = RdpTestFixtures.CreateSession(
+            plan,
+            gatewaySecret: "gateway-secret",
+            factory: factory);
+        var requests = new List<RdpCertificateRequest>();
         fixture.Session.CertificateVerifier = (request, _) =>
         {
-            if (request.Purpose == RdpCertificatePurpose.Gateway)
-            {
-                gatewayRequest = request;
-            }
-            else
-            {
-                desktopRequest = request;
-            }
-
+            requests.Add(request);
             return Task.FromResult(RdpCertificateDecision.AcceptOnce);
         };
-        try
-        {
-            fixture.Session.Start();
 
-            Assert.AreEqual(
-                RdpNativeCertificateDecision.AcceptOnce,
-                fixture.Native.EmitCertificate(
+        await fixture.StartAndWaitConnectedAsync();
+
+        Assert.AreEqual(3, factory.Attempts.Count);
+        Assert.AreEqual(2, requests.Count);
+        Assert.AreEqual(RdpCertificatePurpose.Desktop, requests[0].Purpose);
+        Assert.AreEqual(DesktopHost, requests[0].Host);
+        Assert.IsFalse(requests[0].Flags.HasFlag(RdpCertificateFlags.Gateway));
+        Assert.AreEqual(RdpCertificatePurpose.Gateway, requests[1].Purpose);
+        Assert.AreEqual(GatewayHost, requests[1].Host);
+        Assert.AreEqual(443, requests[1].Port);
+        Assert.IsTrue(requests[1].Flags.HasFlag(RdpCertificateFlags.Gateway));
+        Assert.IsTrue(requests[1].Flags.HasFlag(RdpCertificateFlags.Http));
+    }
+
+    [TestMethod]
+    public async Task ChangedPin_IsExplicitAndCannotBeAcceptedImplicitly()
+    {
+        var material = CreateCertificate(DesktopHost);
+        var factory = new FakeRdpManagedSessionFactory();
+        factory.ConnectHandler = (options, attempt, _) =>
+        {
+            if (attempt == 1)
+            {
+                return Task.FromException<RdpManagedConnection>(
+                    new RdpCertificateRejectedException(
+                        material.Pem,
+                        new AuthenticationException("changed"),
+                        pinMismatch: true));
+            }
+
+            CollectionAssert.AreEqual(material.Pin, options.CertificatePin);
+            return Task.FromException<RdpManagedConnection>(
+                new RdpCertificateRejectedException(
                     material.Pem,
-                    GatewayHost,
-                    443,
-                    flags: 0x92));
-            Assert.IsNotNull(gatewayRequest);
-            Assert.AreEqual(RdpCertificatePurpose.Gateway, gatewayRequest.Purpose);
-            Assert.AreEqual(GatewayHost, gatewayRequest.Host);
-            Assert.AreEqual(443, gatewayRequest.Port);
-            Assert.IsTrue(gatewayRequest.Flags.HasFlag(RdpCertificateFlags.Http));
-
-            Assert.AreEqual(
-                RdpNativeCertificateDecision.AcceptOnce,
-                fixture.Native.EmitCertificate(material.Pem, flags: 0x80));
-            Assert.IsNotNull(desktopRequest);
-            Assert.AreEqual(RdpCertificatePurpose.Desktop, desktopRequest.Purpose);
-            Assert.AreEqual(DesktopHost, desktopRequest.Host);
-            Assert.AreEqual(3389, desktopRequest.Port);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task UnknownVerifierDecision_BecomesCallbackFailureAndDenies()
-    {
-        var material = CreateCertificate();
-        var fixture = CreateSession();
-        fixture.Session.CertificateVerifier = (_, _) =>
-            Task.FromResult((RdpCertificateDecision)99);
-        try
-        {
-            fixture.Session.Start();
-
-            var nativeDecision = fixture.Native.EmitCertificate(material.Pem);
-            var terminal = await fixture.Session.Completion.WaitAsync(TimeSpan.FromSeconds(1));
-
-            Assert.AreEqual(RdpNativeCertificateDecision.Deny, nativeDecision);
-            Assert.AreEqual(RdpSessionState.Failed, terminal.State);
-            Assert.IsInstanceOfType<RdpBridgeException>(terminal.Failure);
-            Assert.AreEqual(
-                RdpBridgeFailureKind.Callback,
-                ((RdpBridgeException)terminal.Failure!).Kind);
-            Assert.AreEqual(1, fixture.Native.CancelCalls);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task NestedPendingRequest_FailsWithoutCallingVerifierTwice()
-    {
-        var material = CreateCertificate();
-        var fixture = CreateSession();
-        var entered = new TaskCompletionSource(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        var decision = new TaskCompletionSource<RdpCertificateDecision>(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        var verifierCalls = 0;
-        fixture.Session.CertificateVerifier = (_, _) =>
-        {
-            Interlocked.Increment(ref verifierCalls);
-            entered.TrySetResult();
-            return decision.Task;
+                    new AuthenticationException("changed"),
+                    pinMismatch: true));
         };
-        try
+        await using var fixture = RdpTestFixtures.CreateSession(factory: factory);
+        var requests = new List<RdpCertificateRequest>();
+        fixture.Session.CertificateVerifier = (request, _) =>
         {
-            fixture.Session.Start();
-            var first = Task.Run(
-                () => fixture.Native.EmitCertificate(material.Pem, requestId: 42));
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(1));
-
-            var second = fixture.Native.EmitCertificate(material.Pem, requestId: 43);
-
-            Assert.AreEqual(RdpNativeCertificateDecision.Deny, second);
-            Assert.AreEqual(1, verifierCalls);
-            Assert.AreEqual(
-                RdpNativeCertificateDecision.Deny,
-                await first.WaitAsync(TimeSpan.FromSeconds(1)));
-            var terminal = await fixture.Session.Completion.WaitAsync(TimeSpan.FromSeconds(1));
-            Assert.AreEqual(RdpSessionState.Failed, terminal.State);
-            Assert.AreEqual(1, fixture.Native.CancelCalls);
-        }
-        finally
-        {
-            decision.TrySetResult(RdpCertificateDecision.Reject);
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task InvalidNativeHeaders_RejectBeforePemParsing()
-    {
-        var cases = new (uint Kind, uint Flags, string Host, ushort Port, bool Gateway)[]
-        {
-            (99, 0x80, DesktopHost, 3389, false),
-            (1, 0x180, DesktopHost, 3389, false),
-            (1, 0x00, DesktopHost, 3389, false),
-            (1, 0x90, DesktopHost, 3389, false),
-            (1, 0x82, DesktopHost, 3389, false),
-            (2, 0x80, DesktopHost, 3389, false),
-            (1, 0xA0, DesktopHost, 3389, false),
-            (1, 0x80, "other.example.com", 3389, false),
-            (1, 0x80, DesktopHost, 3390, false),
-            (1, 0x82, "other.example.com", 443, true)
+            requests.Add(request);
+            return Task.FromResult(RdpCertificateDecision.AcceptOnce);
         };
 
-        foreach (var value in cases)
+        fixture.Session.Start();
+
+        var terminal = await fixture.Session.Completion.WaitAsync(
+            TimeSpan.FromSeconds(5));
+        Assert.AreEqual(RdpSessionState.Failed, terminal.State);
+        Assert.AreEqual(2, factory.Attempts.Count);
+        Assert.AreEqual(1, requests.Count);
+        Assert.AreEqual(RdpCertificateKind.Changed, requests[0].SourceKind);
+        Assert.IsTrue(requests[0].Flags.HasFlag(RdpCertificateFlags.Changed));
+        Assert.IsTrue(requests[0].Flags.HasFlag(RdpCertificateFlags.Mismatch));
+        Assert.AreEqual(
+            material.DisplayFingerprint,
+            requests[0].Evidence.Fingerprint);
+        Assert.IsInstanceOfType<RdpBridgeException>(terminal.Failure);
+        Assert.IsInstanceOfType<RdpCertificateRejectedException>(
+            terminal.Failure!.InnerException);
+    }
+
+    [TestMethod]
+    public async Task MissingVerifier_FailsInsteadOfAcceptingByDefault()
+    {
+        var material = CreateCertificate(DesktopHost);
+        var factory = new FakeRdpManagedSessionFactory
         {
-            await AssertNativeRequestRejectedAsync(
-                value.Kind,
-                value.Flags,
-                value.Host,
-                value.Port,
-                value.Gateway);
-        }
+            ConnectHandler = (_, _, _) =>
+                Task.FromException<RdpManagedConnection>(
+                    new RdpCertificateRejectedException(
+                        material.Pem,
+                        new AuthenticationException("untrusted")))
+        };
+        await using var fixture = RdpTestFixtures.CreateSession(factory: factory);
+
+        fixture.Session.Start();
+
+        var terminal = await fixture.Session.Completion.WaitAsync(
+            TimeSpan.FromSeconds(5));
+        Assert.AreEqual(RdpSessionState.Failed, terminal.State);
+        Assert.IsInstanceOfType<RdpBridgeException>(terminal.Failure);
+        Assert.AreEqual(1, factory.Attempts.Count);
     }
 
     [TestMethod]
-    public async Task RequestIdZero_RejectsBeforeVerifier()
+    public async Task InvalidPem_FailsBeforeInvokingTheVerifier()
     {
-        await AssertNativeRequestRejectedAsync(
-            kind: 1,
-            flags: 0x80,
-            host: DesktopHost,
-            port: 3389,
-            gateway: false,
-            requestId: 0);
-    }
-
-    [TestMethod]
-    public async Task Redirect_IsRejectedWithoutVerifierOrManagedFailure()
-    {
-        var fixture = CreateSession();
+        var factory = new FakeRdpManagedSessionFactory
+        {
+            ConnectHandler = (_, _, _) =>
+                Task.FromException<RdpManagedConnection>(
+                    new RdpCertificateRejectedException(
+                        "not a certificate"u8.ToArray(),
+                        new AuthenticationException("untrusted")))
+        };
+        await using var fixture = RdpTestFixtures.CreateSession(factory: factory);
         var verifierCalls = 0;
-        var faults = new List<RdpSessionFault>();
         fixture.Session.CertificateVerifier = (_, _) =>
         {
             verifierCalls++;
             return Task.FromResult(RdpCertificateDecision.AcceptOnce);
         };
-        fixture.Session.Faulted += faults.Add;
-        try
-        {
-            fixture.Session.Start();
 
-            var decision = fixture.Native.EmitCertificate(
-                [],
-                flags: 0x04);
+        fixture.Session.Start();
 
-            Assert.AreEqual(RdpNativeCertificateDecision.Deny, decision);
-            Assert.AreEqual(0, verifierCalls);
-            Assert.AreEqual(0, faults.Count);
-            Assert.IsFalse(fixture.Session.Completion.IsCompleted);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
+        var terminal = await fixture.Session.Completion.WaitAsync(
+            TimeSpan.FromSeconds(5));
+        Assert.AreEqual(RdpSessionState.Failed, terminal.State);
+        Assert.AreEqual(0, verifierCalls);
+        Assert.AreEqual(1, factory.Attempts.Count);
+        Assert.IsInstanceOfType<RdpBridgeException>(terminal.Failure);
     }
 
     [TestMethod]
-    public async Task InvalidPemPayloads_RejectBeforeVerifier()
+    public async Task CertificateVerificationTimeout_FailsWithoutRetry()
     {
-        await AssertPemRejectedAsync("not a certificate"u8.ToArray());
-        await AssertPemRejectedAsync([]);
-        await AssertPemRejectedAsync([0xFF, 0xFE, 0x00]);
-        await AssertPemRejectedAsync(new byte[RdpNativeConstants.MaxCertificateBytes + 1]);
-
-        var material = CreateCertificate();
-        var repeated = string.Concat(Enumerable.Repeat(
-            Encoding.UTF8.GetString(material.Pem),
-            RdpCertificateInspection.MaxChainCertificates + 1));
-        await AssertPemRejectedAsync(Encoding.UTF8.GetBytes(repeated));
-    }
-
-    [TestMethod]
-    public async Task HostnameMismatch_RemainsAnExplicitOnceFact()
-    {
-        var material = CreateCertificate("other.example.com");
-        var fixture = CreateSession();
-        RdpCertificateEvidence? evidence = null;
-        fixture.Session.CertificateVerifier = (request, _) =>
+        var material = CreateCertificate(DesktopHost);
+        var factory = new FakeRdpManagedSessionFactory
         {
-            evidence = request.Evidence;
-            return Task.FromResult(RdpCertificateDecision.AcceptOnce);
+            ConnectHandler = (_, _, _) =>
+                Task.FromException<RdpManagedConnection>(
+                    new RdpCertificateRejectedException(
+                        material.Pem,
+                        new AuthenticationException("untrusted")))
         };
-        try
+        await using var fixture = RdpTestFixtures.CreateSession(
+            factory: factory,
+            certificateVerificationTimeout: TimeSpan.FromMilliseconds(50));
+        fixture.Session.CertificateVerifier = async (_, cancellationToken) =>
         {
-            fixture.Session.Start();
-
-            var decision = fixture.Native.EmitCertificate(material.Pem);
-
-            Assert.AreEqual(RdpNativeCertificateDecision.AcceptOnce, decision);
-            Assert.IsNotNull(evidence);
-            Assert.IsFalse(evidence.ChainTrusted);
-            Assert.IsFalse(evidence.HostnameMatches);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task ExpiredCertificate_RemainsAnExplicitOnceFact()
-    {
-        var material = CreateCertificate(expired: true);
-        var fixture = CreateSession();
-        RdpCertificateEvidence? evidence = null;
-        fixture.Session.CertificateVerifier = (request, _) =>
-        {
-            evidence = request.Evidence;
-            return Task.FromResult(RdpCertificateDecision.AcceptOnce);
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return RdpCertificateDecision.AcceptOnce;
         };
-        try
-        {
-            fixture.Session.Start();
 
-            var decision = fixture.Native.EmitCertificate(material.Pem);
+        fixture.Session.Start();
 
-            Assert.AreEqual(RdpNativeCertificateDecision.AcceptOnce, decision);
-            Assert.IsNotNull(evidence);
-            Assert.IsFalse(evidence.ChainTrusted);
-            Assert.IsTrue(evidence.HostnameMatches);
-            Assert.IsTrue(evidence.NotAfter < DateTimeOffset.UtcNow);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
+        var terminal = await fixture.Session.Completion.WaitAsync(
+            TimeSpan.FromSeconds(5));
+        Assert.AreEqual(RdpSessionState.Failed, terminal.State);
+        Assert.AreEqual(1, factory.Attempts.Count);
+        Assert.IsInstanceOfType<RdpBridgeException>(terminal.Failure);
     }
 
     [TestMethod]
-    public async Task MalformedSan_RemainsAnExplicitOnceFact()
+    public async Task VerifierSetter_RejectsChangesAfterStartAndDispose()
     {
-        var material = CreateCertificate(malformedSan: true);
-        var fixture = CreateSession();
-        RdpCertificateEvidence? evidence = null;
-        fixture.Session.CertificateVerifier = (request, _) =>
-        {
-            evidence = request.Evidence;
-            return Task.FromResult(RdpCertificateDecision.AcceptOnce);
-        };
-        try
-        {
-            fixture.Session.Start();
-
-            var decision = fixture.Native.EmitCertificate(material.Pem);
-
-            Assert.AreEqual(RdpNativeCertificateDecision.AcceptOnce, decision);
-            Assert.IsNotNull(evidence);
-            Assert.IsFalse(evidence.HostnameMatches);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task VerifierSetter_RejectsChangesAfterStart()
-    {
-        var fixture = CreateSession();
-        try
-        {
-            fixture.Session.CertificateVerifier = null;
-            fixture.Session.Start();
-
-            Assert.Throws<InvalidOperationException>(
-                () => fixture.Session.CertificateVerifier = (_, _) =>
-                    Task.FromResult(RdpCertificateDecision.AcceptOnce));
-            Assert.Throws<InvalidOperationException>(
-                () => fixture.Session.CertificateVerifier = null);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task VerifierSetter_RejectsChangesAfterDispose()
-    {
-        var fixture = CreateSession();
+        var fixture = RdpTestFixtures.CreateSession();
+        fixture.Session.Start();
+        Assert.Throws<InvalidOperationException>(
+            () => fixture.Session.CertificateVerifier = null);
         await fixture.Session.DisposeAsync();
-
         Assert.Throws<ObjectDisposedException>(
             () => fixture.Session.CertificateVerifier = null);
     }
@@ -820,22 +304,16 @@ public sealed class RdpCertificateInspectionTests
     [TestMethod]
     public void CertificateContracts_DoNotExposePemOrRequestId()
     {
-        var requestProperties = typeof(RdpCertificateRequest)
+        var properties = typeof(RdpCertificateRequest)
             .GetProperties()
             .Select(property => property.Name)
             .ToArray();
-        CollectionAssert.DoesNotContain(requestProperties, "Pem");
-        CollectionAssert.DoesNotContain(requestProperties, "RequestId");
-        CollectionAssert.DoesNotContain(requestProperties, "RawPem");
-
+        CollectionAssert.DoesNotContain(properties, "Pem");
+        CollectionAssert.DoesNotContain(properties, "RequestId");
+        CollectionAssert.DoesNotContain(properties, "RawPem");
         Assert.AreEqual(0, (int)RdpCertificateDecision.Reject);
         Assert.AreEqual(2, (int)RdpCertificateDecision.AcceptOnce);
         Assert.AreEqual(3, (int)RdpCertificateDecision.AcceptAndRemember);
-        CollectionAssert.AreEqual(
-            new[] { 0, 2, 3 },
-            Enum.GetValues<RdpCertificateDecision>()
-                .Select(decision => (int)decision)
-                .ToArray());
     }
 
     [TestMethod]
@@ -845,199 +323,46 @@ public sealed class RdpCertificateInspectionTests
 
         var normalized = RdpCertificateInspection.NormalizeUntrustedText(value);
 
-        Assert.IsTrue(normalized.Length <= RdpCertificateInspection.MaxDisplayCharacters);
+        Assert.IsTrue(normalized.Length <=
+            RdpCertificateInspection.MaxDisplayCharacters);
         Assert.IsFalse(normalized.Any(char.IsControl));
         Assert.IsFalse(normalized.Contains('\u202E'));
         StringAssert.StartsWith(normalized, "A  B C");
     }
 
-    private static async Task AssertNativeRequestRejectedAsync(
-        uint kind,
-        uint flags,
-        string host,
-        ushort port,
-        bool gateway,
-        ulong requestId = 42)
+    private static CertificateMaterial CreateCertificate(string host)
     {
-        var fixture = CreateSession(gateway: gateway);
-        var verifierCalls = 0;
-        fixture.Session.CertificateVerifier = (_, _) =>
-        {
-            verifierCalls++;
-            return Task.FromResult(RdpCertificateDecision.AcceptOnce);
-        };
-        try
-        {
-            fixture.Session.Start();
-
-            var decision = fixture.Native.EmitCertificate(
-                [],
-                host,
-                port,
-                kind,
-                flags,
-                requestId);
-            var terminal = await fixture.Session.Completion.WaitAsync(
-                TimeSpan.FromSeconds(1));
-
-            Assert.AreEqual(RdpNativeCertificateDecision.Deny, decision);
-            Assert.AreEqual(0, verifierCalls);
-            Assert.AreEqual(RdpSessionState.Failed, terminal.State);
-            Assert.IsInstanceOfType<RdpBridgeException>(terminal.Failure);
-            Assert.AreEqual(
-                RdpBridgeFailureKind.Callback,
-                ((RdpBridgeException)terminal.Failure!).Kind);
-            Assert.AreEqual(1, fixture.Native.CancelCalls);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    private static async Task AssertPemRejectedAsync(byte[] pem)
-    {
-        var fixture = CreateSession();
-        var verifierCalls = 0;
-        fixture.Session.CertificateVerifier = (_, _) =>
-        {
-            verifierCalls++;
-            return Task.FromResult(RdpCertificateDecision.AcceptOnce);
-        };
-        try
-        {
-            fixture.Session.Start();
-
-            var decision = fixture.Native.EmitCertificate(pem);
-            var terminal = await fixture.Session.Completion.WaitAsync(
-                TimeSpan.FromSeconds(1));
-
-            Assert.AreEqual(RdpNativeCertificateDecision.Deny, decision);
-            Assert.AreEqual(0, verifierCalls);
-            Assert.AreEqual(RdpSessionState.Failed, terminal.State);
-            Assert.IsInstanceOfType<RdpBridgeException>(terminal.Failure);
-            Assert.AreEqual(
-                RdpBridgeFailureKind.Callback,
-                ((RdpBridgeException)terminal.Failure!).Kind);
-            Assert.AreEqual(1, fixture.Native.CancelCalls);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    private static (
-        FakeRdpNativeBridge Bridge,
-        FakeRdpNativeSession Native,
-        RdpSession Session) CreateSession(
-        TimeSpan? certificateTimeout = null,
-        bool gateway = false)
-    {
-        var plan = new RdpConnectionPlan(
-            DesktopHost,
-            3389,
-            "operator",
-            gateway: gateway
-                ? new RdpGateway(GatewayHost, 443, "gateway-user")
-                : null);
-        return RdpTestFixtures.CreateSession(
-            plan,
-            gatewaySecret: gateway ? "gateway-secret" : null,
-            certificateVerificationTimeout: certificateTimeout);
-    }
-
-    private static CertificateMaterial CreateCertificate(
-        string sanHost = DesktopHost,
-        bool expired = false,
-        bool malformedSan = false,
-        bool includeIssuerPem = false)
-    {
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest(
+            $"CN={host}",
+            key,
+            HashAlgorithmName.SHA256,
+            RSASignaturePadding.Pkcs1);
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddDnsName(host);
+        request.CertificateExtensions.Add(names.Build());
         var now = DateTimeOffset.UtcNow;
-        using var issuerKey = RSA.Create(2048);
-        var issuerRequest = new CertificateRequest(
-            "CN=Remote RDP Test Issuer",
-            issuerKey,
-            HashAlgorithmName.SHA256,
-            RSASignaturePadding.Pkcs1);
-        issuerRequest.CertificateExtensions.Add(
-            new X509BasicConstraintsExtension(
-                certificateAuthority: true,
-                hasPathLengthConstraint: false,
-                pathLengthConstraint: 0,
-                critical: true));
-        issuerRequest.CertificateExtensions.Add(
-            new X509SubjectKeyIdentifierExtension(issuerRequest.PublicKey, critical: false));
-        using var issuer = issuerRequest.CreateSelfSigned(
-            now.AddDays(-10),
-            now.AddDays(10));
-
-        using var leafKey = RSA.Create(2048);
-        var leafRequest = new CertificateRequest(
-            "CN=Remote RDP Test",
-            leafKey,
-            HashAlgorithmName.SHA256,
-            RSASignaturePadding.Pkcs1);
-        leafRequest.CertificateExtensions.Add(
-            new X509BasicConstraintsExtension(
-                certificateAuthority: false,
-                hasPathLengthConstraint: false,
-                pathLengthConstraint: 0,
-                critical: true));
-        leafRequest.CertificateExtensions.Add(
-            new X509EnhancedKeyUsageExtension(
-                new OidCollection { new Oid("1.3.6.1.5.5.7.3.1") },
-                critical: false));
-        if (malformedSan)
-        {
-            leafRequest.CertificateExtensions.Add(
-                new X509Extension(
-                    "2.5.29.17",
-                    [0x30, 0x03, 0x82, 0x02, 0x41],
-                    critical: false));
-        }
-        else
-        {
-            var san = new SubjectAlternativeNameBuilder();
-            san.AddDnsName(sanHost);
-            leafRequest.CertificateExtensions.Add(san.Build());
-        }
-
-        var serial = new byte[16];
-        RandomNumberGenerator.Fill(serial);
-        serial[0] &= 0x7F;
-        if (serial.All(value => value == 0))
-        {
-            serial[^1] = 1;
-        }
-
-        var notBefore = expired ? now.AddDays(-2) : now.AddMinutes(-5);
-        var notAfter = expired ? now.AddDays(-1) : now.AddHours(1);
-        using var leaf = leafRequest.Create(issuer, notBefore, notAfter, serial);
-
-        var pem = leaf.ExportCertificatePem();
-        if (includeIssuerPem)
-        {
-            pem += "\n" + issuer.ExportCertificatePem();
-        }
-
+        var certificate = request.CreateSelfSigned(
+            now.AddDays(-1),
+            now.AddDays(1));
+        var hash = SHA256.HashData(certificate.RawData);
+        var display = Convert.ToHexString(hash)
+            .Chunk(2)
+            .Select(pair => new string(pair))
+            .Aggregate((left, right) => $"{left}:{right}");
         return new CertificateMaterial(
-            Encoding.UTF8.GetBytes(pem),
-            FormatFingerprint(leaf),
-            new DateTimeOffset(leaf.NotAfter.ToUniversalTime()));
-    }
-
-    private static string FormatFingerprint(X509Certificate2 certificate)
-    {
-        var hex = Convert.ToHexString(SHA256.HashData(certificate.RawData));
-        return string.Join(
-            ':',
-            Enumerable.Range(0, hex.Length / 2)
-                .Select(index => hex.Substring(index * 2, 2)));
+            certificate,
+            Encoding.UTF8.GetBytes(certificate.ExportCertificatePem()),
+            hash,
+            display);
     }
 
     private sealed record CertificateMaterial(
+        X509Certificate2 Certificate,
         byte[] Pem,
-        string Fingerprint,
-        DateTimeOffset NotAfter);
+        byte[] Pin,
+        string DisplayFingerprint) : IDisposable
+    {
+        public void Dispose() => Certificate.Dispose();
+    }
 }

@@ -55,7 +55,6 @@ ScaffoldingReadMe.txt
 
 # NuGet Packages
 *.nupkg
-!vendor/sshnet/*.nupkg
 # NuGet Symbol Packages
 *.snupkg
 

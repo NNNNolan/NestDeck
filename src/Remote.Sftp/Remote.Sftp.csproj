@@ -2,6 +2,6 @@
   <ItemGroup>
     <ProjectReference Include="..\Remote.Core\Remote.Core.csproj" />
     <ProjectReference Include="..\Remote.Security\Remote.Security.csproj" />
-    <PackageReference Include="Remote.SSH.NET" />
+    <ProjectReference Include="..\Remote.Ssh\Remote.Ssh.csproj" />
   </ItemGroup>
 </Project>

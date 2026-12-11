@@ -106,15 +106,16 @@ public sealed partial class SshSession
         {
             var result = await RunCommandAsync(
                     CompletionShellProbeCommand,
-                    CancellationToken.None,
-                    TimeSpan.FromSeconds(2))
+                    TimeSpan.FromSeconds(2),
+                    CancellationToken.None)
                 .ConfigureAwait(false);
             var output = result.StandardOutput.AsSpan().TrimEnd();
             return result.ExitStatus == 0 && !result.Truncated &&
                    output[(output.LastIndexOf('\n') + 1)..].SequenceEqual(CompletionShellProbeMarker);
         }
         catch (HostConnectionException exception)
-            when (exception.Error is HostConnectionError.Protocol or HostConnectionError.Timeout)
+            when (exception.Error is HostConnectionError.Protocol or HostConnectionError.Timeout
+                or HostConnectionError.Configuration)
         {
             return false;
         }

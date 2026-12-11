@@ -1,33 +1,43 @@
 using Remote.Core.Files;
-using Renci.SshNet.Sftp;
+using VelaShell.Ssh.Sftp;
 
 namespace Remote.Sftp;
 
 internal static class SftpEntryMapper
 {
-    public static FileEntry ToEntry(string path, string name, SftpFileAttributes attributes)
+    public static FileEntry ToEntry(SftpDirectoryEntry entry)
     {
-        var kind = GetKind(attributes);
-        var unixMode = GetUnixMode(attributes);
-        return new(
-            path,
-            name,
+        var attributes = entry.Attributes;
+        var kind = GetKind(entry);
+        var unixMode = attributes.HasPermissions && HasUnixFileType(attributes.Permissions)
+            ? (UnixFileMode)attributes.PermissionBits
+            : (UnixFileMode?)null;
+        var size = kind == FileEntryKind.Directory
+            ? 0
+            : attributes.HasSize && attributes.Size <= long.MaxValue
+                ? (long)attributes.Size
+                : 0;
+
+        return new FileEntry(
+            entry.FullPath,
+            entry.Name,
             kind,
-            attributes.IsDirectory ? 0 : attributes.Size,
-            AsUtc(attributes.LastWriteTimeUtc),
+            size,
+            attributes.HasTimes ? attributes.LastWriteTime : null,
             unixMode is { } mode ? FormatPermissions(kind, mode) : null,
-            attributes.UserId >= 0 ? attributes.UserId : null,
-            attributes.GroupId >= 0 ? attributes.GroupId : null,
+            ToIdentity(attributes.HasUidGid ? attributes.UserId : null),
+            ToIdentity(attributes.HasUidGid ? attributes.GroupId : null),
             unixMode);
     }
 
-    public static FileEntryKind GetKind(SftpFileAttributes attributes)
+    public static FileEntryKind GetKind(SftpDirectoryEntry entry)
     {
-        if (attributes.IsSymbolicLink)
+        if (entry.IsSymbolicLink)
         {
             return FileEntryKind.SymbolicLink;
         }
 
+        var attributes = entry.Attributes;
         if (attributes.IsDirectory)
         {
             return FileEntryKind.Directory;
@@ -35,9 +45,6 @@ internal static class SftpEntryMapper
 
         return attributes.IsRegularFile ? FileEntryKind.File : FileEntryKind.Other;
     }
-
-    public static DateTimeOffset AsUtc(DateTime value) =>
-        new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
     public static string FormatPermissions(
         FileEntryKind kind,
@@ -81,35 +88,16 @@ internal static class SftpEntryMapper
         return new string(permissions);
     }
 
-    private static UnixFileMode? GetUnixMode(SftpFileAttributes attributes)
-    {
-        if (!HasUnixFileType(attributes))
-        {
-            return null;
-        }
+    private static int? ToIdentity(uint? value) =>
+        value is { } id && id <= int.MaxValue ? (int)id : null;
 
-        var mode = 0;
-        mode |= attributes.IsUIDBitSet ? (int)UnixFileMode.SetUser : 0;
-        mode |= attributes.IsGroupIDBitSet ? (int)UnixFileMode.SetGroup : 0;
-        mode |= attributes.IsStickyBitSet ? (int)UnixFileMode.StickyBit : 0;
-        mode |= attributes.OwnerCanRead ? (int)UnixFileMode.UserRead : 0;
-        mode |= attributes.OwnerCanWrite ? (int)UnixFileMode.UserWrite : 0;
-        mode |= attributes.OwnerCanExecute ? (int)UnixFileMode.UserExecute : 0;
-        mode |= attributes.GroupCanRead ? (int)UnixFileMode.GroupRead : 0;
-        mode |= attributes.GroupCanWrite ? (int)UnixFileMode.GroupWrite : 0;
-        mode |= attributes.GroupCanExecute ? (int)UnixFileMode.GroupExecute : 0;
-        mode |= attributes.OthersCanRead ? (int)UnixFileMode.OtherRead : 0;
-        mode |= attributes.OthersCanWrite ? (int)UnixFileMode.OtherWrite : 0;
-        mode |= attributes.OthersCanExecute ? (int)UnixFileMode.OtherExecute : 0;
-        return (UnixFileMode)mode;
-    }
-
-    private static bool HasUnixFileType(SftpFileAttributes attributes) =>
-        attributes.IsSymbolicLink ||
-        attributes.IsDirectory ||
-        attributes.IsRegularFile ||
-        attributes.IsBlockDevice ||
-        attributes.IsCharacterDevice ||
-        attributes.IsNamedPipe ||
-        attributes.IsSocket;
+    private static bool HasUnixFileType(uint permissions) =>
+        (permissions & 0xF000) is
+            0x1000 or
+            0x2000 or
+            0x4000 or
+            0x6000 or
+            0x8000 or
+            0xA000 or
+            0xC000;
 }

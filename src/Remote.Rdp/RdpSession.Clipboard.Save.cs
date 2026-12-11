@@ -1,4 +1,4 @@
-using Remote.Rdp.Native;
+using System.Buffers.Binary;
 
 namespace Remote.Rdp;
 
@@ -42,29 +42,32 @@ public sealed partial class RdpSession
         RdpClipboardSaveOperation operation;
         lock (_gate)
         {
-            var failure = GetClipboardSaveStartFailureLocked(
-                files.Generation,
-                snapshot.Files);
-            if (failure is { } value)
+            lock (_clipboardGate)
             {
-                return Task.FromResult(
-                    new RdpClipboardSaveResult(
-                        files.Generation,
-                        RdpClipboardSaveState.Failed,
-                        value,
-                        []));
-            }
+                var failure = GetClipboardSaveStartFailureLocked(
+                    files.Generation,
+                    snapshot.Files);
+                if (failure is { } value)
+                {
+                    return Task.FromResult(
+                        new RdpClipboardSaveResult(
+                            files.Generation,
+                            RdpClipboardSaveState.Failed,
+                            value,
+                            []));
+                }
 
-            operation = new RdpClipboardSaveOperation(
-                this,
-                snapshot.Files,
-                files.Generation,
-                destination,
-                options.ConflictPolicy,
-                options.RequestTimeout,
-                progress,
-                cancellationToken);
-            _clipboardSave = operation;
+                operation = new RdpClipboardSaveOperation(
+                    this,
+                    snapshot.Files,
+                    files.Generation,
+                    destination,
+                    options.ConflictPolicy,
+                    options.RequestTimeout,
+                    progress,
+                    cancellationToken);
+                _clipboardSave = operation;
+            }
         }
 
         return RunClipboardSaveAsync(operation);
@@ -117,8 +120,7 @@ public sealed partial class RdpSession
         }
         finally
         {
-            CancelClipboardSaveNativeRequests(operation);
-            lock (_gate)
+            lock (_clipboardGate)
             {
                 if (ReferenceEquals(_clipboardSave, operation))
                 {
@@ -130,118 +132,13 @@ public sealed partial class RdpSession
         }
     }
 
-    private void CancelClipboardSaveNativeRequests(
-        RdpClipboardSaveOperation operation)
+    private void CancelClipboardSaveLocked(RdpClipboardSaveFailure failure)
     {
-        IRdpNativeSession native;
-        lock (_gate)
-        {
-            if (_disposed ||
-                _closing ||
-                _cancelRequested ||
-                _terminal is not null ||
-                _clipboardState != RdpClipboardState.Ready ||
-                _clipboardGeneration != operation.Generation ||
-                !ReferenceEquals(_clipboardSave, operation))
-            {
-                return;
-            }
-
-            native = EnterNativeCallLocked();
-        }
-
-        try
-        {
-            _ = native.ClipboardCancelFileContents(
-                new RdpNativeClipboardCancelRequest(
-                    RdpNativeConstants.ClipboardCancelAll,
-                    operation.Generation,
-                    0));
-        }
-        catch (Exception exception) when (!operation.IsCompleted)
-        {
-            RaiseFault(exception, "clipboard save cancellation");
-        }
-        finally
-        {
-            ExitNativeCall();
-        }
-    }
-
-    private RdpNativeStatus RequestClipboardRemoteFile(
-        RdpClipboardSaveOperation operation,
-        RdpNativeClipboardLocalFileRequest request)
-    {
-        IRdpNativeSession native;
-        lock (_gate)
-        {
-            if (_closing ||
-                _disposed ||
-                _cancelRequested ||
-                _terminal is not null ||
-                _clipboardState != RdpClipboardState.Ready ||
-                !ReferenceEquals(_clipboardSave, operation))
-            {
-                return RdpNativeStatus.ClipboardUnavailable;
-            }
-
-            if (_clipboardGeneration != request.Generation)
-            {
-                return RdpNativeStatus.StaleClipboardGeneration;
-            }
-
-            native = EnterNativeCallLocked();
-        }
-
-        try
-        {
-            return native.ClipboardRequestRemoteFile(request);
-        }
-        finally
-        {
-            ExitNativeCall();
-        }
-    }
-
-    private void CancelClipboardRemoteFileContents(
-        ulong generation,
-        uint streamId)
-    {
-        IRdpNativeSession native;
-        lock (_gate)
-        {
-            if (_disposed ||
-                _closing ||
-                _cancelRequested ||
-                _terminal is not null ||
-                _clipboardState != RdpClipboardState.Ready ||
-                _clipboardGeneration != generation)
-            {
-                return;
-            }
-
-            native = EnterNativeCallLocked();
-        }
-
-        try
-        {
-            _ = native.ClipboardCancelFileContents(
-                new RdpNativeClipboardCancelRequest(0, generation, streamId));
-        }
-        catch (Exception exception)
-        {
-            RaiseFault(exception, "clipboard save request cancellation");
-        }
-        finally
-        {
-            ExitNativeCall();
-        }
+        _clipboardSave?.Cancel(failure);
     }
 
     private sealed class RdpClipboardSaveOperation
     {
-        private static long s_nextStreamId;
-
         private readonly RdpSession _owner;
         private readonly RdpClipboardFile[] _files;
         private readonly string _destinationDirectory;
@@ -250,9 +147,6 @@ public sealed partial class RdpSession
         private readonly IProgress<RdpClipboardSaveProgress>? _progress;
         private readonly CancellationTokenSource _cancellation;
         private readonly object _gate = new();
-        private readonly Dictionary<
-            uint,
-            TaskCompletionSource<RdpNativeClipboardRemoteFileChunk>> _pending = [];
         private readonly TaskCompletionSource<RdpClipboardSaveResult> _completion =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         private RdpClipboardSaveFailure _stopFailure;
@@ -295,8 +189,7 @@ public sealed partial class RdpSession
                 }
 
                 if (file.Size >
-                    RdpNativeConstants.MaxClipboardTotalBytes -
-                    _knownTotalBytes)
+                    RdpClipboardLimits.MaxTotalBytes - _knownTotalBytes)
                 {
                     _stopFailure = RdpClipboardSaveFailure.FileTooLarge;
                     break;
@@ -322,23 +215,6 @@ public sealed partial class RdpSession
         }
 
         private CancellationToken CancellationToken => _cancellation.Token;
-
-        internal void AcceptChunk(RdpNativeClipboardRemoteFileChunk chunk)
-        {
-            TaskCompletionSource<RdpNativeClipboardRemoteFileChunk>? completion;
-            lock (_gate)
-            {
-                if (_completed ||
-                    _stopFailure != RdpClipboardSaveFailure.None ||
-                    chunk.Generation != Generation ||
-                    !_pending.TryGetValue(chunk.StreamId, out completion))
-                {
-                    return;
-                }
-            }
-
-            completion.TrySetResult(chunk);
-        }
 
         internal void Cancel(RdpClipboardSaveFailure failure)
         {
@@ -395,11 +271,9 @@ public sealed partial class RdpSession
                         ? SaveDirectory(file)
                         : await SaveFileAsync(file).ConfigureAwait(false);
                     results[index] = result;
-                    if (result.State == RdpClipboardSaveItemState.Saved)
-                    {
-                        Interlocked.Increment(ref _completedItems);
-                    }
-                    else if (result.State == RdpClipboardSaveItemState.Skipped)
+                    if (result.State is
+                        RdpClipboardSaveItemState.Saved or
+                        RdpClipboardSaveItemState.Skipped)
                     {
                         Interlocked.Increment(ref _completedItems);
                     }
@@ -442,14 +316,14 @@ public sealed partial class RdpSession
                 }
 
                 _completed = true;
-                _pending.Clear();
             }
 
             _cancellation.Dispose();
             _completion.TrySetResult(result);
         }
 
-        private RdpClipboardSaveItemResult SaveDirectory(RdpClipboardFile file)
+        private RdpClipboardSaveItemResult SaveDirectory(
+            RdpClipboardFile file)
         {
             try
             {
@@ -473,11 +347,7 @@ public sealed partial class RdpSession
                 UnauthorizedAccessException or
                 NotSupportedException)
             {
-                return Failed(
-                    file,
-                    0,
-                    RdpClipboardSaveFailure.Io,
-                    null);
+                return Failed(file, 0, RdpClipboardSaveFailure.Io, null);
             }
         }
 
@@ -486,7 +356,6 @@ public sealed partial class RdpSession
         {
             string? temporaryPath = null;
             var size = file.IsSizeKnown ? file.Size : 0UL;
-            string? destinationPath = null;
             try
             {
                 var target = ResolveTarget(file.RelativePath);
@@ -502,65 +371,23 @@ public sealed partial class RdpSession
                         target.FullPath);
                 }
 
-                destinationPath = target.FullPath;
-                var parentRelativePath = GetParentRelativePath(file.RelativePath);
-                EnsureDirectoryPath(parentRelativePath);
-
+                EnsureDirectoryPath(GetParentRelativePath(file.RelativePath));
                 if (!file.IsSizeKnown)
                 {
-                    var sizeOutcome = await RequestAsync(
-                            file,
-                            RdpNativeClipboardContentsKind.Size,
-                            0,
-                            0)
-                        .ConfigureAwait(false);
-                    if (sizeOutcome.Failure != RdpClipboardSaveFailure.None)
-                    {
-                        return Failed(
-                            file,
-                            size,
-                            sizeOutcome.Failure,
-                            destinationPath,
-                            sizeOutcome.Failure == RdpClipboardSaveFailure.Canceled
-                                ? RdpClipboardSaveItemState.Canceled
-                                : RdpClipboardSaveItemState.Failed);
-                    }
-
-                    var sizeChunk = sizeOutcome.Chunk!.Value;
-                    if (sizeChunk.ListIndex != file.ListIndex ||
-                        sizeChunk.Offset != 0)
-                    {
-                        return Failed(
-                            file,
-                            size,
-                            RdpClipboardSaveFailure.FormatUnavailable,
-                            destinationPath);
-                    }
-
-                    size = sizeChunk.FileSize;
-                    ResolveKnownSize(size);
-                    if (size >
-                        RdpNativeConstants.MaxClipboardTotalBytes -
-                        _knownTotalBytes)
-                    {
-                        return Failed(
-                            file,
-                            size,
-                            RdpClipboardSaveFailure.FileTooLarge,
-                            destinationPath);
-                    }
-
-                    _unknownSizes--;
-                    _knownTotalBytes += size;
+                    size = await RequestSizeAsync(file).ConfigureAwait(false);
                 }
-                else
+
+                if (size >= RdpClipboardLimits.MaxFileBytes)
                 {
-                    ResolveKnownSize(size);
+                    return Failed(
+                        file,
+                        size,
+                        RdpClipboardSaveFailure.FileTooLarge,
+                        null);
                 }
 
-                var parentFullPath = GetFullPath(parentRelativePath);
                 await using (var stream = CreateTemporaryFile(
-                                 parentFullPath,
+                                 _destinationDirectory,
                                  out temporaryPath))
                 {
                     var offset = 0UL;
@@ -568,64 +395,38 @@ public sealed partial class RdpSession
                     {
                         CancellationToken.ThrowIfCancellationRequested();
                         var length = (uint)Math.Min(
-                            (ulong)RdpNativeConstants.MaxClipboardRangeBytes,
+                            (ulong)RdpClipboardLimits.MaxRangeBytes,
                             size - offset);
-                        var rangeOutcome = await RequestAsync(
+                        var data = await RequestAsync(
                                 file,
-                                RdpNativeClipboardContentsKind.Range,
+                                2,
                                 offset,
                                 length)
                             .ConfigureAwait(false);
-                        if (rangeOutcome.Failure != RdpClipboardSaveFailure.None)
+                        if (data.Length == 0 ||
+                            (ulong)data.Length > size - offset)
                         {
-                            return Failed(
-                                file,
-                                size,
-                                rangeOutcome.Failure,
-                                destinationPath,
-                                rangeOutcome.Failure == RdpClipboardSaveFailure.Canceled
-                                    ? RdpClipboardSaveItemState.Canceled
-                                    : RdpClipboardSaveItemState.Failed);
+                            throw new ClipboardSaveItemException(
+                                RdpClipboardSaveFailure.RemoteRejected,
+                                "The remote clipboard returned an invalid file range.");
                         }
 
-                        var chunk = rangeOutcome.Chunk!.Value;
-                        if (chunk.ListIndex != file.ListIndex ||
-                            chunk.Offset != offset ||
-                            chunk.FileSize != size ||
-                            chunk.Data.IsEmpty ||
-                            (ulong)chunk.Data.Length > size - offset)
-                        {
-                            return Failed(
-                                file,
-                                size,
-                                RdpClipboardSaveFailure.FormatUnavailable,
-                                destinationPath);
-                        }
-
-                        await stream.WriteAsync(chunk.Data, CancellationToken)
+                        await stream
+                            .WriteAsync(data, CancellationToken)
                             .ConfigureAwait(false);
-                        offset += (ulong)chunk.Data.Length;
-                        _bytesSaved += (ulong)chunk.Data.Length;
+                        offset += (ulong)data.Length;
+                        Interlocked.Add(ref _bytesSaved, (ulong)data.Length);
                         ReportProgress(file.RelativePath);
                     }
 
                     await stream.FlushAsync(CancellationToken).ConfigureAwait(false);
-                    if (stream.Length != checked((long)size))
-                    {
-                        return Failed(
-                            file,
-                            size,
-                            RdpClipboardSaveFailure.FormatUnavailable,
-                            destinationPath);
-                    }
                 }
 
-                CancellationToken.ThrowIfCancellationRequested();
-                var published = PublishTemporaryFile(
-                    file.RelativePath,
+                var destination = PublishTemporaryFile(
+                    target.RelativePath,
                     temporaryPath);
                 temporaryPath = null;
-                if (published.Skip)
+                if (destination.Skip)
                 {
                     return new RdpClipboardSaveItemResult(
                         file.ListIndex,
@@ -634,10 +435,9 @@ public sealed partial class RdpSession
                         size,
                         RdpClipboardSaveItemState.Skipped,
                         RdpClipboardSaveFailure.None,
-                        published.FullPath);
+                        destination.FullPath);
                 }
 
-                destinationPath = published.FullPath;
                 return new RdpClipboardSaveItemResult(
                     file.ListIndex,
                     file.RelativePath,
@@ -645,43 +445,38 @@ public sealed partial class RdpSession
                     size,
                     RdpClipboardSaveItemState.Saved,
                     RdpClipboardSaveFailure.None,
-                    destinationPath);
+                    destination.FullPath);
             }
             catch (OperationCanceledException) when (CancellationToken.IsCancellationRequested)
             {
-                var failure = StopFailure;
-                if (failure == RdpClipboardSaveFailure.None)
-                {
-                    failure = RdpClipboardSaveFailure.Canceled;
-                }
-
                 return Failed(
                     file,
                     size,
-                    failure,
-                    destinationPath,
-                    failure == RdpClipboardSaveFailure.Canceled
-                        ? RdpClipboardSaveItemState.Canceled
-                        : RdpClipboardSaveItemState.Failed);
+                    RdpClipboardSaveFailure.Canceled,
+                    null,
+                    RdpClipboardSaveItemState.Canceled);
             }
             catch (ClipboardSaveItemException exception)
             {
-                return Failed(
-                    file,
-                    size,
-                    exception.Failure,
-                    destinationPath);
+                return Failed(file, size, exception.Failure, null);
             }
-            catch (Exception exception) when (
-                exception is IOException or
-                UnauthorizedAccessException or
-                NotSupportedException)
+            catch (TimeoutException)
+            {
+                return Failed(file, size, RdpClipboardSaveFailure.Timeout, null);
+            }
+            catch (IOException exception)
             {
                 return Failed(
                     file,
                     size,
-                    RdpClipboardSaveFailure.Io,
-                    destinationPath);
+                    exception is RemoteClipboardIOException
+                        ? RdpClipboardSaveFailure.RemoteRejected
+                        : RdpClipboardSaveFailure.Io,
+                    null);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return Failed(file, size, RdpClipboardSaveFailure.Io, null);
             }
             finally
             {
@@ -689,146 +484,63 @@ public sealed partial class RdpSession
             }
         }
 
-        private async Task<ClipboardRemoteChunkOutcome> RequestAsync(
+        private async Task<ulong> RequestSizeAsync(RdpClipboardFile file)
+        {
+            var data = await RequestAsync(file, 1, 0, 0).ConfigureAwait(false);
+            if (data.Length != 8)
+            {
+                throw new ClipboardSaveItemException(
+                    RdpClipboardSaveFailure.FormatUnavailable,
+                    "The remote clipboard returned an invalid file size.");
+            }
+
+            var size = BinaryPrimitives.ReadUInt64LittleEndian(data);
+            if (size >= RdpClipboardLimits.MaxFileBytes)
+            {
+                throw new ClipboardSaveItemException(
+                    RdpClipboardSaveFailure.FileTooLarge,
+                    "The remote clipboard file exceeds the supported size.");
+            }
+
+            return size;
+        }
+
+        private async Task<byte[]> RequestAsync(
             RdpClipboardFile file,
-            RdpNativeClipboardContentsKind kind,
+            uint flags,
             ulong offset,
             uint length)
         {
-            if (CancellationToken.IsCancellationRequested)
-            {
-                return new ClipboardRemoteChunkOutcome(
-                    CurrentStopFailure(),
-                    null);
-            }
-
-            var streamId = unchecked((uint)Interlocked.Increment(ref s_nextStreamId));
-            if (streamId == 0)
-            {
-                streamId = unchecked((uint)Interlocked.Increment(ref s_nextStreamId));
-            }
-
-            var completion =
-                new TaskCompletionSource<RdpNativeClipboardRemoteFileChunk>(
-                    TaskCreationOptions.RunContinuationsAsynchronously);
-            var timedOut = false;
-            lock (_gate)
-            {
-                if (_completed ||
-                    _stopFailure != RdpClipboardSaveFailure.None)
-                {
-                    return new ClipboardRemoteChunkOutcome(
-                        CurrentStopFailure(),
-                        null);
-                }
-
-                _pending.Add(streamId, completion);
-            }
-
             try
             {
-                var status = _owner.RequestClipboardRemoteFile(
-                    this,
-                    new RdpNativeClipboardLocalFileRequest(
-                        kind,
-                        streamId,
-                        file.ListIndex,
+                return await _owner
+                    .RequestClipboardFileAsync(
                         Generation,
+                        file.ListIndex,
+                        flags,
                         offset,
-                        length));
-                var failure = MapRequestFailure(status);
-                if (failure != RdpClipboardSaveFailure.None)
-                {
-                    return new ClipboardRemoteChunkOutcome(failure, null);
-                }
-
-                RdpNativeClipboardRemoteFileChunk chunk;
-                try
-                {
-                    chunk = await completion.Task
-                        .WaitAsync(_requestTimeout, CancellationToken)
-                        .ConfigureAwait(false);
-                }
-                catch (TimeoutException)
-                {
-                    timedOut = true;
-                    return new ClipboardRemoteChunkOutcome(
-                        RdpClipboardSaveFailure.Timeout,
-                        null);
-                }
-                catch (OperationCanceledException) when (
-                    CancellationToken.IsCancellationRequested)
-                {
-                    return new ClipboardRemoteChunkOutcome(
-                        CurrentStopFailure(),
-                        null);
-                }
-
-                failure = MapRequestFailure(chunk.Status);
-                return new ClipboardRemoteChunkOutcome(failure, chunk);
+                        length,
+                        _requestTimeout,
+                        CancellationToken)
+                    .ConfigureAwait(false);
             }
-            catch (Exception exception) when (
-                exception is ObjectDisposedException or
-                InvalidOperationException)
+            catch (OperationCanceledException) when (!CancellationToken.IsCancellationRequested)
             {
-                return new ClipboardRemoteChunkOutcome(
-                    RdpClipboardSaveFailure.NativeFailure,
-                    null);
+                throw new TimeoutException(
+                    "The remote clipboard did not answer the file request.");
             }
-            finally
+            catch (InvalidOperationException exception)
             {
-                lock (_gate)
-                {
-                    _pending.Remove(streamId);
-                }
-
-                if (timedOut)
-                {
-                    _owner.CancelClipboardRemoteFileContents(Generation, streamId);
-                }
+                throw new ClipboardSaveItemException(
+                    RdpClipboardSaveFailure.StaleGeneration,
+                    exception.Message);
             }
-        }
-
-        private ClipboardTarget PublishTemporaryFile(
-            string relativePath,
-            string temporaryPath)
-        {
-            for (var attempt = 0; attempt < 8; attempt++)
+            catch (IOException exception)
             {
-                var target = ResolveTarget(relativePath);
-                if (target.Skip)
-                {
-                    DeleteTemporaryFile(temporaryPath);
-                    return target;
-                }
-
-                try
-                {
-                    File.Move(
-                        temporaryPath,
-                        target.FullPath,
-                        _conflictPolicy == RdpClipboardConflictPolicy.Replace);
-                    return target;
-                }
-                catch (IOException) when (
-                    attempt < 7 &&
-                    (File.Exists(target.FullPath) ||
-                     Directory.Exists(target.FullPath)))
-                {
-                }
-                catch (IOException) when (
-                    File.Exists(target.FullPath) ||
-                    Directory.Exists(target.FullPath))
-                {
-                    throw new ClipboardSaveItemException(
-                        RdpClipboardSaveFailure.Conflict,
-                        "The clipboard destination file could not be published.");
-                }
+                throw new RemoteClipboardIOException(
+                    "The remote clipboard rejected the file request.",
+                    exception);
             }
-
-            throw new ClipboardSaveItemException(
-                RdpClipboardSaveFailure.Conflict,
-                "The clipboard destination file could not be published.");
         }
 
         private ClipboardTarget ResolveTarget(string relativePath)
@@ -937,6 +649,48 @@ public sealed partial class RdpSession
             return fullPath;
         }
 
+        private ClipboardTarget PublishTemporaryFile(
+            string relativePath,
+            string temporaryPath)
+        {
+            for (var attempt = 0; attempt < 8; attempt++)
+            {
+                var target = ResolveTarget(relativePath);
+                if (target.Skip)
+                {
+                    DeleteTemporaryFile(temporaryPath);
+                    return target;
+                }
+
+                try
+                {
+                    File.Move(
+                        temporaryPath,
+                        target.FullPath,
+                        _conflictPolicy == RdpClipboardConflictPolicy.Replace);
+                    return target;
+                }
+                catch (IOException) when (
+                    attempt < 7 &&
+                    (File.Exists(target.FullPath) ||
+                     Directory.Exists(target.FullPath)))
+                {
+                }
+                catch (IOException) when (
+                    File.Exists(target.FullPath) ||
+                    Directory.Exists(target.FullPath))
+                {
+                    throw new ClipboardSaveItemException(
+                        RdpClipboardSaveFailure.Conflict,
+                        "The clipboard destination file could not be published.");
+                }
+            }
+
+            throw new ClipboardSaveItemException(
+                RdpClipboardSaveFailure.Conflict,
+                "The clipboard destination file could not be published.");
+        }
+
         private static FileStream CreateTemporaryFile(
             string parentDirectory,
             out string path)
@@ -981,16 +735,6 @@ public sealed partial class RdpSession
                 exception is IOException or UnauthorizedAccessException)
             {
                 _owner.RaiseFault(exception, "clipboard save cleanup");
-            }
-        }
-
-        private void ResolveKnownSize(ulong size)
-        {
-            if (size >= RdpNativeConstants.MaxClipboardFileBytes)
-            {
-                throw new ClipboardSaveItemException(
-                    RdpClipboardSaveFailure.FileTooLarge,
-                    "The remote clipboard file exceeds the supported size.");
             }
         }
 
@@ -1051,7 +795,7 @@ public sealed partial class RdpSession
                 }
             }
 
-            var anyIncomplete = items.Any(item =>
+            var anyIncomplete = items.Any(static item =>
                 item.State is RdpClipboardSaveItemState.Failed or
                     RdpClipboardSaveItemState.Canceled);
             var state = firstFailure switch
@@ -1078,7 +822,7 @@ public sealed partial class RdpSession
                     new RdpClipboardSaveProgress(
                         Volatile.Read(ref _completedItems),
                         _files.Length,
-                        _bytesSaved,
+                        Volatile.Read(ref _bytesSaved),
                         _unknownSizes == 0 ? _knownTotalBytes : null,
                         relativePath));
             }
@@ -1110,53 +854,17 @@ public sealed partial class RdpSession
             }
         }
 
-        private RdpClipboardSaveFailure CurrentStopFailure() =>
-            StopFailure != RdpClipboardSaveFailure.None
-                ? StopFailure
-                : CancellationToken.IsCancellationRequested
-                    ? RdpClipboardSaveFailure.Canceled
-                    : RdpClipboardSaveFailure.NativeFailure;
-
         private static bool IsFatal(RdpClipboardSaveFailure failure) =>
             failure is
                 RdpClipboardSaveFailure.Unavailable or
                 RdpClipboardSaveFailure.StaleGeneration or
-                RdpClipboardSaveFailure.RequestLimit or
                 RdpClipboardSaveFailure.FileTooLarge or
                 RdpClipboardSaveFailure.Busy or
                 RdpClipboardSaveFailure.Canceled or
                 RdpClipboardSaveFailure.NativeFailure;
 
-        private static RdpClipboardSaveFailure MapRequestFailure(
-            RdpNativeStatus status) =>
-            status switch
-            {
-                RdpNativeStatus.Ok => RdpClipboardSaveFailure.None,
-                RdpNativeStatus.Cancelled => RdpClipboardSaveFailure.Canceled,
-                RdpNativeStatus.NotConnected or
-                    RdpNativeStatus.ClipboardUnavailable =>
-                    RdpClipboardSaveFailure.Unavailable,
-                RdpNativeStatus.QueueFull or
-                    RdpNativeStatus.ClipboardRequestLimit =>
-                    RdpClipboardSaveFailure.RequestLimit,
-                RdpNativeStatus.ClipboardFormatUnavailable =>
-                    RdpClipboardSaveFailure.FormatUnavailable,
-                RdpNativeStatus.ClipboardRemoteRejected =>
-                    RdpClipboardSaveFailure.RemoteRejected,
-                RdpNativeStatus.StaleClipboardGeneration =>
-                    RdpClipboardSaveFailure.StaleGeneration,
-                RdpNativeStatus.ClipboardFileTooLarge =>
-                    RdpClipboardSaveFailure.FileTooLarge,
-                _ => RdpClipboardSaveFailure.NativeFailure
-            };
-
-        private static RdpClipboardSaveFailure MapRequestFailure(int status) =>
-            Enum.IsDefined(typeof(RdpNativeStatus), status)
-                ? MapRequestFailure((RdpNativeStatus)status)
-                : RdpClipboardSaveFailure.NativeFailure;
-
         private static int RelativeDepth(string path) =>
-            path.Count(character => character == '\\');
+            path.Count(static character => character == '\\');
 
         private static string GetParentRelativePath(string relativePath)
         {
@@ -1202,10 +910,6 @@ public sealed partial class RdpSession
             string RelativePath,
             string FullPath,
             bool Skip);
-
-        private readonly record struct ClipboardRemoteChunkOutcome(
-            RdpClipboardSaveFailure Failure,
-            RdpNativeClipboardRemoteFileChunk? Chunk);
     }
 
     private sealed class ClipboardSaveItemException(
@@ -1214,6 +918,10 @@ public sealed partial class RdpSession
     {
         internal RdpClipboardSaveFailure Failure { get; } = failure;
     }
+
+    private sealed class RemoteClipboardIOException(
+        string message,
+        Exception inner) : IOException(message, inner);
 }
 
 internal sealed class RdpClipboardSaveSnapshot
@@ -1236,7 +944,7 @@ internal sealed class RdpClipboardSaveSnapshot
         }
 
         if (list.Files.Count == 0 ||
-            list.Files.Count > RdpNativeConstants.MaxClipboardFileCount)
+            list.Files.Count > RdpClipboardLimits.MaxFileCount)
         {
             throw new ArgumentException(
                 "The clipboard file list has an unsupported item count.",
@@ -1245,6 +953,7 @@ internal sealed class RdpClipboardSaveSnapshot
 
         var files = new RdpClipboardFile[list.Files.Count];
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var total = 0UL;
         for (var index = 0; index < files.Length; index++)
         {
             var file = list.Files[index];
@@ -1258,12 +967,23 @@ internal sealed class RdpClipboardSaveSnapshot
                 (file.IsDirectory && file.Size != 0) ||
                 (!file.IsDirectory &&
                  (file.IsSizeKnown
-                     ? file.Size >= RdpNativeConstants.MaxClipboardFileBytes
+                     ? file.Size >= RdpClipboardLimits.MaxFileBytes
                      : file.Size != 0)))
             {
                 throw new ArgumentException(
                     "The clipboard file list contains an invalid entry.",
                     nameof(list));
+            }
+
+            if (!file.IsDirectory && file.IsSizeKnown)
+            {
+                total = checked(total + file.Size);
+                if (total > RdpClipboardLimits.MaxTotalBytes)
+                {
+                    throw new ArgumentException(
+                        "The clipboard file list exceeds the supported total size.",
+                        nameof(list));
+                }
             }
 
             files[index] = file;

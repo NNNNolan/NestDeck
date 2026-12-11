@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
-const { constants: fsConstants } = require('fs');
+const { constants: fsConstants, readFileSync } = require('fs');
 
 const modulePath = process.env.REMOTE_SSH2_MODULE;
 if (!modulePath) {
@@ -19,6 +19,7 @@ const { Server, utils } = ssh2;
 const { STATUS_CODE, OPEN_MODE } = utils.sftp;
 const testUsername = 'remote-fixture';
 const testPassword = crypto.randomBytes(32).toString('base64url');
+const expectedClientKey = loadExpectedClientKey();
 const clients = new Set();
 const terminalSessions = new Set();
 const sftpStreams = new Set();
@@ -28,6 +29,10 @@ let server;
 let listeningPort;
 let authenticationAttempts = 0;
 let acceptedAuthentications = 0;
+let publicKeyAttemptCount = 0;
+let publicKeyMismatchCount = 0;
+let publicKeySignatureFailureCount = 0;
+let acceptedPublicKeySignatureCount = 0;
 let connectionCount = 0;
 let negotiatedKex = [];
 let ptyCount = 0;
@@ -94,6 +99,27 @@ const fixtureFileContents = new Map([
 function failStart(message) {
   process.stderr.write(`${message}\n`);
   process.exit(1);
+}
+
+function loadExpectedClientKey() {
+  const keyPath = process.env.REMOTE_SSH_CLIENT_KEY;
+  if (!keyPath) {
+    return null;
+  }
+
+  try {
+    const key = utils.parseKey(readFileSync(keyPath));
+    if (key instanceof Error || !key.isPrivateKey()) {
+      failStart('The SSH fixture test client key is invalid.');
+    }
+
+    return {
+      key,
+      publicBlob: key.getPublicSSH(),
+    };
+  } catch {
+    failStart('The SSH fixture could not load the test client key.');
+  }
 }
 
 function createHostKey() {
@@ -1052,20 +1078,56 @@ function createSessionServer() {
       client.on('error', () => {
       });
       client.on('authentication', (context) => {
-        if (context.method !== 'password') {
-          context.reject(['password']);
+        if (context.method === 'password') {
+          authenticationAttempts += 1;
+          const accepted = sameSecret(context.username, testUsername) &&
+            sameSecret(context.password, testPassword);
+          if (accepted) {
+            acceptedAuthentications += 1;
+            context.accept();
+          } else {
+            context.reject(['password']);
+          }
           return;
         }
 
-        authenticationAttempts += 1;
-        const accepted = sameSecret(context.username, testUsername) &&
-          sameSecret(context.password, testPassword);
-        if (accepted) {
-          acceptedAuthentications += 1;
-          context.accept();
-        } else {
-          context.reject(['password']);
+        if (context.method === 'publickey' && expectedClientKey !== null) {
+          authenticationAttempts += 1;
+          publicKeyAttemptCount += 1;
+          const accepted =
+            sameSecret(context.username, testUsername) &&
+            Buffer.isBuffer(context.key?.data) &&
+            context.key.data.equals(expectedClientKey.publicBlob);
+          if (!accepted) {
+            publicKeyMismatchCount += 1;
+            context.reject(['password', 'publickey']);
+            return;
+          }
+
+          if (!context.signature) {
+            context.accept();
+            return;
+          }
+
+          const verified = expectedClientKey.key.verify(
+            context.blob,
+            context.signature,
+            context.hashAlgo);
+          if (verified === true) {
+            acceptedPublicKeySignatureCount += 1;
+            acceptedAuthentications += 1;
+            context.accept();
+          } else {
+            publicKeySignatureFailureCount += 1;
+            context.reject(['password', 'publickey']);
+          }
+          return;
         }
+
+        context.reject(
+          expectedClientKey === null
+            ? ['password']
+            : ['password', 'publickey']);
       });
       client.on('ready', () => {
         client.on('session', (accept) => attachSession(accept()));
@@ -1121,6 +1183,10 @@ function writeStats() {
     type: 'stats',
     authenticationAttempts,
     acceptedAuthentications,
+    publicKeyAttemptCount,
+    publicKeyMismatchCount,
+    publicKeySignatureFailureCount,
+    acceptedPublicKeySignatureCount,
     connectionCount,
     activeConnections: clients.size,
     ptyCount,

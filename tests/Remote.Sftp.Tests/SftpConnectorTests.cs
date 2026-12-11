@@ -4,8 +4,9 @@ using Remote.Core.Connections;
 using Remote.Core.Security;
 using Remote.Security;
 using Remote.Sftp;
-using Renci.SshNet.Common;
-using Renci.SshNet.Messages.Transport;
+using VelaShell.Ssh.Channels;
+using VelaShell.Ssh.Diagnostics;
+using VelaShell.Ssh.Sftp;
 
 namespace Remote.Sftp.Tests;
 
@@ -15,21 +16,21 @@ public sealed class SftpConnectorTests
     [TestMethod]
     public void MapException_AuthenticationFailureRemainsAuthentication()
     {
-        var connector = CreateConnector();
+        var failure = new HostConnectionException(
+            HostConnectionError.Authentication,
+            "authentication failed");
 
-        var failure = connector.MapException(
-            new SshAuthenticationException("bad password"));
-
-        Assert.AreEqual(HostConnectionError.Authentication, failure.Error);
+        Assert.AreSame(failure, SftpConnector.MapException(failure));
     }
 
     [TestMethod]
     public void MapException_ConnectionLossRemainsNetwork()
     {
-        var connector = CreateConnector();
-
-        var failure = connector.MapException(
-            new SshConnectionException("connection lost", DisconnectReason.ConnectionLost));
+        var failure = SftpConnector.MapException(
+            new SshConnectionClosedException(
+                SshFailureReason.ClosedByPeer,
+                SshPhase.Open,
+                "connection lost"));
 
         Assert.AreEqual(HostConnectionError.Network, failure.Error);
     }
@@ -37,20 +38,42 @@ public sealed class SftpConnectorTests
     [TestMethod]
     public void MapException_SubsystemDenialIsProtocolNotPrivateKey()
     {
-        var connector = CreateConnector();
-
-        var failure = connector.MapException(
-            new SshException("Subsystem 'sftp' could not be executed."));
+        var failure = SftpConnector.MapException(
+            new SftpUnavailableException("Subsystem 'sftp' could not be executed.")
+            {
+                FailureKind = SftpUnavailableKind.SubsystemRejected,
+            });
 
         Assert.AreEqual(HostConnectionError.Protocol, failure.Error);
     }
 
     [TestMethod]
+    public void MapException_ChannelOpenDenialIsProtocol()
+    {
+        var failure = SftpConnector.MapException(
+            new SshChannelException(
+                SshFailureReason.ChannelOpenFailed,
+                "channel rejected"));
+
+        Assert.AreEqual(HostConnectionError.Protocol, failure.Error);
+    }
+
+    [TestMethod]
+    public void MapException_SftpHandshakeTimeoutIsTimeout()
+    {
+        var failure = SftpConnector.MapException(
+            new SftpUnavailableException("handshake paused")
+            {
+                FailureKind = SftpUnavailableKind.HandshakeTimeout,
+            });
+
+        Assert.AreEqual(HostConnectionError.Timeout, failure.Error);
+    }
+
+    [TestMethod]
     public void MapException_SocketFailureRemainsNetwork()
     {
-        var connector = CreateConnector();
-
-        var failure = connector.MapException(
+        var failure = SftpConnector.MapException(
             new SocketException((int)SocketError.ConnectionRefused));
 
         Assert.AreEqual(HostConnectionError.Network, failure.Error);
@@ -69,23 +92,4 @@ public sealed class SftpConnectorTests
         Assert.ThrowsExactly<ArgumentNullException>(
             () => SftpSession.ValidateDirectoryPath(null!));
     }
-
-    private static SftpConnector CreateConnector()
-    {
-        return new SftpConnector(
-            new NoSecrets(),
-            new HostKeyTrustService());
-    }
-
-    private sealed class NoSecrets : ISecretProvider
-    {
-        public ValueTask<SecretMaterial?> ResolveAsync(
-            SecretReference reference,
-            CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return ValueTask.FromResult<SecretMaterial?>(null);
-        }
-    }
-
 }

@@ -1,9 +1,13 @@
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using Remote.Core.Connections;
 using Remote.Core.Security;
 using Remote.Security;
-using Renci.SshNet;
-using Renci.SshNet.Common;
+using VelaShell.Ssh.Auth;
+using VelaShell.Ssh.Crypto;
+using VelaShell.Ssh.Diagnostics;
+using VelaShell.Ssh.Keys;
+using VelaShell.Ssh.Session;
 
 namespace Remote.Ssh;
 
@@ -28,173 +32,151 @@ public sealed class SshConnector
 
     public ValueTask<SshSession> ConnectAsync(
         SshConnectionSpec spec,
-        CancellationToken cancellationToken)
-    {
-        return ConnectAsync(spec, progress: null, cancellationToken);
-    }
+        CancellationToken cancellationToken) =>
+        ConnectAsync(spec, progress: null, cancellationToken);
 
     public async ValueTask<SshSession> ConnectAsync(
+        SshConnectionSpec spec,
+        IProgress<SshConnectionPhase>? progress,
+        CancellationToken cancellationToken) =>
+        new(await ConnectTransportAsync(spec, progress, cancellationToken).ConfigureAwait(false), spec.ConnectTimeout);
+
+    public async ValueTask<SshConnectionLease> ConnectTransportAsync(
         SshConnectionSpec spec,
         IProgress<SshConnectionPhase>? progress,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        await _trust.PrepareAsync(spec.Endpoint, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        await PrepareTrustAsync(spec.Endpoint, cancellationToken).ConfigureAwait(false);
 
-        for (var attempt = 0; attempt < 2; attempt++)
+        var credential = await CreateCredentialAsync(spec, cancellationToken).ConfigureAwait(false);
+        var policy = new SshHostKeyPolicy(_trust, spec.Endpoint, _hostKeyApprover, progress);
+        SshConnection? connection = null;
+        try
         {
-            var setup = await CreateClientAsync(spec, cancellationToken).ConfigureAwait(false);
-            HostKeyChallenge? rejectedChallenge = null;
-            Exception? hostKeyValidationFailure = null;
-            string? acceptedFingerprint = null;
-            setup.Client.HostKeyReceived += (_, args) =>
+            var algorithms = SshAlgorithmSet.Default;
+            var options = new SshConnectionOptions(spec.Username, spec.Endpoint.Host, spec.Endpoint.Port)
+            {
+                Credentials = [credential.Credential],
+                HostKeyPolicy = policy,
+                Algorithms = algorithms with
+                {
+                    KeyExchange = ApplyKeyExchangePolicy(algorithms.KeyExchange),
+                },
+                ConnectTimeout = spec.ConnectTimeout,
+                AuthenticationTimeout = spec.ConnectTimeout,
+                KeepAlive = new SshKeepAlivePolicy(spec.KeepAliveInterval),
+            };
+
+            progress?.Report(SshConnectionPhase.EstablishingTransport);
+            connection = await SshConnection.ConnectAsync(options, cancellationToken).ConfigureAwait(false);
+            var fingerprint = connection.HostKey.Sha256Fingerprint;
+            if (string.IsNullOrWhiteSpace(fingerprint))
+            {
+                throw new HostConnectionException(
+                    HostConnectionError.HostKeyVerificationUnavailable,
+                    "The server host key fingerprint is unavailable.");
+            }
+
+            var lease = new SshConnectionLease(
+                connection,
+                fingerprint,
+                credential.OwnedResource is null ? [] : [credential.OwnedResource]);
+            connection = null;
+            credential.OwnedResource = null;
+            return lease;
+        }
+        catch (Exception exception)
+        {
+            var cleanupFailures = new List<Exception>();
+            if (connection is not null)
             {
                 try
                 {
-                    progress?.Report(SshConnectionPhase.VerifyingHostKey);
-                    var evaluation = _trust.Evaluate(spec.Endpoint, args.HostKeyName, args.FingerPrintSHA256);
-                    args.CanTrust = evaluation.CanConnect;
-                    if (!evaluation.CanConnect)
-                    {
-                        Interlocked.Exchange(ref rejectedChallenge, evaluation.Challenge);
-                    }
-                    else
-                    {
-                        Volatile.Write(ref acceptedFingerprint, args.FingerPrintSHA256);
-                        progress?.Report(SshConnectionPhase.Authenticating);
-                    }
+                    await connection.DisposeAsync().ConfigureAwait(false);
                 }
-                catch (Exception exception)
+                catch (Exception cleanupFailure)
                 {
-                    args.CanTrust = false;
-                    Interlocked.Exchange(ref rejectedChallenge, null);
-                    Interlocked.CompareExchange(ref hostKeyValidationFailure, exception, null);
+                    cleanupFailures.Add(cleanupFailure);
                 }
-            };
-
-            try
-            {
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeout.CancelAfter(spec.ConnectTimeout);
-                progress?.Report(SshConnectionPhase.EstablishingTransport);
-                await setup.Client.ConnectAsync(timeout.Token).ConfigureAwait(false);
-                return new SshSession(setup.Client, setup.Disposables, Volatile.Read(ref acceptedFingerprint));
             }
-            catch (OperationCanceledException exception)
+
+            var ownedResource = credential.OwnedResource;
+            credential.OwnedResource = null;
+            if (ownedResource is not null)
             {
-                setup.Dispose();
-                if (cancellationToken.IsCancellationRequested)
+                try
                 {
-                    throw new OperationCanceledException(exception.Message, exception, cancellationToken);
+                    ownedResource.Dispose();
                 }
-
-                var validationFailure = Volatile.Read(ref hostKeyValidationFailure);
-                if (validationFailure is not null)
+                catch (Exception cleanupFailure)
                 {
-                    throw new HostConnectionException(
-                        HostConnectionError.HostKeyVerificationUnavailable,
-                        "The server host key could not be verified.",
-                        validationFailure);
+                    cleanupFailures.Add(cleanupFailure);
                 }
-
-                throw new HostConnectionException(
-                    HostConnectionError.Timeout,
-                    "SSH connection timed out.",
-                    exception);
             }
-            catch (Exception exception)
+
+            var failure = MapConnectFailure(exception, policy, cancellationToken);
+            if (cleanupFailures.Count == 0)
             {
-                setup.Dispose();
-                var validationFailure = Volatile.Read(ref hostKeyValidationFailure);
-                if (validationFailure is not null)
-                {
-                    throw new HostConnectionException(
-                        HostConnectionError.HostKeyVerificationUnavailable,
-                        "The server host key could not be verified.",
-                        validationFailure);
-                }
-
-                if (exception is SshOperationTimeoutException)
-                {
-                    throw new HostConnectionException(
-                        HostConnectionError.Timeout,
-                        "SSH connection timed out.",
-                        exception);
-                }
-
-                var challenge = Volatile.Read(ref rejectedChallenge);
-                if (challenge is null)
-                {
-                    throw MapException(exception);
-                }
-
-                if (attempt == 0 && _hostKeyApprover is not null)
-                {
-                    progress?.Report(SshConnectionPhase.AwaitingHostKeyDecision);
-                    var decision = await _hostKeyApprover
-                        .ApproveAsync(challenge, cancellationToken)
-                        .ConfigureAwait(false);
-                    if (decision == HostKeyDecision.Reject)
-                    {
-                        throw new HostKeyRejectedException(challenge, "The host key was rejected by the user.");
-                    }
-
-                    try
-                    {
-                        await _trust
-                            .ApplyDecisionAsync(challenge, decision, cancellationToken)
-                            .ConfigureAwait(false);
-                    }
-                    catch (Exception trustException) when (trustException is not OperationCanceledException)
-                    {
-                        throw new HostConnectionException(
-                            HostConnectionError.HostKeyVerificationUnavailable,
-                            "The host key decision could not be stored.",
-                            trustException);
-                    }
-
-                    continue;
-                }
-
-                throw new HostKeyRejectedException(
-                    challenge,
-                    "The host key is not trusted for this endpoint.");
+                throw failure;
             }
+
+            throw new AggregateException([failure, .. cleanupFailures]);
         }
-
-        throw new HostConnectionException(
-            HostConnectionError.HostKeyRejected,
-            "The host key could not be verified.");
     }
 
-    private async ValueTask<ClientSetup> CreateClientAsync(
+    private static IReadOnlyList<string> ApplyKeyExchangePolicy(
+        IReadOnlyList<string> algorithms)
+    {
+        var ordered = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var algorithm in algorithms)
+        {
+            ordered.Add(algorithm, false);
+        }
+
+        SshKeyExchangePolicy.Apply(ordered);
+        return [.. ordered.Keys];
+    }
+
+    private async ValueTask PrepareTrustAsync(
+        NetworkEndpoint endpoint,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _trust.PrepareAsync(endpoint, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            throw new HostConnectionException(
+                HostConnectionError.HostKeyVerificationUnavailable,
+                "The host key store could not be read.",
+                exception);
+        }
+    }
+
+    private async ValueTask<CredentialSetup> CreateCredentialAsync(
         SshConnectionSpec spec,
         CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
         switch (spec.Authentication)
         {
             case SshAuthentication.Password password:
             {
                 using var secret = await ResolveSecretAsync(password.Secret, cancellationToken).ConfigureAwait(false);
-                var method = new PasswordAuthenticationMethod(spec.Username, secret.CopyAsString());
-                var connectionInfo = new ConnectionInfo(
-                    spec.Endpoint.Host,
-                    spec.Endpoint.Port,
-                    spec.Username,
-                    method)
-                {
-                    Timeout = spec.ConnectTimeout,
-                };
-                SshKeyExchangePolicy.Apply(connectionInfo.KeyExchangeAlgorithms);
-                var client = new SshClient(connectionInfo)
-                {
-                    KeepAliveInterval = spec.KeepAliveInterval,
-                };
-                return new ClientSetup(client, []);
+                return new CredentialSetup(
+                    new PasswordCredential(secret.CopyAsString()),
+                    ownedResource: null);
             }
+
             case SshAuthentication.PrivateKey privateKey:
-                return await CreatePrivateKeyClientAsync(spec, privateKey, cancellationToken).ConfigureAwait(false);
+                return await CreatePrivateKeyCredentialAsync(privateKey, cancellationToken).ConfigureAwait(false);
+
             default:
                 throw new HostConnectionException(
                     HostConnectionError.Configuration,
@@ -202,41 +184,27 @@ public sealed class SshConnector
         }
     }
 
-    private async ValueTask<ClientSetup> CreatePrivateKeyClientAsync(
-        SshConnectionSpec spec,
+    private async ValueTask<CredentialSetup> CreatePrivateKeyCredentialAsync(
         SshAuthentication.PrivateKey privateKey,
         CancellationToken cancellationToken)
     {
         SecretMaterial? passphrase = null;
-        PrivateKeyFile? keyFile = null;
+        InMemorySshSigner? signer = null;
         try
         {
+            string? passphraseText = null;
             if (privateKey.Passphrase is { } passphraseReference)
             {
                 passphrase = await ResolveSecretAsync(passphraseReference, cancellationToken).ConfigureAwait(false);
-                keyFile = new PrivateKeyFile(privateKey.KeyFilePath, passphrase.CopyAsString());
-            }
-            else
-            {
-                keyFile = new PrivateKeyFile(privateKey.KeyFilePath);
+                passphraseText = passphrase.CopyAsString();
             }
 
-            var method = new PrivateKeyAuthenticationMethod(spec.Username, keyFile);
-            var connectionInfo = new ConnectionInfo(
-                spec.Endpoint.Host,
-                spec.Endpoint.Port,
-                spec.Username,
-                method)
-            {
-                Timeout = spec.ConnectTimeout,
-            };
-            SshKeyExchangePolicy.Apply(connectionInfo.KeyExchangeAlgorithms);
-            var client = new SshClient(connectionInfo)
-            {
-                KeepAliveInterval = spec.KeepAliveInterval,
-            };
-            var setup = new ClientSetup(client, [keyFile]);
-            keyFile = null;
+            signer = await SshPrivateKeyFile
+                .LoadAsync(privateKey.KeyFilePath, passphraseText, cancellationToken)
+                .ConfigureAwait(false);
+            var credential = new PublicKeyCredential(signer, privateKey.KeyFilePath);
+            var setup = new CredentialSetup(credential, signer);
+            signer = null;
             return setup;
         }
         catch (OperationCanceledException)
@@ -253,13 +221,13 @@ public sealed class SshConnector
         finally
         {
             passphrase?.Dispose();
-            keyFile?.Dispose();
+            signer?.Dispose();
         }
     }
 
     private static bool IsPrivateKeyLoadFailure(Exception exception) =>
-        exception is IOException or UnauthorizedAccessException or SshException or ArgumentException or
-            NotSupportedException or System.Security.Cryptography.CryptographicException;
+        exception is SshPrivateKeyException or IOException or UnauthorizedAccessException or
+            ArgumentException or NotSupportedException or CryptographicException;
 
     private async ValueTask<SecretMaterial> ResolveSecretAsync(
         SecretReference reference,
@@ -271,6 +239,61 @@ public sealed class SshConnector
             "The referenced SSH credential is unavailable.");
     }
 
+    private Exception MapConnectFailure(
+        Exception exception,
+        SshHostKeyPolicy policy,
+        CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return new OperationCanceledException(
+                exception.Message,
+                exception,
+                cancellationToken);
+        }
+
+        if (exception is HostConnectionException or HostKeyRejectedException)
+        {
+            return exception;
+        }
+
+        if (FindHostConnectionException(exception) is { } hostConnectionException)
+        {
+            return hostConnectionException;
+        }
+
+        if (exception is SshConnectException
+            {
+                Reason: SshFailureReason.HostKeyRejected or SshFailureReason.HostKeyChanged,
+            } && policy.RejectedChallenge is { } challenge)
+        {
+            return new HostKeyRejectedException(challenge, policy.RejectionMessage);
+        }
+
+        if (exception is OperationCanceledException)
+        {
+            return new HostConnectionException(
+                HostConnectionError.Timeout,
+                "SSH connection timed out.",
+                exception);
+        }
+
+        return MapException(exception);
+    }
+
+    private static HostConnectionException? FindHostConnectionException(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is HostConnectionException hostConnectionException)
+            {
+                return hostConnectionException;
+            }
+        }
+
+        return null;
+    }
+
     private HostConnectionException MapException(Exception exception)
     {
         var detail = _redactor.RedactForLog(exception);
@@ -280,34 +303,47 @@ public sealed class SshConnector
                 HostConnectionError.Authentication,
                 "SSH authentication failed.",
                 exception),
-            SshPassPhraseNullOrEmptyException => new HostConnectionException(
+            SshPrivateKeyException => new HostConnectionException(
                 HostConnectionError.PrivateKey,
-                "The private key passphrase is missing or invalid.",
+                "The private key could not be loaded.",
                 exception),
-            PlatformNotSupportedException or
-                System.Security.Cryptography.CryptographicException => new HostConnectionException(
-                    HostConnectionError.Protocol,
-                    "The SSH key exchange is unavailable on this platform.",
-                    exception),
-            SocketException => new HostConnectionException(
+            SshConnectException connect => MapConnectException(connect, detail),
+            SshConnectionClosedException => new HostConnectionException(
                 HostConnectionError.Network,
-                "The SSH endpoint could not be reached.",
+                "The SSH connection closed during negotiation.",
                 exception),
-            SshConnectionException => new HostConnectionException(
-                HostConnectionError.Network,
+            SshNegotiationException or SshProtocolException => new HostConnectionException(
+                HostConnectionError.Protocol,
                 detail,
                 exception),
+            SshException { Reason: SshFailureReason.Timeout or SshFailureReason.TcpTimeout } =>
+                new HostConnectionException(
+                    HostConnectionError.Timeout,
+                    "SSH connection timed out.",
+                    exception),
             SshException => new HostConnectionException(
                 HostConnectionError.Protocol,
                 detail,
                 exception),
-            IOException => new HostConnectionException(
+            SocketException => new HostConnectionException(
+                HostConnectionError.Network,
+                "The SSH endpoint could not be reached.",
+                exception),
+            IOException or UnauthorizedAccessException => new HostConnectionException(
                 HostConnectionError.PrivateKey,
                 "The private key could not be read.",
                 exception),
-            UnauthorizedAccessException => new HostConnectionException(
-                HostConnectionError.PrivateKey,
-                "Access to the private key was denied.",
+            PlatformNotSupportedException => new HostConnectionException(
+                HostConnectionError.Protocol,
+                "The SSH key exchange is unavailable on this platform.",
+                exception),
+            ArgumentException or NotSupportedException => new HostConnectionException(
+                HostConnectionError.Configuration,
+                "The SSH connection settings are invalid.",
+                exception),
+            CryptographicException => new HostConnectionException(
+                HostConnectionError.Protocol,
+                "The SSH key exchange is unavailable on this platform.",
                 exception),
             _ => new HostConnectionException(
                 HostConnectionError.Network,
@@ -316,19 +352,80 @@ public sealed class SshConnector
         };
     }
 
-    private sealed class ClientSetup(SshClient client, IReadOnlyList<IDisposable> disposables) : IDisposable
-    {
-        public SshClient Client { get; } = client;
-
-        public IReadOnlyList<IDisposable> Disposables { get; } = disposables;
-
-        public void Dispose()
+    private static HostConnectionException MapConnectException(
+        SshConnectException exception,
+        string detail) =>
+        exception.Reason switch
         {
-            Client.Dispose();
-            foreach (var disposable in Disposables)
-            {
-                disposable.Dispose();
-            }
-        }
+            SshFailureReason.Timeout or SshFailureReason.TcpTimeout =>
+                new HostConnectionException(
+                    HostConnectionError.Timeout,
+                    "SSH connection timed out.",
+                    exception),
+            SshFailureReason.DnsFailure or
+                SshFailureReason.TcpRefused or
+                SshFailureReason.TcpUnreachable or
+                SshFailureReason.ProxyUnreachable or
+                SshFailureReason.ProxyRefused or
+                SshFailureReason.ProxyAuthRequired or
+                SshFailureReason.ProxyAuthFailed or
+                SshFailureReason.TlsFailed or
+                SshFailureReason.ClosedByPeer or
+                SshFailureReason.Disconnected or
+                SshFailureReason.KeepAliveTimeout =>
+                new HostConnectionException(
+                    HostConnectionError.Network,
+                    detail,
+                    exception),
+            SshFailureReason.AuthenticationMethodExhausted or
+                SshFailureReason.TwoFactorRequired or
+                SshFailureReason.PasswordExpired =>
+                new HostConnectionException(
+                    HostConnectionError.Authentication,
+                    "SSH authentication failed.",
+                    exception),
+            SshFailureReason.KeyFileUnreadable or
+                SshFailureReason.KeyFormatInvalid or
+                SshFailureReason.KeyPassphraseRequired or
+                SshFailureReason.KeyPassphraseIncorrect or
+                SshFailureReason.KeyMismatch =>
+                new HostConnectionException(
+                    HostConnectionError.PrivateKey,
+                    "The private key could not be loaded.",
+                    exception),
+            SshFailureReason.HostKeyRejected or SshFailureReason.HostKeyChanged =>
+                new HostConnectionException(
+                    HostConnectionError.HostKeyRejected,
+                    "The SSH server host key was rejected.",
+                    exception),
+            SshFailureReason.HostKeyStoreFailed =>
+                new HostConnectionException(
+                    HostConnectionError.HostKeyVerificationUnavailable,
+                    "The host key decision could not be stored.",
+                    exception),
+            SshFailureReason.InvalidConfiguration =>
+                new HostConnectionException(
+                    HostConnectionError.Configuration,
+                    "The SSH connection settings are invalid.",
+                    exception),
+            SshFailureReason.NegotiationFailed or
+                SshFailureReason.NotAnSshServer or
+                SshFailureReason.VersionMismatch or
+                SshFailureReason.ProtocolError =>
+                new HostConnectionException(
+                    HostConnectionError.Protocol,
+                    detail,
+                    exception),
+            _ => new HostConnectionException(
+                HostConnectionError.Network,
+                detail,
+                exception),
+        };
+
+    private sealed class CredentialSetup(SshCredential credential, IDisposable? ownedResource)
+    {
+        public SshCredential Credential { get; } = credential;
+
+        public IDisposable? OwnedResource { get; set; } = ownedResource;
     }
 }

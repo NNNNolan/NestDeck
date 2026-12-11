@@ -78,10 +78,7 @@ public static class RemoteServiceRegistration
                 provider.GetService<TimeProvider>() ?? TimeProvider.System));
         services.AddSingleton<RdpSessionFactory>(static provider =>
             new RdpSessionFactory(
-                provider.GetRequiredService<ISecretStore>(),
-                new Lazy<RdpNativeModule>(
-                    static () => RdpNativeModule.Prepare(),
-                    LazyThreadSafetyMode.ExecutionAndPublication)));
+                provider.GetRequiredService<ISecretStore>()));
         services.AddSingleton<ImportEngine>();
         services.AddSingleton<HostLibraryService>(static provider => new HostLibraryService(
             provider.GetRequiredService<IHostStore>(),

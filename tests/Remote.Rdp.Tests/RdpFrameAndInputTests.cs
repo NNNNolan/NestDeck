@@ -1,6 +1,6 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Remote.Rdp;
-using Remote.Rdp.Native;
+using Remote.Rdp.Tests.Fakes;
 
 namespace Remote.Rdp.Tests;
 
@@ -10,176 +10,161 @@ public sealed class RdpFrameAndInputTests
     [TestMethod]
     public async Task CopyFrame_CopiesFullBgra32FrameIntoCallerBuffer()
     {
-        var fixture = RdpTestFixtures.CreateConnectedSession();
-        fixture.Native.EmitFrame();
-        try
-        {
-            var destination = new byte[48];
+        await using var fixture =
+            await RdpTestFixtures.CreateConnectedSessionAsync();
+        var frame = await RaiseFrameAsync(fixture, 4, 3, 0xA5);
+        var destination = new byte[48];
 
-            var result = fixture.Session.CopyFrame(destination, 16);
+        var result = fixture.Session.CopyFrame(destination, 16);
 
-            Assert.AreEqual(RdpOperationStatus.Ok, result.Status);
-            Assert.AreEqual(4, result.Frame!.Value.Width);
-            Assert.AreEqual(3, result.Frame.Value.Height);
-            Assert.IsTrue(destination.All(value => value == 0xA5));
-            Assert.AreEqual(new RdpNativeRect(0, 0, 4, 3), fixture.Native.LastCopyRegion);
-            Assert.AreEqual(16, fixture.Native.LastCopyStride);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
+        Assert.AreEqual(RdpOperationStatus.Ok, result.Status);
+        Assert.AreEqual(frame with { DirtyRegion = result.Frame!.Value.DirtyRegion }, result.Frame);
+        Assert.AreEqual(4, result.Frame!.Value.Width);
+        Assert.AreEqual(3, result.Frame.Value.Height);
+        Assert.IsTrue(destination.All(value => value == 0xA5));
     }
 
     [TestMethod]
     public async Task CopyFrame_ChecksStrideAndLastRowRatherThanHeightTimesStride()
     {
-        var fixture = RdpTestFixtures.CreateConnectedSession();
-        fixture.Native.EmitFrame();
-        try
-        {
-            Assert.AreEqual(
-                RdpOperationStatus.BufferTooSmall,
-                fixture.Session.CopyFrame(new byte[19], 12, new RdpPixelRect(0, 0, 2, 2)).Status);
-            Assert.AreEqual(0, fixture.Native.CopyFrameCalls);
+        await using var fixture =
+            await RdpTestFixtures.CreateConnectedSessionAsync();
+        await RaiseFrameAsync(fixture, 4, 3, 0xA5);
 
-            Assert.AreEqual(
-                RdpOperationStatus.BufferTooSmall,
-                fixture.Session.CopyFrame(new byte[20], 7, new RdpPixelRect(0, 0, 2, 2)).Status);
-            Assert.AreEqual(0, fixture.Native.CopyFrameCalls);
-
-            var result = fixture.Session.CopyFrame(
+        Assert.AreEqual(
+            RdpOperationStatus.BufferTooSmall,
+            fixture.Session.CopyFrame(
+                new byte[19],
+                12,
+                new RdpPixelRect(0, 0, 2, 2)).Status);
+        Assert.AreEqual(
+            RdpOperationStatus.BufferTooSmall,
+            fixture.Session.CopyFrame(
+                new byte[20],
+                7,
+                new RdpPixelRect(0, 0, 2, 2)).Status);
+        Assert.AreEqual(
+            RdpOperationStatus.Ok,
+            fixture.Session.CopyFrame(
                 new byte[20],
                 12,
-                new RdpPixelRect(0, 0, 2, 2));
-            Assert.AreEqual(RdpOperationStatus.Ok, result.Status);
-            Assert.AreEqual(1, fixture.Native.CopyFrameCalls);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
+                new RdpPixelRect(0, 0, 2, 2)).Status);
     }
 
     [TestMethod]
     public async Task CopyFrame_RejectsOutOfBoundsAndOverflowingRectangles()
     {
-        var fixture = RdpTestFixtures.CreateConnectedSession();
-        fixture.Native.EmitFrame();
-        try
-        {
-            Assert.AreEqual(
-                RdpOperationStatus.InvalidArgument,
-                fixture.Session.CopyFrame(
-                    new byte[64],
-                    16,
-                    new RdpPixelRect(3, 0, 2, 1)).Status);
-            var overflow = Assert.Throws<ArgumentOutOfRangeException>(
-                () => new RdpPixelRect(int.MaxValue, 0, 2, 1));
-            Assert.AreEqual("width", overflow.ParamName);
-            var negativeY = Assert.Throws<ArgumentOutOfRangeException>(
-                () => new RdpPixelRect(0, -1, 1, 1));
-            Assert.AreEqual("y", negativeY.ParamName);
-            Assert.AreEqual(0, fixture.Native.CopyFrameCalls);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
+        await using var fixture =
+            await RdpTestFixtures.CreateConnectedSessionAsync();
+        await RaiseFrameAsync(fixture, 4, 3, 0xA5);
+
+        Assert.AreEqual(
+            RdpOperationStatus.InvalidArgument,
+            fixture.Session.CopyFrame(
+                new byte[64],
+                16,
+                new RdpPixelRect(3, 0, 2, 1)).Status);
+        var overflow = Assert.Throws<ArgumentOutOfRangeException>(
+            () => new RdpPixelRect(int.MaxValue, 0, 2, 1));
+        Assert.AreEqual("width", overflow.ParamName);
+        var negativeY = Assert.Throws<ArgumentOutOfRangeException>(
+            () => new RdpPixelRect(0, -1, 1, 1));
+        Assert.AreEqual("y", negativeY.ParamName);
     }
 
     [TestMethod]
     public async Task CopyFrame_DropsStaleExpectedGenerationAndSerial()
     {
-        var fixture = RdpTestFixtures.CreateConnectedSession();
-        fixture.Native.EmitFrame(generation: 2, serial: 3);
-        try
-        {
-            var frame = fixture.Session.LatestFrame!.Value;
-            var stale = frame with { Generation = 1 };
+        await using var fixture =
+            await RdpTestFixtures.CreateConnectedSessionAsync();
+        await RaiseFrameAsync(fixture, 4, 3, 0xA5);
+        var frame = fixture.Session.LatestFrame!.Value;
+        var stale = frame with { Serial = frame.Serial - 1 };
 
-            var result = fixture.Session.CopyFrame(
+        Assert.AreEqual(
+            RdpOperationStatus.StaleFrame,
+            fixture.Session.CopyFrame(
                 new byte[48],
                 16,
-                expectedFrame: stale);
-
-            Assert.AreEqual(RdpOperationStatus.StaleFrame, result.Status);
-            Assert.AreEqual(0, fixture.Native.CopyFrameCalls);
-
-            var current = fixture.Session.CopyFrame(
+                expectedFrame: stale).Status);
+        Assert.AreEqual(
+            RdpOperationStatus.Ok,
+            fixture.Session.CopyFrame(
                 new byte[48],
                 16,
-                expectedFrame: frame);
-            Assert.AreEqual(RdpOperationStatus.Ok, current.Status);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
+                expectedFrame: frame).Status);
     }
 
     [TestMethod]
-    public async Task CopyFrame_ReturnsStaleWhenANewerNativeFrameArrivesDuringCopy()
+    public async Task FrameMetadata_IncrementsSerialAndReplacesTheBufferOnResize()
     {
-        var fixture = RdpTestFixtures.CreateConnectedSession();
-        fixture.Native.EmitFrame(generation: 1, serial: 1);
-        fixture.Native.DuringCopy = () => fixture.Native.EmitFrame(generation: 1, serial: 2);
-        try
-        {
-            var result = fixture.Session.CopyFrame(new byte[48], 16);
+        await using var fixture =
+            await RdpTestFixtures.CreateConnectedSessionAsync();
+        var first = await RaiseFrameAsync(fixture, 4, 3, 0x11);
+        var second = await RaiseFrameAsync(fixture, 6, 5, 0x22);
 
-            Assert.AreEqual(RdpOperationStatus.StaleFrame, result.Status);
-            Assert.AreEqual(2UL, fixture.Session.LatestFrame!.Value.Serial);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
+        Assert.AreEqual(first.Generation + 1, second.Generation);
+        Assert.AreEqual(first.Serial + 1, second.Serial);
+        Assert.AreEqual(6, fixture.Session.LatestFrame!.Value.Width);
+        Assert.AreEqual(5, fixture.Session.LatestFrame.Value.Height);
+        Assert.AreEqual(24, fixture.Session.LatestFrame.Value.Stride);
+        var destination = new byte[120];
+        Assert.AreEqual(
+            RdpOperationStatus.Ok,
+            fixture.Session.CopyFrame(destination, 24).Status);
+        Assert.IsTrue(destination.All(value => value == 0x22));
     }
 
     [TestMethod]
-    public async Task FrameMetadata_DropsLateGenerationsAndDuplicates()
+    public async Task CopyFrame_ConcurrentFrameUpdatesReturnOneConsistentSnapshot()
     {
-        var fixture = RdpTestFixtures.CreateConnectedSession();
-        var frames = new List<RdpFrameInfo>();
-        fixture.Session.FrameUpdated += frames.Add;
-        try
+        await using var fixture =
+            await RdpTestFixtures.CreateConnectedSessionAsync();
+        await RaiseFrameAsync(fixture, 8, 6, 0x11);
+        var producer = Task.Run(() =>
         {
-            fixture.Native.EmitFrame(generation: 2, serial: 1);
-            fixture.Native.EmitFrame(generation: 1, serial: 9);
-            fixture.Native.EmitFrame(generation: 2, serial: 1);
-            fixture.Native.EmitFrame(generation: 2, serial: 2);
+            for (var index = 0; index < 200; index++)
+            {
+                fixture.Managed.SetFrame(
+                    8,
+                    6,
+                    index % 2 == 0 ? (byte)0x22 : (byte)0x33);
+            }
+        });
 
-            Assert.AreEqual(2, frames.Count);
-            Assert.AreEqual(1UL, frames[0].Serial);
-            Assert.AreEqual(2UL, frames[1].Serial);
-            Assert.AreEqual(2UL, fixture.Session.LatestFrame!.Value.Serial);
-        }
-        finally
+        for (var index = 0; index < 400; index++)
         {
-            await fixture.Session.DisposeAsync();
+            var destination = new byte[8 * 6 * 4];
+            var result = fixture.Session.CopyFrame(destination, 8 * 4);
+
+            Assert.AreEqual(RdpOperationStatus.Ok, result.Status);
+            var pixel = destination[0];
+            Assert.IsTrue(
+                destination.All(value => value == pixel),
+                "CopyFrame returned a partially updated buffer.");
         }
+
+        await producer.WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     [TestMethod]
-    public async Task InvalidFrameFormat_BecomesObservableTerminalFailure()
+    public async Task InvalidFrameSize_BecomesObservableTerminalFailure()
     {
-        var fixture = RdpTestFixtures.CreateConnectedSession();
+        await using var fixture =
+            await RdpTestFixtures.CreateConnectedSessionAsync();
         RdpSessionFault? fault = null;
-        fixture.Session.Faulted += value => fault = value;
-        try
-        {
-            fixture.Native.EmitFrame(format: 99);
+        var faulted = new TaskCompletionSource<RdpSessionFault>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Session.Faulted += value => faulted.TrySetResult(value);
 
-            var terminal = await fixture.Session.Completion.WaitAsync(TimeSpan.FromSeconds(1));
-            Assert.AreEqual(RdpSessionState.Failed, terminal.State);
-            Assert.IsNotNull(terminal.Failure);
-            Assert.IsNotNull(fault);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
+        fixture.Managed.SetFrame(0, 0);
+
+        var terminal = await fixture.Session.Completion
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        fault = await faulted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.AreEqual(RdpSessionState.Failed, terminal.State);
+        Assert.IsNotNull(terminal.Failure);
+        Assert.IsNotNull(fault);
     }
 
     [TestMethod]
@@ -198,68 +183,130 @@ public sealed class RdpFrameAndInputTests
     }
 
     [TestMethod]
-    public async Task QueueInput_MapsNotStartedNotConnectedQueueFullCancelledAndDisposed()
+    public async Task QueueInput_MapsNotStartedNotConnectedCancelledAndDisposed()
     {
-        var fixture = RdpTestFixtures.CreateSession();
+        var entered = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var factory = new FakeRdpManagedSessionFactory();
+        factory.ConnectHandler = async (_, _, cancellationToken) =>
+        {
+            entered.TrySetResult();
+            await release.Task
+                .WaitAsync(cancellationToken)
+                .ConfigureAwait(false);
+            return factory.CreateConnection();
+        };
+        var fixture = RdpTestFixtures.CreateSession(factory: factory);
         var keyboard = RdpInputEvent.Keyboard(0x1E, RdpKeyboardFlags.None);
         try
         {
-            Assert.AreEqual(RdpOperationStatus.NotStarted, fixture.Session.QueueInput(keyboard));
+            Assert.AreEqual(
+                RdpOperationStatus.NotStarted,
+                fixture.Session.QueueInput(keyboard));
             fixture.Session.Start();
-            Assert.AreEqual(RdpOperationStatus.NotConnected, fixture.Session.QueueInput(keyboard));
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.AreEqual(RdpSessionState.Connecting, fixture.Session.State);
+            Assert.AreEqual(
+                RdpOperationStatus.NotConnected,
+                fixture.Session.QueueInput(keyboard));
 
-            fixture.Native.EmitConnected();
-            fixture.Native.QueueInputStatus = RdpNativeStatus.QueueFull;
-            Assert.AreEqual(RdpOperationStatus.QueueFull, fixture.Session.QueueInput(keyboard));
+            release.TrySetResult();
+            await fixture.WaitForStateAsync(RdpSessionState.Connected);
+            Assert.AreEqual(
+                RdpOperationStatus.Ok,
+                fixture.Session.QueueInput(keyboard));
+            await fixture.Managed.WaitForInputEventsAsync(1);
 
             fixture.Session.Cancel(RdpCancelReason.User);
-            Assert.AreEqual(RdpOperationStatus.Cancelled, fixture.Session.QueueInput(keyboard));
-
-            fixture.Native.EmitStatus(
-                (uint)RdpNativeConnectionState.Cancelled,
-                (uint)RdpCancelReason.User,
-                16,
-                null);
-            Assert.AreEqual(RdpOperationStatus.Cancelled, fixture.Session.QueueInput(keyboard));
+            Assert.AreEqual(
+                RdpOperationStatus.Cancelled,
+                fixture.Session.QueueInput(keyboard));
         }
         finally
         {
+            release.TrySetResult();
             await fixture.Session.DisposeAsync();
         }
 
-        Assert.AreEqual(RdpOperationStatus.Disposed, fixture.Session.QueueInput(keyboard));
+        Assert.AreEqual(
+            RdpOperationStatus.Disposed,
+            fixture.Session.QueueInput(keyboard));
     }
 
     [TestMethod]
     public async Task QueueInput_UsesLatestFrameForPointerBounds()
     {
-        var fixture = RdpTestFixtures.CreateConnectedSession();
-        try
-        {
-            Assert.AreEqual(
-                RdpOperationStatus.NotConnected,
-                fixture.Session.QueueInput(
-                    RdpInputEvent.Mouse(1, 1, RdpMouseFlags.Move)));
+        await using var fixture =
+            await RdpTestFixtures.CreateConnectedSessionAsync();
+        await WaitForInitialFrameAsync(fixture);
+        Assert.AreEqual(
+            RdpOperationStatus.InvalidArgument,
+            fixture.Session.QueueInput(
+                RdpInputEvent.Mouse(4, 2, RdpMouseFlags.Move)));
 
-            fixture.Native.EmitFrame(width: 4, height: 3);
-            Assert.AreEqual(
-                RdpOperationStatus.Ok,
-                fixture.Session.QueueInput(
-                    RdpInputEvent.Mouse(3, 2, RdpMouseFlags.Move)));
-            Assert.AreEqual(
-                RdpOperationStatus.InvalidArgument,
-                fixture.Session.QueueInput(
-                    RdpInputEvent.Mouse(4, 2, RdpMouseFlags.Move)));
-            Assert.AreEqual(
-                RdpOperationStatus.InvalidArgument,
-                fixture.Session.QueueInput(
-                    RdpInputEvent.Mouse(1, 3, RdpMouseFlags.Move)));
-            Assert.AreEqual(new RdpNativeInputEvent(RdpInputType.Mouse, 0x0800, 0, 3, 2), fixture.Native.LastInput);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
+        await RaiseFrameAsync(fixture, 6, 5, 0xA5);
+        Assert.AreEqual(
+            RdpOperationStatus.Ok,
+            fixture.Session.QueueInput(
+                RdpInputEvent.Mouse(5, 4, RdpMouseFlags.Move)));
+        Assert.AreEqual(
+            RdpOperationStatus.InvalidArgument,
+            fixture.Session.QueueInput(
+                RdpInputEvent.Mouse(6, 4, RdpMouseFlags.Move)));
+        Assert.AreEqual(
+            RdpOperationStatus.InvalidArgument,
+            fixture.Session.QueueInput(
+                RdpInputEvent.Mouse(5, 5, RdpMouseFlags.Move)));
+        await fixture.Managed.WaitForInputEventsAsync(1);
+        Assert.AreEqual(
+            ((uint)RdpMouseFlags.Move, 5u, 4u),
+            fixture.Managed.MouseEvents[0]);
+    }
+
+    [TestMethod]
+    public async Task QueueInput_MapsKeyboardUnicodeAndExtendedMouseEvents()
+    {
+        await using var fixture =
+            await RdpTestFixtures.CreateConnectedSessionAsync();
+        await RaiseFrameAsync(fixture, 4, 3, 0xA5);
+
+        Assert.AreEqual(
+            RdpOperationStatus.Ok,
+            fixture.Session.QueueInput(
+                RdpInputEvent.Keyboard(
+                    0x53,
+                    RdpKeyboardFlags.Extended | RdpKeyboardFlags.Release)));
+        Assert.AreEqual(
+            RdpOperationStatus.Ok,
+            fixture.Session.QueueInput(
+                RdpInputEvent.Unicode('中', RdpKeyboardFlags.None)));
+        Assert.AreEqual(
+            RdpOperationStatus.Ok,
+            fixture.Session.QueueInput(
+                RdpInputEvent.Unicode('中', RdpKeyboardFlags.Release)));
+        Assert.AreEqual(
+            RdpOperationStatus.Ok,
+            fixture.Session.QueueInput(
+                RdpInputEvent.ExtendedMouse(
+                    2,
+                    1,
+                    RdpExtendedMouseFlags.Button1 |
+                    RdpExtendedMouseFlags.Button2 |
+                    RdpExtendedMouseFlags.Down)));
+
+        await fixture.Managed.WaitForInputEventsAsync(4);
+        Assert.AreEqual((0x153u, false), fixture.Managed.Keys.Single());
+        Assert.AreEqual(2, fixture.Managed.UnicodeKeys.Count);
+        Assert.AreEqual((0x4E2Du, true), fixture.Managed.UnicodeKeys[0]);
+        Assert.AreEqual((0x4E2Du, false), fixture.Managed.UnicodeKeys[1]);
+        Assert.AreEqual(
+            ((uint)RdpExtendedMouseFlags.Button1 |
+             (uint)RdpExtendedMouseFlags.Button2 |
+             (uint)RdpExtendedMouseFlags.Down, 2u, 1u),
+            fixture.Managed.ExtendedMouseEvents.Single());
+        Assert.AreEqual(0, fixture.Managed.MouseEvents.Count);
     }
 
     [TestMethod]
@@ -284,5 +331,51 @@ public sealed class RdpFrameAndInputTests
             () => RdpInputEvent.Mouse(-1, 0, RdpMouseFlags.Move));
         Assert.Throws<ArgumentOutOfRangeException>(
             () => RdpInputEvent.Mouse(65536, 0, RdpMouseFlags.Move));
+    }
+
+    private static async Task<RdpFrameInfo> RaiseFrameAsync(
+        RdpSessionFixture fixture,
+        int width,
+        int height,
+        byte pixel)
+    {
+        var initial = await WaitForInitialFrameAsync(fixture);
+        var completion = new TaskCompletionSource<RdpFrameInfo>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnFrame(RdpFrameInfo frame)
+        {
+            if (frame.Serial > initial.Serial)
+            {
+                completion.TrySetResult(frame);
+            }
+        }
+
+        fixture.Session.FrameUpdated += OnFrame;
+        try
+        {
+            fixture.Managed.SetFrame(width, height, pixel);
+            return await completion.Task
+                .WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            fixture.Session.FrameUpdated -= OnFrame;
+        }
+    }
+
+    private static async Task<RdpFrameInfo> WaitForInitialFrameAsync(
+        RdpSessionFixture fixture)
+    {
+        using var cancellation = new CancellationTokenSource(
+            TimeSpan.FromSeconds(5));
+        while (true)
+        {
+            if (fixture.Session.LatestFrame is { } frame)
+            {
+                return frame;
+            }
+
+            await Task.Delay(10, cancellation.Token);
+        }
     }
 }

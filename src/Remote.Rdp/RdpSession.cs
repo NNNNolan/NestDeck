@@ -1,12 +1,16 @@
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
+using System.Text;
+using System.Threading.Channels;
+using Remote.Core.Connections;
 using Remote.Core.Security;
-using Remote.Rdp.Native;
+using VelaShell.Rdp;
 
 namespace Remote.Rdp;
 
 /// <summary>
-/// Owns one native RDP session and all managed callback and library lifetimes.
+/// Owns one managed VelaShell RDP session and adapts it to the application contract.
 /// </summary>
 public sealed partial class RdpSession : IAsyncDisposable
 {
@@ -15,46 +19,56 @@ public sealed partial class RdpSession : IAsyncDisposable
 
     private readonly object _gate = new();
     private readonly RdpConnectionPlan _plan;
-    private readonly IRdpNativeBridge _bridge;
-    private readonly IRdpNativeSession _native;
-    private readonly bool _ownsBridge;
+    private readonly IRdpManagedSessionFactory _managedFactory;
+    private readonly byte[] _loginSecret;
+    private readonly byte[]? _gatewaySecret;
     private readonly TimeSpan _certificateVerificationTimeout;
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly Channel<RdpInputEvent> _inputQueue;
+    private readonly SemaphoreSlim _frameSignal = new(0);
     private readonly TaskCompletionSource<RdpSessionStatus> _completion =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly TaskCompletionSource _nativeCallsDrained =
-        new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private RdpFrameInfo? _latestFrame;
-    private RdpSessionStatus? _terminal;
-    private Task? _disposeTask;
+    private IRdpSession? _managed;
     private RdpCertificateVerifier? _certificateVerifier;
-    private CertificateWaiter? _pendingCertificate;
+    private CancellationTokenSource? _pendingCertificateCancellation;
+    private CancellationTokenSource? _connectCancellation;
+    private CancellationTokenSource? _inputCancellation;
+    private Task? _startTask;
+    private Task? _inputWorker;
+    private Task? _frameWorker;
+    private Task? _disposeTask;
+    private Action<string>? _managedAbort;
+    private RdpFrameInfo? _latestFrame;
+    private byte[]? _frameBuffer;
+    private int _frameWidth;
+    private int _frameHeight;
+    private ulong _frameGeneration;
+    private ulong _frameSerial;
+    private RdpSessionStatus? _terminal;
     private RdpSessionState _state = RdpSessionState.Created;
     private RdpCancelReason _cancelReason;
+    private int _framePending;
+    private int _frameWorkerRunning;
+    private Func<bool>? _supportsFileClipboard;
     private bool _started;
-    private bool _nativeStartCompleted;
     private bool _cancelRequested;
     private bool _closing;
     private bool _disposed;
-    private int _inFlightNativeCalls;
     private AggregateException? _faultNotificationFailures;
 
     /// <summary>
-    /// Creates a session and performs native loading, preflight, and secret transfer synchronously.
+    /// Creates an unstarted managed RDP session.
     /// </summary>
     public RdpSession(
         RdpConnectionPlan plan,
         SecretMaterial loginSecret,
-        SecretMaterial? gatewaySecret = null,
-        string? nativeLibraryPath = null)
+        SecretMaterial? gatewaySecret = null)
         : this(
             plan,
             loginSecret,
             gatewaySecret,
-            nativeLibraryPath,
-            static path => NativeRdpBridge.Load(path),
-            preflightBridge: true,
-            ownsBridge: true)
+            VelaRdpManagedSessionFactory.Instance)
     {
     }
 
@@ -62,32 +76,12 @@ public sealed partial class RdpSession : IAsyncDisposable
         RdpConnectionPlan plan,
         SecretMaterial loginSecret,
         SecretMaterial? gatewaySecret,
-        string? nativeLibraryPath,
-        Func<string?, IRdpNativeBridge> bridgeFactory)
-        : this(
-            plan,
-            loginSecret,
-            gatewaySecret,
-            nativeLibraryPath,
-            bridgeFactory,
-            preflightBridge: true,
-            ownsBridge: true)
-    {
-    }
-
-    internal RdpSession(
-        RdpConnectionPlan plan,
-        SecretMaterial loginSecret,
-        SecretMaterial? gatewaySecret,
-        string? nativeLibraryPath,
-        Func<string?, IRdpNativeBridge> bridgeFactory,
-        bool preflightBridge,
-        bool ownsBridge,
+        IRdpManagedSessionFactory managedFactory,
         TimeSpan? certificateVerificationTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(loginSecret);
-        ArgumentNullException.ThrowIfNull(bridgeFactory);
+        ArgumentNullException.ThrowIfNull(managedFactory);
 
         var certificateTimeout =
             certificateVerificationTimeout ?? DefaultCertificateVerificationTimeout;
@@ -115,95 +109,43 @@ public sealed partial class RdpSession : IAsyncDisposable
         }
 
         _plan = plan;
-        _ownsBridge = ownsBridge;
+        _managedFactory = managedFactory;
         _certificateVerificationTimeout = certificateTimeout;
-        var bridge = bridgeFactory(nativeLibraryPath);
+        _loginSecret = loginSecret.CopyBytes();
         try
         {
-            if (preflightBridge)
+            RdpTextRules.ValidateSecret(_loginSecret, nameof(loginSecret));
+            if (gatewaySecret is not null)
             {
-                bridge.Preflight();
-            }
-
-            byte[]? loginBytes = null;
-            byte[]? gatewayBytes = null;
-            IRdpNativeSession? native = null;
-            try
-            {
-                loginBytes = loginSecret.CopyBytes();
-                RdpTextRules.ValidateSecret(loginBytes, nameof(loginSecret));
-
-                if (gatewaySecret is not null)
+                _gatewaySecret = gatewaySecret.CopyBytes();
+                RdpTextRules.ValidateSecret(_gatewaySecret, nameof(gatewaySecret));
+                if (_gatewaySecret.Length == 0)
                 {
-                    gatewayBytes = gatewaySecret.CopyBytes();
-                    RdpTextRules.ValidateSecret(gatewayBytes, nameof(gatewaySecret));
-                    if (gatewayBytes.Length == 0)
-                    {
-                        throw new ArgumentException(
-                            "The required gateway credential cannot be empty.",
-                            nameof(gatewaySecret));
-                    }
-                }
-
-                var gateway = plan.Gateway is null
-                    ? null
-                    : new RdpNativeGateway(
-                        plan.Gateway.Host,
-                        (ushort)plan.Gateway.Port,
-                        plan.Gateway.Username,
-                        plan.Gateway.Domain,
-                        new ReadOnlyMemory<byte>(gatewayBytes));
-                var request = new RdpNativeCreateRequest(
-                    plan.Host,
-                    (ushort)plan.Port,
-                    plan.Username,
-                    plan.Domain,
-                    new ReadOnlyMemory<byte>(loginBytes),
-                    (uint)plan.DesktopWidth,
-                    (uint)plan.DesktopHeight,
-                    gateway);
-                var callbacks = new RdpNativeCallbacks(
-                    HandleStatus,
-                    HandleFrame,
-                    HandleCertificate,
-                    HandleCallbackFault)
-                {
-                    Clipboard = new RdpNativeClipboardCallbacks(
-                        HandleClipboardState,
-                        HandleClipboardPublication,
-                        HandleClipboardText,
-                        HandleClipboardFiles,
-                        HandleClipboardLocalFileRequest,
-                        HandleClipboardRemoteFileContents,
-                        HandleCallbackFault)
-                };
-                native = bridge.Create(request, callbacks);
-            }
-            finally
-            {
-                if (loginBytes is not null)
-                {
-                    CryptographicOperations.ZeroMemory(loginBytes);
-                }
-
-                if (gatewayBytes is not null)
-                {
-                    CryptographicOperations.ZeroMemory(gatewayBytes);
+                    throw new ArgumentException(
+                        "The required gateway credential cannot be empty.",
+                        nameof(gatewaySecret));
                 }
             }
-
-            _bridge = bridge;
-            _native = native;
         }
         catch
         {
-            if (_ownsBridge)
+            CryptographicOperations.ZeroMemory(_loginSecret);
+            if (_gatewaySecret is not null)
             {
-                bridge.Dispose();
+                CryptographicOperations.ZeroMemory(_gatewaySecret);
             }
 
             throw;
         }
+
+        _inputQueue = Channel.CreateBounded<RdpInputEvent>(
+            new BoundedChannelOptions(1024)
+            {
+                FullMode = BoundedChannelFullMode.Wait,
+                SingleReader = true,
+                SingleWriter = false,
+                AllowSynchronousContinuations = false
+            });
     }
 
     /// <summary>
@@ -239,9 +181,6 @@ public sealed partial class RdpSession : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Gets the current session state.
-    /// </summary>
     public RdpSessionState State
     {
         get
@@ -253,9 +192,6 @@ public sealed partial class RdpSession : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Gets the latest copied frame metadata.
-    /// </summary>
     public RdpFrameInfo? LatestFrame
     {
         get
@@ -267,9 +203,6 @@ public sealed partial class RdpSession : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Gets whether a successful native free completed.
-    /// </summary>
     public bool IsDisposed
     {
         get
@@ -281,31 +214,16 @@ public sealed partial class RdpSession : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Completes once with the first terminal native status or a managed failure.
-    /// </summary>
     public Task<RdpSessionStatus> Completion => _completion.Task;
 
-    /// <summary>
-    /// Raised for connected and terminal native status notifications.
-    /// </summary>
     public event Action<RdpSessionStatus>? StatusChanged;
 
     internal event Action<RdpCertificateDecision>? CertificateDecisionMade;
 
-    /// <summary>
-    /// Raised after a newer frame metadata snapshot is copied.
-    /// </summary>
     public event Action<RdpFrameInfo>? FrameUpdated;
 
-    /// <summary>
-    /// Raised when managed callback or native callback plumbing fails.
-    /// </summary>
     public event Action<RdpSessionFault>? Faulted;
 
-    /// <summary>
-    /// Gets exceptions thrown by <see cref="Faulted"/> subscribers.
-    /// </summary>
     public AggregateException? FaultNotificationFailures
     {
         get
@@ -318,11 +236,11 @@ public sealed partial class RdpSession : IAsyncDisposable
     }
 
     /// <summary>
-    /// Starts the native session exactly once.
+    /// Starts the managed connection exactly once and returns before the connection completes.
+    /// Progress is reported through <see cref="StatusChanged"/> and <see cref="Completion"/>.
     /// </summary>
     public void Start()
     {
-        IRdpNativeSession native;
         lock (_gate)
         {
             ThrowIfClosingLocked();
@@ -338,44 +256,16 @@ public sealed partial class RdpSession : IAsyncDisposable
 
             _started = true;
             _state = RdpSessionState.Connecting;
-            native = EnterNativeCallLocked();
+            var cancellation =
+                CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            _connectCancellation = cancellation;
+            _startTask = Task.Run(() => RunStartAsync(cancellation.Token));
         }
 
-        try
+        PublishStatus(new RdpSessionStatus
         {
-            var status = native.Start();
-            if (status != RdpNativeStatus.Ok)
-            {
-                throw new RdpBridgeException(
-                    RdpBridgeFailureKind.Start,
-                    "The native RDP session could not be started.",
-                    (int)status);
-            }
-        }
-        catch (RdpBridgeException exception) when (
-            exception.Kind == RdpBridgeFailureKind.Start)
-        {
-            Fail(exception, "start");
-            throw;
-        }
-        catch (Exception exception)
-        {
-            var failure = new RdpBridgeException(
-                RdpBridgeFailureKind.Start,
-                "The native RDP session could not be started.",
-                innerException: exception);
-            Fail(failure, "start");
-            throw failure;
-        }
-        finally
-        {
-            lock (_gate)
-            {
-                _nativeStartCompleted = true;
-            }
-
-            ExitNativeCall();
-        }
+            State = RdpSessionState.Connecting
+        });
     }
 
     /// <summary>
@@ -390,8 +280,10 @@ public sealed partial class RdpSession : IAsyncDisposable
             throw new ArgumentOutOfRangeException(nameof(reason), reason, "A cancel reason is required.");
         }
 
-        IRdpNativeSession native;
-        CertificateWaiter? pending;
+        CancellationTokenSource? certificate;
+        CancellationTokenSource? connect;
+        CancellationTokenSource? input;
+        Action<string>? abort;
         lock (_gate)
         {
             ThrowIfClosingLocked();
@@ -410,11 +302,6 @@ public sealed partial class RdpSession : IAsyncDisposable
                 throw new InvalidOperationException("The session already reached a terminal state.");
             }
 
-            if (!_nativeStartCompleted && !RdpCallbackContext.IsActive)
-            {
-                throw new InvalidOperationException("The native start call is still pending.");
-            }
-
             if (_cancelRequested)
             {
                 return;
@@ -423,81 +310,48 @@ public sealed partial class RdpSession : IAsyncDisposable
             _cancelRequested = true;
             _cancelReason = reason;
             _state = RdpSessionState.Disconnecting;
-            InvalidateClipboardLocked(RdpClipboardStatus.Cancelled);
-            pending = _pendingCertificate;
-            native = EnterNativeCallLocked();
+            certificate = _pendingCertificateCancellation;
+            connect = _connectCancellation;
+            input = _inputCancellation;
+            abort = _managedAbort;
+            CancelClipboardLocked(RdpClipboardStatus.Cancelled);
         }
 
-        CancelCertificateWaiter(pending, "certificate cancellation");
-        try
+        certificate?.Cancel();
+        connect?.Cancel();
+        input?.Cancel();
+        if (abort is not null)
         {
-            var status = native.Cancel(reason);
-            if (status != RdpNativeStatus.Ok)
+            try
             {
-                throw new RdpBridgeException(
-                    RdpBridgeFailureKind.Cancel,
-                    "The native RDP session could not be cancelled.",
-                    (int)status);
+                abort("The RDP session was cancelled.");
+            }
+            catch (Exception exception) when (exception is not ObjectDisposedException)
+            {
+                RaiseFault(exception, "cancel");
             }
         }
-        catch (RdpBridgeException exception) when (
-            exception.Kind == RdpBridgeFailureKind.Cancel)
-        {
-            RaiseFault(exception, "cancel");
-            throw;
-        }
-        catch (Exception exception)
-        {
-            var failure = new RdpBridgeException(
-                RdpBridgeFailureKind.Cancel,
-                "The native RDP session could not be cancelled.",
-                innerException: exception);
-            RaiseFault(failure, "cancel");
-            throw failure;
-        }
-        finally
-        {
-            ExitNativeCall();
-        }
+
+        CompleteTerminal(RdpSessionState.Cancelled, reason);
     }
 
     /// <summary>
-    /// Queues one validated input event. The native bridge performs the final frame-bound check.
+    /// Queues one validated input event for ordered delivery by the managed engine.
     /// </summary>
     public RdpOperationStatus QueueInput(RdpInputEvent input)
     {
-        IRdpNativeSession native;
         lock (_gate)
         {
-            var state = GetInputStatusLocked(input);
-            if (state is not null)
+            var status = GetInputStatusLocked(input);
+            if (status is not null)
             {
-                return state.Value;
+                return status.Value;
             }
-
-            native = EnterNativeCallLocked();
         }
 
-        try
-        {
-            return native.QueueInput(
-                    new RdpNativeInputEvent(
-                        input.Type,
-                        input.Flags,
-                        input.Code,
-                        input.X,
-                        input.Y))
-                .ToOperationStatus();
-        }
-        catch (Exception exception)
-        {
-            Fail(exception, "input");
-            return RdpOperationStatus.NativeFailure;
-        }
-        finally
-        {
-            ExitNativeCall();
-        }
+        return _inputQueue.Writer.TryWrite(input)
+            ? RdpOperationStatus.Ok
+            : RdpOperationStatus.QueueFull;
     }
 
     /// <summary>
@@ -509,9 +363,6 @@ public sealed partial class RdpSession : IAsyncDisposable
         RdpPixelRect? region = null,
         RdpFrameInfo? expectedFrame = null)
     {
-        IRdpNativeSession native;
-        RdpFrameInfo current;
-        RdpPixelRect copyRegion;
         lock (_gate)
         {
             var state = GetCopyStatusLocked(expectedFrame);
@@ -520,77 +371,52 @@ public sealed partial class RdpSession : IAsyncDisposable
                 return new RdpFrameReadResult(state.Value, null);
             }
 
-            current = _latestFrame!.Value;
-            copyRegion = region ?? new RdpPixelRect(0, 0, current.Width, current.Height);
-            var regionInFrame = IsRegionInFrame(copyRegion, current);
-            if (!regionInFrame ||
-                !HasSufficientBuffer(destination.Length, destinationStride, copyRegion))
+            var current = _latestFrame!.Value;
+            var copyRegion = region ??
+                new RdpPixelRect(0, 0, current.Width, current.Height);
+            if (!IsRegionInFrame(copyRegion, current))
             {
-                return new RdpFrameReadResult(
-                    regionInFrame
-                        ? RdpOperationStatus.BufferTooSmall
-                        : RdpOperationStatus.InvalidArgument,
-                    current);
+                return new RdpFrameReadResult(RdpOperationStatus.InvalidArgument, current);
             }
 
-            native = EnterNativeCallLocked();
-        }
-
-        try
-        {
-            var status = native.CopyFrame(
-                new RdpNativeRect(copyRegion.X, copyRegion.Y, copyRegion.Width, copyRegion.Height),
-                destination,
-                destinationStride);
-            var after = GetLatestFrame();
-            if (after is null ||
-                after.Value.Generation != current.Generation ||
-                after.Value.Serial != current.Serial)
+            if (!HasSufficientBuffer(destination.Length, destinationStride, copyRegion))
             {
-                return new RdpFrameReadResult(RdpOperationStatus.StaleFrame, after);
+                return new RdpFrameReadResult(RdpOperationStatus.BufferTooSmall, current);
             }
 
-            return status == RdpNativeStatus.Ok
-                ? new RdpFrameReadResult(RdpOperationStatus.Ok, current)
-                : new RdpFrameReadResult(status.ToOperationStatus(), current);
-        }
-        catch (Exception exception)
-        {
-            Fail(exception, "frame copy");
-            return new RdpFrameReadResult(RdpOperationStatus.NativeFailure, null);
-        }
-        finally
-        {
-            ExitNativeCall();
+            var source = _frameBuffer;
+            if (source is null || source.Length != current.Stride * current.Height)
+            {
+                return new RdpFrameReadResult(RdpOperationStatus.NotConnected, current);
+            }
+
+            var rowBytes = checked(copyRegion.Width * 4);
+            for (var row = 0; row < copyRegion.Height; row++)
+            {
+                var sourceOffset =
+                    checked((copyRegion.Y + row) * current.Stride + copyRegion.X * 4);
+                var destinationOffset = checked(row * destinationStride);
+                source.AsSpan(sourceOffset, rowBytes)
+                    .CopyTo(destination.Slice(destinationOffset, rowBytes));
+            }
+
+            return new RdpFrameReadResult(RdpOperationStatus.Ok, current);
         }
     }
 
     /// <summary>
-    /// Stops new native work, waits for in-flight managed calls, and frees once off the callback thread.
+    /// Stops managed work, releases the engine, and completes with one terminal status.
     /// </summary>
     public ValueTask DisposeAsync()
     {
-        if (RdpCallbackContext.IsActive)
-        {
-            throw new InvalidOperationException(
-                "The RDP session cannot be freed from a native callback.");
-        }
-
         Task task;
-        CertificateWaiter? pending = null;
         lock (_gate)
         {
             if (_disposeTask is null ||
                 (!_disposed && _disposeTask.IsCompleted))
             {
                 _closing = true;
-                pending = _pendingCertificate;
-                if (_inFlightNativeCalls == 0)
-                {
-                    _nativeCallsDrained.TrySetResult();
-                }
-
-                _disposeTask = Task.Run(() => DisposeCoreAsync(pending));
+                _disposeTask = Task.Run(DisposeCoreAsync);
             }
 
             task = _disposeTask;
@@ -599,31 +425,724 @@ public sealed partial class RdpSession : IAsyncDisposable
         return new ValueTask(task);
     }
 
-    private async Task DisposeCoreAsync(CertificateWaiter? pending)
+    private async Task ConnectAsync(CancellationToken cancellationToken)
     {
-        await StopClipboardWorkerAsync().ConfigureAwait(false);
-        CancelCertificateWaiter(pending, "certificate shutdown");
-        await _nativeCallsDrained.Task.ConfigureAwait(false);
-
-        RdpNativeStatus status;
         try
         {
-            status = _native.Free();
+            var loginPassword = Encoding.UTF8.GetString(_loginSecret);
+            var gatewayPassword = _gatewaySecret is null
+                ? null
+                : Encoding.UTF8.GetString(_gatewaySecret);
+            byte[]? targetPin = null;
+            byte[]? gatewayPin = null;
+            var approvedPurposes = new HashSet<RdpCertificatePurpose>();
+
+            try
+            {
+                while (true)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var options = CreateClientOptions(
+                        loginPassword,
+                        gatewayPassword,
+                        targetPin,
+                        gatewayPin);
+                    RdpManagedConnection connected;
+                    try
+                    {
+                        connected = await _managedFactory
+                            .ConnectAsync(options, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+                    catch (RdpCertificateRejectedException exception)
+                    {
+                        var purpose = exception.IsGateway
+                            ? RdpCertificatePurpose.Gateway
+                            : RdpCertificatePurpose.Desktop;
+                        if (!approvedPurposes.Add(purpose))
+                        {
+                            TryRaiseCertificateDecision(RdpCertificateDecision.Reject);
+                            throw new RdpBridgeException(
+                                RdpBridgeFailureKind.Callback,
+                                purpose == RdpCertificatePurpose.Gateway
+                                    ? "The RD Gateway certificate was rejected again after its one approved retry."
+                                    : "The RDP desktop certificate was rejected again after its one approved retry.",
+                                innerException: exception);
+                        }
+
+                        var pin = await ApproveCertificateAsync(
+                                exception,
+                                purpose,
+                                cancellationToken)
+                            .ConfigureAwait(false);
+                        if (purpose == RdpCertificatePurpose.Gateway)
+                        {
+                            gatewayPin = pin;
+                        }
+                        else
+                        {
+                            targetPin = pin;
+                        }
+
+                        continue;
+                    }
+
+                    await AttachManagedSessionAsync(connected).ConfigureAwait(false);
+                    return;
+                }
+            }
+            finally
+            {
+                ClearSecrets();
+                if (targetPin is not null)
+                {
+                    CryptographicOperations.ZeroMemory(targetPin);
+                }
+
+                if (gatewayPin is not null)
+                {
+                    CryptographicOperations.ZeroMemory(gatewayPin);
+                }
+            }
+        }
+        catch
+        {
+            ClearSecrets();
+            throw;
+        }
+    }
+
+    private async Task RunStartAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await ConnectAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (
+            _cancelRequested ||
+            _lifetime.IsCancellationRequested ||
+            cancellationToken.IsCancellationRequested)
+        {
+            CompleteTerminal(
+                RdpSessionState.Cancelled,
+                _cancelRequested
+                    ? _cancelReason
+                    : RdpCancelReason.Shutdown);
         }
         catch (Exception exception)
         {
-            throw new RdpBridgeException(
-                RdpBridgeFailureKind.Free,
-                "The native RDP session could not be freed.",
-                innerException: exception);
+            Fail(NormalizeStartFailure(exception), "start");
+        }
+    }
+
+    private RdpClientOptions CreateClientOptions(
+        string loginPassword,
+        string? gatewayPassword,
+        byte[]? targetPin,
+        byte[]? gatewayPin)
+    {
+        RdpGatewayOptions? gateway = null;
+        if (_plan.Gateway is { } planGateway)
+        {
+            gateway = new RdpGatewayOptions
+            {
+                Host = planGateway.Host,
+                Port = planGateway.Port,
+                UseRdpCredentials = false,
+                Username = planGateway.Username,
+                Password = gatewayPassword ??
+                    throw new InvalidOperationException("The gateway credential is unavailable."),
+                Domain = planGateway.Domain,
+                CertificatePin = gatewayPin?.ToArray()
+            };
         }
 
-        if (status != RdpNativeStatus.Ok)
+        return new RdpClientOptions
+        {
+            Host = _plan.Host,
+            Port = _plan.Port,
+            Username = _plan.Username,
+            Password = loginPassword,
+            Domain = _plan.Domain,
+            Width = _plan.DesktopWidth,
+            Height = _plan.DesktopHeight,
+            ColorDepth = 32,
+            CertificateHost = _plan.Host,
+            CertificatePin = targetPin?.ToArray(),
+            Clipboard = true,
+            Gateway = gateway,
+            DynamicResolution = true
+        };
+    }
+
+    private async Task<byte[]> ApproveCertificateAsync(
+        RdpCertificateRejectedException rejection,
+        RdpCertificatePurpose purpose,
+        CancellationToken connectionToken)
+    {
+        var gateway = purpose == RdpCertificatePurpose.Gateway;
+        var host = gateway ? _plan.Gateway!.Host : _plan.Host;
+        var port = gateway ? _plan.Gateway!.Port : _plan.Port;
+        var header = RdpCertificateInspection.ValidateEndpoint(
+            purpose,
+            host,
+            port,
+            _plan);
+        var evidence = RdpCertificateInspection.Inspect(rejection.Pem, header.Host);
+        var flags = RdpCertificateFlags.Pem |
+            (gateway ? RdpCertificateFlags.Gateway | RdpCertificateFlags.Http : 0);
+        if (rejection.PinMismatch)
+        {
+            flags |= RdpCertificateFlags.Changed | RdpCertificateFlags.Mismatch;
+        }
+
+        var request = new RdpCertificateRequest(
+            rejection.PinMismatch
+                ? RdpCertificateKind.Changed
+                : RdpCertificateKind.Unknown,
+            flags,
+            purpose,
+            header.Host,
+            header.Port,
+            evidence,
+            previousFingerprint: null);
+
+        RdpCertificateVerifier verifier;
+        lock (_gate)
+        {
+            if (_cancelRequested || _closing || _disposed || _terminal is not null)
+            {
+                throw new OperationCanceledException(connectionToken);
+            }
+
+            verifier = _certificateVerifier ??
+                throw new RdpBridgeException(
+                    RdpBridgeFailureKind.Callback,
+                    "The RDP server certificate requires an explicit verifier.");
+        }
+
+        using var verification =
+            CancellationTokenSource.CreateLinkedTokenSource(connectionToken);
+        lock (_gate)
+        {
+            if (_cancelRequested || _closing || _disposed || _terminal is not null)
+            {
+                throw new OperationCanceledException(connectionToken);
+            }
+
+            _pendingCertificateCancellation = verification;
+        }
+
+        RdpCertificateDecision decision;
+        try
+        {
+            var operation = verifier(request, verification.Token) ??
+                throw new RdpBridgeException(
+                    RdpBridgeFailureKind.Callback,
+                    "The RDP certificate verifier returned no task.");
+            decision = await operation
+                .WaitAsync(_certificateVerificationTimeout, verification.Token)
+                .ConfigureAwait(false);
+        }
+        catch (TimeoutException exception)
         {
             throw new RdpBridgeException(
-                RdpBridgeFailureKind.Free,
-                "The native RDP session could not be freed.",
-                (int)status);
+                RdpBridgeFailureKind.Callback,
+                "The RDP certificate verification timed out.",
+                innerException: exception);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                if (ReferenceEquals(_pendingCertificateCancellation, verification))
+                {
+                    _pendingCertificateCancellation = null;
+                }
+            }
+        }
+
+        if (decision == RdpCertificateDecision.AcceptOnce)
+        {
+            var pin = RdpCertificateInspection.GetLeafSha256Pin(rejection.Pem);
+            TryRaiseCertificateDecision(decision);
+            return pin;
+        }
+
+        TryRaiseCertificateDecision(RdpCertificateDecision.Reject);
+        if (decision == RdpCertificateDecision.Reject)
+        {
+            throw new RdpBridgeException(
+                RdpBridgeFailureKind.Callback,
+                "The RDP server certificate was rejected.");
+        }
+
+        throw new RdpBridgeException(
+            RdpBridgeFailureKind.Callback,
+            "AcceptAndRemember must be persisted by the application trust service before the connection is accepted.");
+    }
+
+    private async Task AttachManagedSessionAsync(RdpManagedConnection connected)
+    {
+        var managed = connected.Session;
+        var rejected = false;
+        lock (_gate)
+        {
+            if (_cancelRequested || _closing || _disposed || _terminal is not null)
+            {
+                rejected = true;
+            }
+            else
+            {
+                _managed = managed;
+                _managedAbort = connected.Abort;
+                _supportsFileClipboard = connected.SupportsFileClipboard;
+                _inputCancellation = new CancellationTokenSource();
+            }
+        }
+
+        if (rejected)
+        {
+            await managed.DisposeAsync().ConfigureAwait(false);
+            throw new OperationCanceledException();
+        }
+
+        managed.FrameAvailable += OnFrameAvailable;
+        managed.Disconnected += OnManagedDisconnected;
+        if (!managed.IsConnected)
+        {
+            managed.FrameAvailable -= OnFrameAvailable;
+            managed.Disconnected -= OnManagedDisconnected;
+
+            var alreadyTerminated = false;
+            CancellationTokenSource? failedInputCancellation = null;
+            lock (_gate)
+            {
+                alreadyTerminated =
+                    _cancelRequested ||
+                    _closing ||
+                    _disposed ||
+                    _terminal is not null;
+                if (ReferenceEquals(_managed, managed))
+                {
+                    _managed = null;
+                    _managedAbort = null;
+                    _supportsFileClipboard = null;
+                    failedInputCancellation = _inputCancellation;
+                    _inputCancellation = null;
+                }
+            }
+
+            failedInputCancellation?.Dispose();
+            await managed.DisposeAsync().ConfigureAwait(false);
+            if (alreadyTerminated)
+            {
+                return;
+            }
+
+            Fail(
+                new HostConnectionException(
+                    HostConnectionError.Network,
+                    "The managed RDP session disconnected before it was attached."),
+                "start");
+            return;
+        }
+
+        lock (_gate)
+        {
+            if (_cancelRequested || _closing || _disposed || _terminal is not null)
+            {
+                rejected = true;
+            }
+            else
+            {
+                _state = RdpSessionState.Connected;
+            }
+        }
+
+        if (rejected)
+        {
+            managed.FrameAvailable -= OnFrameAvailable;
+            managed.Disconnected -= OnManagedDisconnected;
+            return;
+        }
+
+        AttachClipboard(managed);
+        var inputCancellation = _inputCancellation ??
+            throw new InvalidOperationException("The RDP input worker was not initialized.");
+        _inputWorker = Task.Run(
+            () => RunInputWorkerAsync(managed, inputCancellation.Token));
+        RequestFrame();
+        PublishStatus(new RdpSessionStatus
+        {
+            State = RdpSessionState.Connected
+        });
+    }
+
+    private void OnFrameAvailable()
+    {
+        RequestFrame();
+    }
+
+    private void RequestFrame()
+    {
+        lock (_gate)
+        {
+            if (_closing || _disposed || _terminal is not null || _managed is null)
+            {
+                return;
+            }
+        }
+
+        if (Interlocked.Exchange(ref _framePending, 1) == 0)
+        {
+            _frameSignal.Release();
+        }
+
+        StartFrameWorker();
+    }
+
+    private void StartFrameWorker()
+    {
+        if (Interlocked.CompareExchange(ref _frameWorkerRunning, 1, 0) != 0)
+        {
+            return;
+        }
+
+        _frameWorker = Task.Run(RunFrameWorkerAsync);
+    }
+
+    private async Task RunFrameWorkerAsync()
+    {
+        try
+        {
+            while (!_lifetime.IsCancellationRequested)
+            {
+                await _frameSignal.WaitAsync(_lifetime.Token).ConfigureAwait(false);
+                do
+                {
+                    Interlocked.Exchange(ref _framePending, 0);
+                    if (!ProcessFrame())
+                    {
+                        return;
+                    }
+                }
+                while (Volatile.Read(ref _framePending) != 0 &&
+                       !_lifetime.IsCancellationRequested);
+            }
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
+        {
+            FailManaged(exception, "frame callback");
+        }
+        finally
+        {
+            Volatile.Write(ref _frameWorkerRunning, 0);
+            if (Volatile.Read(ref _framePending) != 0 &&
+                !_lifetime.IsCancellationRequested)
+            {
+                RequestFrame();
+            }
+        }
+    }
+
+    private bool ProcessFrame()
+    {
+        RdpFrameInfo frame;
+        var retry = false;
+        lock (_gate)
+        {
+            if (_closing || _disposed || _terminal is not null)
+            {
+                return false;
+            }
+
+            var managed = _managed ??
+                throw new InvalidOperationException("The managed RDP session is unavailable.");
+            var probe = managed.CopyFrame([], 0, 0, 0);
+            var width = probe.Width;
+            var height = probe.Height;
+            ValidateFrameSize(width, height);
+
+            var full = _frameBuffer is null ||
+                _frameWidth != width ||
+                _frameHeight != height;
+            var buffer = full
+                ? new byte[checked(width * height * 4)]
+                : _frameBuffer;
+            var copy = managed.CopyFrame(
+                buffer,
+                checked(width * 4),
+                width,
+                height,
+                full);
+            if (copy.SizeChanged)
+            {
+                retry = true;
+                frame = default;
+            }
+            else
+            {
+                if (full)
+                {
+                    _frameBuffer = buffer;
+                    _frameWidth = width;
+                    _frameHeight = height;
+                    _frameGeneration++;
+                }
+
+                _frameSerial++;
+                RdpPixelRect? dirty = null;
+                if (!full && !copy.Changed.IsEmpty)
+                {
+                    dirty = new RdpPixelRect(
+                        copy.Changed.X,
+                        copy.Changed.Y,
+                        copy.Changed.Width,
+                        copy.Changed.Height);
+                }
+
+                frame = new RdpFrameInfo(
+                    width,
+                    height,
+                    checked(width * 4),
+                    _frameGeneration,
+                    _frameSerial,
+                    dirty);
+                _latestFrame = frame;
+            }
+        }
+
+        if (retry)
+        {
+            RequestFrame();
+            return true;
+        }
+
+        var failure = DispatchFrame(frame);
+        if (failure is not null)
+        {
+            RaiseFault(failure, "frame subscriber");
+        }
+
+        return true;
+    }
+
+    private async Task RunInputWorkerAsync(
+        IRdpSession managed,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await foreach (var input in _inputQueue.Reader
+                               .ReadAllAsync(cancellationToken)
+                               .ConfigureAwait(false))
+            {
+                try
+                {
+                    await DeliverInputAsync(managed, input, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception exception)
+                {
+                    FailManaged(exception, "input");
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async Task DeliverInputAsync(
+        IRdpSession managed,
+        RdpInputEvent input,
+        CancellationToken cancellationToken)
+    {
+        switch (input.Type)
+        {
+            case RdpInputType.Keyboard:
+            {
+                var flags = (RdpKeyboardFlags)input.Flags;
+                var code = (uint)input.Code;
+                if (flags.HasFlag(RdpKeyboardFlags.Extended))
+                {
+                    code |= 0x100;
+                }
+
+                if (flags.HasFlag(RdpKeyboardFlags.Extended1))
+                {
+                    code |= 0x200;
+                }
+
+                var down = !flags.HasFlag(RdpKeyboardFlags.Release);
+                await managed.KeyAsync(code, down, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            case RdpInputType.Unicode:
+            {
+                var down = !((RdpKeyboardFlags)input.Flags)
+                    .HasFlag(RdpKeyboardFlags.Release);
+                await managed.UnicodeKeyAsync(
+                        (ushort)input.Code,
+                        down,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                return;
+            }
+            case RdpInputType.Mouse:
+                await managed.MouseAsync(
+                        input.Flags,
+                        (uint)input.X,
+                        (uint)input.Y,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                return;
+            case RdpInputType.ExtendedMouse:
+                await managed.ExtendedMouseAsync(
+                        input.Flags,
+                        (uint)input.X,
+                        (uint)input.Y,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                return;
+            case RdpInputType.FocusIn:
+            case RdpInputType.Synchronize:
+                await managed.SynchronizeAsync(
+                        input.Flags,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                return;
+            default:
+                throw new NotSupportedException(
+                    $"Managed RDP input does not support {input.Type}.");
+        }
+    }
+
+    private void OnManagedDisconnected(Exception? cause)
+    {
+        lock (_gate)
+        {
+            if (_closing || _disposed || _terminal is not null)
+            {
+                return;
+            }
+        }
+
+        _inputCancellation?.Cancel();
+        _ = ObserveClipboardStopAsync();
+        if (_cancelRequested)
+        {
+            CompleteTerminal(RdpSessionState.Cancelled, _cancelReason);
+            return;
+        }
+
+        var state = cause is null or RdpDisconnectException
+            ? RdpSessionState.Disconnected
+            : RdpSessionState.Failed;
+        CompleteTerminal(state, RdpCancelReason.None, cause);
+    }
+
+    private async Task ObserveClipboardStopAsync()
+    {
+        try
+        {
+            await StopClipboardAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            RaiseFault(exception, "clipboard shutdown");
+        }
+    }
+
+    private async Task DisposeCoreAsync()
+    {
+        List<Exception>? failures = null;
+        CancellationTokenSource? certificate;
+        CancellationTokenSource? connect;
+        CancellationTokenSource? input;
+        Task? startTask;
+        IRdpSession? managed;
+        lock (_gate)
+        {
+            certificate = _pendingCertificateCancellation;
+            connect = _connectCancellation;
+            input = _inputCancellation;
+            startTask = _startTask;
+            managed = _managed;
+            CancelClipboardLocked(RdpClipboardStatus.Cancelled);
+        }
+
+        certificate?.Cancel();
+        connect?.Cancel();
+        input?.Cancel();
+        _lifetime.Cancel();
+        _inputQueue.Writer.TryComplete();
+        _frameSignal.Release();
+
+        if (startTask is not null)
+        {
+            try
+            {
+                await startTask.ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                RecordFailure(ref failures, exception);
+            }
+        }
+
+        try
+        {
+            await StopClipboardAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            RecordFailure(ref failures, exception);
+        }
+
+        if (_frameWorker is { } frameWorker)
+        {
+            try
+            {
+                await frameWorker.ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                RecordFailure(ref failures, exception);
+            }
+        }
+
+        if (_inputWorker is { } inputWorker)
+        {
+            try
+            {
+                await inputWorker.ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                RecordFailure(ref failures, exception);
+            }
+        }
+
+        if (managed is not null)
+        {
+            try
+            {
+                await managed.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                RecordFailure(ref failures, exception);
+            }
         }
 
         RdpSessionStatus? terminal = null;
@@ -643,21 +1162,32 @@ public sealed partial class RdpSession : IAsyncDisposable
                 _state = terminal.State;
                 _completion.TrySetResult(terminal);
             }
+
+            if (_frameBuffer is not null)
+            {
+                CryptographicOperations.ZeroMemory(_frameBuffer);
+                _frameBuffer = null;
+            }
+
+            _latestFrame = null;
         }
+
+        ClearSecrets();
+        certificate?.Dispose();
+        connect?.Dispose();
+        input?.Dispose();
+        _lifetime.Dispose();
 
         if (terminal is not null)
         {
-            var statusFailure = DispatchStatus(terminal);
-            if (statusFailure is not null)
+            var failure = DispatchStatus(terminal);
+            if (failure is not null)
             {
-                RaiseFault(statusFailure, "status callback");
+                RaiseFault(failure, "status callback");
             }
         }
 
-        if (_ownsBridge)
-        {
-            _bridge.Dispose();
-        }
+        ThrowCleanupFailures(failures);
     }
 
     private RdpOperationStatus? GetInputStatusLocked(RdpInputEvent input)
@@ -694,7 +1224,7 @@ public sealed partial class RdpSession : IAsyncDisposable
             return RdpOperationStatus.InvalidArgument;
         }
 
-        if (input.Type is not RdpInputType.Mouse and not RdpInputType.ExtendedMouse)
+        if (input.Type is not RdpInputType.Mouse)
         {
             return null;
         }
@@ -743,337 +1273,31 @@ public sealed partial class RdpSession : IAsyncDisposable
         return null;
     }
 
-    private void HandleStatus(RdpNativeStatusEvent value)
-    {
-        using var scope = RdpCallbackContext.Enter();
-        try
-        {
-            var status = MapStatus(value);
-            RdpSessionStatus? publish = null;
-            CertificateWaiter? pending = null;
-            var terminal = status.State is
-                RdpSessionState.Disconnected or
-                RdpSessionState.Failed or
-                RdpSessionState.Cancelled;
-            lock (_gate)
-            {
-                if (status.State == RdpSessionState.Connected)
-                {
-                    if (_cancelRequested ||
-                        _closing ||
-                        _terminal is not null ||
-                        _state == RdpSessionState.Connected)
-                    {
-                        return;
-                    }
-
-                    _state = RdpSessionState.Connected;
-                    publish = status;
-                }
-                else if (terminal && _terminal is null)
-                {
-                    _terminal = status;
-                    _state = status.State;
-                    InvalidateClipboardLocked(
-                        status.State == RdpSessionState.Cancelled
-                            ? RdpClipboardStatus.Cancelled
-                            : RdpClipboardStatus.Unavailable);
-                    pending = _pendingCertificate;
-                    _completion.TrySetResult(status);
-                    publish = status;
-                }
-            }
-
-            CancelCertificateWaiter(pending, "certificate terminal");
-            if (publish is null)
-            {
-                return;
-            }
-
-            var exception = DispatchStatus(publish);
-            if (exception is not null)
-            {
-                RecordCallbackFailure(exception, "status callback", !terminal);
-            }
-        }
-        catch (Exception exception)
-        {
-            RecordCallbackFailure(exception, "status callback", true);
-        }
-    }
-
-    private void HandleFrame(RdpNativeFrameInfo value)
-    {
-        using var scope = RdpCallbackContext.Enter();
-        try
-        {
-            if (value.Format != RdpNativeConstants.PixelFormatBgra32)
-            {
-                throw new RdpBridgeException(
-                    RdpBridgeFailureKind.Callback,
-                    "The native RDP frame format is not BGRA32.");
-            }
-
-            var frame = MapFrame(value);
-            lock (_gate)
-            {
-                if (_cancelRequested || _closing || _terminal is not null)
-                {
-                    return;
-                }
-
-                if (_latestFrame is { } previous)
-                {
-                    if (frame.Generation < previous.Generation ||
-                        (frame.Generation == previous.Generation &&
-                         frame.Serial <= previous.Serial))
-                    {
-                        return;
-                    }
-                }
-
-                _latestFrame = frame;
-            }
-
-            var exception = DispatchFrame(frame);
-            if (exception is not null)
-            {
-                RecordCallbackFailure(exception, "frame callback", true);
-            }
-        }
-        catch (Exception exception)
-        {
-            RecordCallbackFailure(exception, "frame callback", true);
-        }
-    }
-
-    private RdpNativeCertificateDecision HandleCertificate(RdpNativeCertificateRequest value)
-    {
-        using var scope = RdpCallbackContext.Enter();
-        try
-        {
-            lock (_gate)
-            {
-                if (IsCertificateInactiveLocked())
-                {
-                    return RdpNativeCertificateDecision.Deny;
-                }
-            }
-
-            if (RdpCertificateInspection.ValidateRequest(value, _plan) is not
-                { } header)
-            {
-                return RdpNativeCertificateDecision.Deny;
-            }
-
-            RdpCertificateVerifier verifier;
-            lock (_gate)
-            {
-                if (IsCertificateInactiveLocked())
-                {
-                    return RdpNativeCertificateDecision.Deny;
-                }
-
-                if (_certificateVerifier is null)
-                {
-                    return RdpNativeCertificateDecision.Deny;
-                }
-
-                verifier = _certificateVerifier!;
-            }
-
-            var evidence = RdpCertificateInspection.Inspect(value.Pem, header.Host);
-            var request = new RdpCertificateRequest(
-                header.SourceKind,
-                header.Flags,
-                header.Purpose,
-                header.Host,
-                header.Port,
-                evidence);
-
-            CertificateWaiter waiter;
-            lock (_gate)
-            {
-                if (IsCertificateInactiveLocked())
-                {
-                    return RdpNativeCertificateDecision.Deny;
-                }
-
-                if (_pendingCertificate is not null)
-                {
-                    throw new RdpBridgeException(
-                        RdpBridgeFailureKind.Callback,
-                        "Only one RDP certificate request can be pending for a session.");
-                }
-
-                waiter = new CertificateWaiter();
-                _pendingCertificate = waiter;
-            }
-
-            try
-            {
-                var decision = VerifyCertificate(request, verifier, waiter);
-                if (!TryCompleteCertificate(waiter))
-                {
-                    return RdpNativeCertificateDecision.Deny;
-                }
-
-                var nativeDecision = decision switch
-                {
-                    RdpCertificateDecision.Reject => RdpNativeCertificateDecision.Deny,
-                    RdpCertificateDecision.AcceptOnce => RdpNativeCertificateDecision.AcceptOnce,
-                    _ => throw new RdpBridgeException(
-                        RdpBridgeFailureKind.Callback,
-                        "The handled RDP certificate decision is not supported.")
-                };
-                try
-                {
-                    CertificateDecisionMade?.Invoke(decision);
-                }
-                catch (Exception)
-                {
-                    Trace.TraceError("EventLog.RdpCertificateCaptureFailure");
-                }
-
-                return nativeDecision;
-            }
-            finally
-            {
-                ReleaseCertificate(waiter);
-            }
-        }
-        catch (Exception exception)
-        {
-            var failure = exception is RdpBridgeException
-                {
-                    Kind: RdpBridgeFailureKind.Callback
-                }
-                ? exception
-                : new RdpBridgeException(
-                    RdpBridgeFailureKind.Callback,
-                    "The RDP certificate verifier failed.",
-                    innerException: exception);
-            RecordCallbackFailure(failure, "certificate callback", true);
-            return RdpNativeCertificateDecision.Deny;
-        }
-    }
-
-    private void HandleCallbackFault(Exception exception)
-    {
-        RecordCallbackFailure(exception, "native callback", true);
-    }
-
-    private void RecordCallbackFailure(Exception exception, string context, bool cancel)
+    private void CompleteTerminal(
+        RdpSessionState state,
+        RdpCancelReason reason,
+        Exception? failure = null)
     {
         RdpSessionStatus? terminal = null;
-        IRdpNativeSession? cancelNative = null;
-        CertificateWaiter? pending;
-        lock (_gate)
-        {
-            if (_terminal is null && !_closing)
-            {
-                terminal = new RdpSessionStatus
-                {
-                    State = RdpSessionState.Failed,
-                    Failure = exception,
-                    Detail = context
-                };
-                _terminal = terminal;
-                _state = terminal.State;
-                InvalidateClipboardLocked(RdpClipboardStatus.Unavailable);
-                _completion.TrySetResult(terminal);
-            }
-
-            if (cancel &&
-                terminal is not null &&
-                !_closing &&
-                !_cancelRequested &&
-                _started)
-            {
-                _cancelRequested = true;
-                _cancelReason = RdpCancelReason.Shutdown;
-                cancelNative = EnterNativeCallLocked();
-            }
-
-            pending = _pendingCertificate;
-        }
-
-        CancelCertificateWaiter(pending, "certificate callback failure");
-        try
-        {
-            RaiseFault(exception, context);
-            if (terminal is not null)
-            {
-                var statusFailure = DispatchStatus(terminal);
-                if (statusFailure is not null)
-                {
-                    RaiseFault(statusFailure, "status callback");
-                }
-            }
-
-            if (cancelNative is not null)
-            {
-                try
-                {
-                    var status = cancelNative.Cancel(RdpCancelReason.Shutdown);
-                    if (status != RdpNativeStatus.Ok)
-                    {
-                        throw new RdpBridgeException(
-                            RdpBridgeFailureKind.Cancel,
-                            "The native RDP session could not be cancelled.",
-                            (int)status);
-                    }
-                }
-                catch (RdpBridgeException cancelFailure) when (
-                    cancelFailure.Kind == RdpBridgeFailureKind.Cancel)
-                {
-                    RaiseFault(cancelFailure, "callback cancellation");
-                }
-                catch (Exception cancelFailure)
-                {
-                    RaiseFault(
-                        new RdpBridgeException(
-                            RdpBridgeFailureKind.Cancel,
-                            "The native RDP session could not be cancelled.",
-                            innerException: cancelFailure),
-                        "callback cancellation");
-                }
-            }
-        }
-        finally
-        {
-            if (cancelNative is not null)
-            {
-                ExitNativeCall();
-            }
-        }
-    }
-
-    private void Fail(Exception exception, string context)
-    {
-        RdpSessionStatus? terminal = null;
-        CertificateWaiter? pending;
         lock (_gate)
         {
             if (_terminal is null)
             {
                 terminal = new RdpSessionStatus
                 {
-                    State = RdpSessionState.Failed,
-                    Failure = exception,
-                    Detail = context
+                    State = state,
+                    CancelReason = reason,
+                    Failure = failure,
+                    ErrorName = MapErrorName(failure),
+                    ErrorCategory = MapErrorCategory(failure),
+                    Detail = failure?.Message
                 };
                 _terminal = terminal;
-                _state = terminal.State;
-                InvalidateClipboardLocked(RdpClipboardStatus.Unavailable);
+                _state = state;
                 _completion.TrySetResult(terminal);
             }
-
-            pending = _pendingCertificate;
         }
 
-        CancelCertificateWaiter(pending, "certificate failure");
-        RaiseFault(exception, context);
         if (terminal is not null)
         {
             var statusFailure = DispatchStatus(terminal);
@@ -1084,83 +1308,68 @@ public sealed partial class RdpSession : IAsyncDisposable
         }
     }
 
-    private static RdpSessionStatus MapStatus(RdpNativeStatusEvent value)
+    private void Fail(Exception exception, string context)
     {
-        var state = value.State switch
+        if (exception is OperationCanceledException &&
+            (_cancelRequested || _lifetime.IsCancellationRequested))
         {
-            (uint)RdpNativeConnectionState.Connected => RdpSessionState.Connected,
-            (uint)RdpNativeConnectionState.Disconnected => RdpSessionState.Disconnected,
-            (uint)RdpNativeConnectionState.Failed => RdpSessionState.Failed,
-            (uint)RdpNativeConnectionState.Cancelled => RdpSessionState.Cancelled,
-            _ => throw new RdpBridgeException(
-                RdpBridgeFailureKind.Callback,
-                $"Native RDP connection state {value.State} is not supported.")
-        };
-        var reason = value.CancelReason switch
-        {
-            (uint)RdpCancelReason.None => RdpCancelReason.None,
-            (uint)RdpCancelReason.User => RdpCancelReason.User,
-            (uint)RdpCancelReason.Timeout => RdpCancelReason.Timeout,
-            (uint)RdpCancelReason.Shutdown => RdpCancelReason.Shutdown,
-            _ => throw new RdpBridgeException(
-                RdpBridgeFailureKind.Callback,
-                $"Native RDP cancel reason {value.CancelReason} is not supported.")
-        };
+            CompleteTerminal(
+                RdpSessionState.Cancelled,
+                _cancelRequested ? _cancelReason : RdpCancelReason.Shutdown);
+            return;
+        }
 
-        return new RdpSessionStatus
-        {
-            State = state,
-            CancelReason = reason,
-            NativeStatus = value.Status,
-            FreeRdpError = value.FreeRdpError,
-            LogonErrorInfo = value.LogonErrorInfo,
-            LogonErrorType = value.LogonErrorType,
-            ErrorName = value.ErrorName,
-            ErrorCategory = value.ErrorCategory,
-            Detail = value.Detail
-        };
+        CompleteTerminal(
+            RdpSessionState.Failed,
+            RdpCancelReason.None,
+            exception);
+        RaiseFault(exception, context);
     }
 
-    private static RdpFrameInfo MapFrame(RdpNativeFrameInfo value)
+    private void FailManaged(Exception exception, string context)
     {
-        if (value.Width is 0 or > RdpNativeConstants.MaxDimension ||
-            value.Height is 0 or > RdpNativeConstants.MaxDimension ||
-            value.Stride > int.MaxValue ||
-            (ulong)value.Width * 4 > value.Stride ||
-            (ulong)value.Stride * value.Height > RdpNativeConstants.MaxFrameBytes)
+        Fail(exception, context);
+        Action<string>? abort;
+        lock (_gate)
         {
-            throw new RdpBridgeException(
-                RdpBridgeFailureKind.Callback,
-                "The native RDP frame metrics are invalid.");
+            abort = _managedAbort;
         }
 
-        RdpPixelRect? dirty = null;
-        if (value.DirtyWidth > 0 || value.DirtyHeight > 0)
+        if (abort is null)
         {
-            if (value.DirtyWidth == 0 ||
-                value.DirtyHeight == 0 ||
-                (ulong)value.DirtyX + (ulong)value.DirtyWidth > value.Width ||
-                (ulong)value.DirtyY + (ulong)value.DirtyHeight > value.Height)
+            return;
+        }
+
+        try
+        {
+            abort(exception.Message);
+        }
+        catch (Exception abortFailure) when (abortFailure is not ObjectDisposedException)
+        {
+            RaiseFault(abortFailure, "managed abort");
+        }
+    }
+
+    private void PublishStatus(RdpSessionStatus status)
+    {
+        lock (_gate)
+        {
+            if (_closing || _disposed || _terminal is not null)
             {
-                throw new RdpBridgeException(
-                    RdpBridgeFailureKind.Callback,
-                    "The native RDP dirty rectangle is invalid.");
+                return;
             }
 
-            dirty = new RdpPixelRect(
-                (int)value.DirtyX,
-                (int)value.DirtyY,
-                (int)value.DirtyWidth,
-                (int)value.DirtyHeight);
+            if (_state != status.State)
+            {
+                return;
+            }
         }
 
-        return new RdpFrameInfo(
-            (int)value.Width,
-            (int)value.Height,
-            (int)value.Stride,
-            value.Generation,
-            value.Serial,
-            dirty);
+        var failure = DispatchStatus(status);
+        if (failure is not null)
+        {
+            RaiseFault(failure, "status callback");
+        }
     }
 
     private Exception? DispatchStatus(RdpSessionStatus status)
@@ -1211,190 +1420,6 @@ public sealed partial class RdpSession : IAsyncDisposable
         return failure;
     }
 
-    private RdpCertificateDecision VerifyCertificate(
-        RdpCertificateRequest request,
-        RdpCertificateVerifier verifier,
-        CertificateWaiter waiter)
-    {
-        try
-        {
-            if (waiter.IsCancellationRequested)
-            {
-                return RdpCertificateDecision.Reject;
-            }
-
-            var operation = Task.Factory.StartNew(
-                    () => InvokeCertificateVerifierAsync(
-                        verifier,
-                        request,
-                        waiter.Token),
-                    CancellationToken.None,
-                    TaskCreationOptions.LongRunning |
-                    TaskCreationOptions.DenyChildAttach,
-                    TaskScheduler.Default)
-                .Unwrap();
-            var timeout = Task.Delay(_certificateVerificationTimeout);
-            var completed = Task.WhenAny(
-                    operation,
-                    waiter.Cancellation,
-                    timeout)
-                .GetAwaiter()
-                .GetResult();
-
-            if (ReferenceEquals(completed, waiter.Cancellation))
-            {
-                ObserveLateCertificateVerification(operation, waiter);
-                return RdpCertificateDecision.Reject;
-            }
-
-            if (ReferenceEquals(completed, timeout))
-            {
-                CancelCertificateWaiter(waiter, "certificate timeout");
-                ObserveLateCertificateVerification(operation, waiter);
-                throw new RdpBridgeException(
-                    RdpBridgeFailureKind.Callback,
-                    "The RDP certificate verification timed out.");
-            }
-
-            try
-            {
-                return operation.GetAwaiter().GetResult();
-            }
-            catch (OperationCanceledException) when (waiter.IsCancellationRequested)
-            {
-                return RdpCertificateDecision.Reject;
-            }
-        }
-        finally
-        {
-            waiter.Dispose();
-        }
-    }
-
-    private static async Task<RdpCertificateDecision> InvokeCertificateVerifierAsync(
-        RdpCertificateVerifier verifier,
-        RdpCertificateRequest request,
-        CancellationToken cancellationToken)
-    {
-        var operation = verifier(request, cancellationToken) ??
-            throw new RdpBridgeException(
-                RdpBridgeFailureKind.Callback,
-                "The RDP certificate verifier returned no task.");
-        return await operation.ConfigureAwait(false);
-    }
-
-    private void ObserveLateCertificateVerification(
-        Task<RdpCertificateDecision> operation,
-        CertificateWaiter waiter)
-    {
-        _ = ObserveLateCertificateVerificationAsync(operation, waiter);
-    }
-
-    private async Task ObserveLateCertificateVerificationAsync(
-        Task<RdpCertificateDecision> operation,
-        CertificateWaiter waiter)
-    {
-        try
-        {
-            var decision = await operation.ConfigureAwait(false);
-            if (decision is not RdpCertificateDecision.Reject and
-                not RdpCertificateDecision.AcceptOnce)
-            {
-                RaiseFault(
-                    new RdpBridgeException(
-                        RdpBridgeFailureKind.Callback,
-                        "The late RDP certificate decision is not supported."),
-                    "late certificate verification");
-            }
-        }
-        catch (OperationCanceledException) when (waiter.IsCancellationRequested)
-        {
-        }
-        catch (Exception exception)
-        {
-            RaiseFault(exception, "late certificate verification");
-        }
-        finally
-        {
-            waiter.Dispose();
-        }
-    }
-
-    private bool TryCompleteCertificate(CertificateWaiter waiter)
-    {
-        lock (_gate)
-        {
-            if (!ReferenceEquals(_pendingCertificate, waiter))
-            {
-                return false;
-            }
-
-            _pendingCertificate = null;
-            return !IsCertificateInactiveLocked();
-        }
-    }
-
-    private void ReleaseCertificate(CertificateWaiter waiter)
-    {
-        lock (_gate)
-        {
-            if (ReferenceEquals(_pendingCertificate, waiter))
-            {
-                _pendingCertificate = null;
-            }
-        }
-    }
-
-    private bool IsCertificateInactiveLocked()
-    {
-        return !_started ||
-            _cancelRequested ||
-            _closing ||
-            _disposed ||
-            _terminal is not null;
-    }
-
-    private void CancelCertificateWaiter(CertificateWaiter? waiter, string context)
-    {
-        if (waiter is null)
-        {
-            return;
-        }
-
-        var failure = waiter.Cancel();
-        if (failure is not null)
-        {
-            RaiseFault(
-                new RdpBridgeException(
-                    RdpBridgeFailureKind.Callback,
-                    "The RDP certificate wait could not be cancelled.",
-                    innerException: failure),
-                context);
-            return;
-        }
-
-        if (waiter.TryBeginCancellationObservation())
-        {
-            _ = ObserveCertificateCancellationAsync(waiter, context);
-        }
-    }
-
-    private async Task ObserveCertificateCancellationAsync(
-        CertificateWaiter waiter,
-        string context)
-    {
-        var failure = await waiter.CancellationCompleted.ConfigureAwait(false);
-        if (failure is not null)
-        {
-            RaiseFault(
-                new RdpBridgeException(
-                    RdpBridgeFailureKind.Callback,
-                    "The RDP certificate cancellation callback failed.",
-                    innerException: failure),
-                context);
-        }
-    }
-
     private void RaiseFault(Exception exception, string context)
     {
         var handlers = Faulted;
@@ -1432,11 +1457,141 @@ public sealed partial class RdpSession : IAsyncDisposable
         }
     }
 
-    private RdpFrameInfo? GetLatestFrame()
+    private void TryRaiseCertificateDecision(RdpCertificateDecision decision)
     {
-        lock (_gate)
+        try
         {
-            return _latestFrame;
+            CertificateDecisionMade?.Invoke(decision);
+        }
+        catch (Exception)
+        {
+            Trace.TraceError("EventLog.RdpCertificateCaptureFailure");
+        }
+    }
+
+    private void ClearSecrets()
+    {
+        CryptographicOperations.ZeroMemory(_loginSecret);
+        if (_gatewaySecret is not null)
+        {
+            CryptographicOperations.ZeroMemory(_gatewaySecret);
+        }
+    }
+
+    private static Exception NormalizeStartFailure(Exception exception)
+    {
+        return exception switch
+        {
+            RdpBridgeException or HostConnectionException or OperationCanceledException =>
+                exception,
+            RdpAuthenticationException authentication =>
+                new HostConnectionException(
+                    HostConnectionError.Authentication,
+                    authentication.Message,
+                    authentication),
+            RdpNlaRefusedException nla =>
+                new HostConnectionException(
+                    nla.ServerRequiresNla
+                        ? HostConnectionError.Protocol
+                        : HostConnectionError.Authentication,
+                    nla.Message,
+                    nla),
+            RdpConnectionException connection =>
+                new HostConnectionException(
+                    MapConnectStage(connection.Stage),
+                    connection.Message,
+                    connection),
+            RdpProtocolException or RdpNlaUnavailableException or
+                RdpServerRedirectionException =>
+                new HostConnectionException(
+                    HostConnectionError.Protocol,
+                    exception.Message,
+                    exception),
+            RdpConnectionLostException =>
+                new HostConnectionException(
+                    HostConnectionError.Network,
+                    exception.Message,
+                    exception),
+            TimeoutException =>
+                new HostConnectionException(
+                    HostConnectionError.Timeout,
+                    exception.Message,
+                    exception),
+            IOException =>
+                new HostConnectionException(
+                    HostConnectionError.Network,
+                    exception.Message,
+                    exception),
+            ArgumentException =>
+                new HostConnectionException(
+                    HostConnectionError.Configuration,
+                    exception.Message,
+                    exception),
+            _ => new RdpBridgeException(
+                RdpBridgeFailureKind.Start,
+                "The managed RDP session could not be started.",
+                innerException: exception)
+        };
+    }
+
+    private static HostConnectionError MapConnectStage(RdpConnectStage stage) => stage switch
+    {
+        RdpConnectStage.Tcp => HostConnectionError.Network,
+        RdpConnectStage.Nla => HostConnectionError.Authentication,
+        _ => HostConnectionError.Protocol
+    };
+
+    private static string? MapErrorName(Exception? failure)
+    {
+        var source = failure is HostConnectionException
+            {
+                InnerException: { } inner
+            }
+            ? inner
+            : failure;
+        return source switch
+        {
+            RdpAuthenticationException => nameof(RdpAuthenticationException),
+            RdpNlaRefusedException => nameof(RdpNlaRefusedException),
+            RdpConnectionException connection =>
+                $"{nameof(RdpConnectionException)}.{connection.Stage}",
+            RdpProtocolException => nameof(RdpProtocolException),
+            RdpNlaUnavailableException => nameof(RdpNlaUnavailableException),
+            RdpServerRedirectionException => nameof(RdpServerRedirectionException),
+            RdpConnectionLostException => nameof(RdpConnectionLostException),
+            TimeoutException => nameof(TimeoutException),
+            HostConnectionException host => host.Error.ToString(),
+            null => null,
+            _ => source.GetType().Name
+        };
+    }
+
+    private static string? MapErrorCategory(Exception? failure) => failure switch
+    {
+        HostConnectionException host => host.Error.ToString(),
+        RdpAuthenticationException or RdpNlaRefusedException =>
+            HostConnectionError.Authentication.ToString(),
+        RdpConnectionException connection =>
+            MapConnectStage(connection.Stage).ToString(),
+        RdpProtocolException or RdpNlaUnavailableException or
+            RdpServerRedirectionException =>
+            HostConnectionError.Protocol.ToString(),
+        RdpConnectionLostException or IOException =>
+            HostConnectionError.Network.ToString(),
+        TimeoutException => HostConnectionError.Timeout.ToString(),
+        ArgumentException => HostConnectionError.Configuration.ToString(),
+        _ => null
+    };
+
+    private static void ValidateFrameSize(int width, int height)
+    {
+        if (width is < 1 or > 8192 ||
+            height is < 1 or > 8192 ||
+            (long)width * height * 4 > int.MaxValue)
+        {
+            throw new RdpBridgeException(
+                RdpBridgeFailureKind.Callback,
+                "The managed RDP frame size is invalid.");
         }
     }
 
@@ -1459,151 +1614,30 @@ public sealed partial class RdpSession : IAsyncDisposable
             (ulong)region.Y + (ulong)region.Height <= (ulong)frame.Height;
     }
 
-    private sealed class CertificateWaiter : IDisposable
-    {
-        private readonly CancellationTokenSource _cancellation = new();
-        private readonly TaskCompletionSource _cancelled =
-            new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource<Exception?> _cancellationCompleted =
-            new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly object _lifetimeGate = new();
-        private bool _cancelCompleted;
-        private bool _cancelStarted;
-        private bool _cancellationDisposed;
-        private bool _disposeRequested;
-        private int _observationStarted;
-
-        internal CertificateWaiter()
-        {
-            Token = _cancellation.Token;
-        }
-
-        internal CancellationToken Token { get; }
-
-        internal Task Cancellation => _cancelled.Task;
-
-        internal Task<Exception?> CancellationCompleted =>
-            _cancellationCompleted.Task;
-
-        internal bool IsCancellationRequested => _cancelled.Task.IsCompleted;
-
-        internal Exception? Cancel()
-        {
-            lock (_lifetimeGate)
-            {
-                if (_cancelStarted)
-                {
-                    _cancelled.TrySetResult();
-                    return null;
-                }
-
-                _cancelStarted = true;
-            }
-
-            _cancelled.TrySetResult();
-            try
-            {
-                ThreadPool.UnsafeQueueUserWorkItem(
-                    static state => ((CertificateWaiter)state!).CancelCore(),
-                    this,
-                    preferLocal: false);
-                return null;
-            }
-            catch (Exception exception)
-            {
-                CompleteCancellation(exception);
-                return exception;
-            }
-        }
-
-        internal bool TryBeginCancellationObservation()
-        {
-            return Interlocked.Exchange(ref _observationStarted, 1) == 0;
-        }
-
-        public void Dispose()
-        {
-            var disposeNow = false;
-            lock (_lifetimeGate)
-            {
-                if (_disposeRequested)
-                {
-                    return;
-                }
-
-                _disposeRequested = true;
-                disposeNow = _cancelCompleted || !_cancelStarted;
-                if (disposeNow)
-                {
-                    _cancellationDisposed = true;
-                }
-            }
-
-            if (disposeNow)
-            {
-                _cancellation.Dispose();
-            }
-        }
-
-        private void CancelCore()
-        {
-            Exception? failure = null;
-            try
-            {
-                _cancellation.Cancel();
-            }
-            catch (ObjectDisposedException)
-            {
-            }
-            catch (Exception exception)
-            {
-                failure = exception;
-            }
-
-            CompleteCancellation(failure);
-        }
-
-        private void CompleteCancellation(Exception? failure)
-        {
-            var disposeNow = false;
-            lock (_lifetimeGate)
-            {
-                _cancelCompleted = true;
-                disposeNow = _disposeRequested && !_cancellationDisposed;
-                if (disposeNow)
-                {
-                    _cancellationDisposed = true;
-                }
-            }
-
-            _cancellationCompleted.TrySetResult(failure);
-            if (disposeNow)
-            {
-                _cancellation.Dispose();
-            }
-        }
-    }
-
-    private IRdpNativeSession EnterNativeCallLocked()
-    {
-        _inFlightNativeCalls++;
-        return _native;
-    }
-
-    private void ExitNativeCall()
-    {
-        lock (_gate)
-        {
-            _inFlightNativeCalls--;
-            if (_closing && _inFlightNativeCalls == 0)
-            {
-                _nativeCallsDrained.TrySetResult();
-            }
-        }
-    }
-
     private void ThrowIfClosingLocked()
     {
         ObjectDisposedException.ThrowIf(_closing || _disposed, this);
+    }
+
+    private static void RecordFailure(
+        ref List<Exception>? failures,
+        Exception exception)
+    {
+        (failures ??= []).Add(exception);
+    }
+
+    private static void ThrowCleanupFailures(List<Exception>? failures)
+    {
+        if (failures is null)
+        {
+            return;
+        }
+
+        if (failures.Count == 1)
+        {
+            ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        }
+
+        throw new AggregateException(failures);
     }
 }

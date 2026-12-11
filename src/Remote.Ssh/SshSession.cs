@@ -1,11 +1,13 @@
 using System.Buffers;
 using System.Collections.Concurrent;
+using System.IO.Pipelines;
 using System.Text;
 using Remote.Core.AI;
 using Remote.Core.Connections;
 using Remote.Security;
-using Renci.SshNet;
-using Renci.SshNet.Common;
+using VelaShell.Ssh.Channels;
+using VelaShell.Ssh.Diagnostics;
+using VelaShell.Ssh.Session;
 
 namespace Remote.Ssh;
 
@@ -43,9 +45,8 @@ public sealed partial class SshSession :
     // Top-level `;` or `||` in the command must not run after a failed directory change.
     private const string ShellDirectoryGuard = " || exit 1; ";
     private const int MaximumCapturedBytes = 1024 * 1024;
-    private readonly SshClient _client;
-    private readonly IReadOnlyList<IDisposable> _ownedResources;
-    private readonly string? _hostKeyFingerprint;
+    private readonly SshConnectionLease _lease;
+    private readonly TimeSpan _operationTimeout;
     private readonly ConcurrentDictionary<SshTerminal, byte> _terminals = new();
     private readonly SensitiveTextRedactor _redactor;
     private readonly Lock _lifecycleGate = new();
@@ -55,22 +56,27 @@ public sealed partial class SshSession :
     private int _pendingOperations;
     private int _disposed;
 
-    internal SshSession(SshClient client, IReadOnlyList<IDisposable> ownedResources, string? hostKeyFingerprint = null)
+    internal SshSession(SshConnectionLease lease, TimeSpan operationTimeout)
     {
-        _client = client;
-        _ownedResources = ownedResources;
-        _hostKeyFingerprint = hostKeyFingerprint;
+        _lease = lease ?? throw new ArgumentNullException(nameof(lease));
+        _operationTimeout = operationTimeout > TimeSpan.Zero
+            ? operationTimeout
+            : throw new ArgumentOutOfRangeException(nameof(operationTimeout));
         _redactor = new SensitiveTextRedactor();
     }
 
-    public bool IsConnected => Volatile.Read(ref _disposed) == 0 && _client.IsConnected;
+    private SshConnection Connection => _lease.Connection;
+
+    public bool IsConnected => Volatile.Read(ref _disposed) == 0 && Connection.CloseReason is null;
 
     public bool CanRunFixedCommands => IsConnected;
 
     bool ISshDockerTerminalSession.CanOpenDockerTerminal => IsConnected;
 
     ValueTask<ISshTerminalChannel> ISshDockerTerminalSession.OpenDockerTerminalAsync(
-        string containerId, PtySize size, CancellationToken cancellationToken)
+        string containerId,
+        PtySize size,
+        CancellationToken cancellationToken)
     {
         SshDockerContainerId.Validate(containerId);
         return OpenTerminalAsync(
@@ -96,54 +102,15 @@ public sealed partial class SshSession :
         SshTerminal? terminal = null;
         try
         {
-            if (!_client.IsConnected)
-            {
-                throw new HostConnectionException(
-                    HostConnectionError.Disconnected,
-                    "The SSH session is disconnected.");
-            }
-
-            ShellStream stream;
+            EnsureConnected();
+            var shell = OpenShellBlocking(size, command);
             try
             {
-                stream = command is null
-                    ? _client.CreateShellStream("xterm-256color", size.Columns, size.Rows, size.PixelWidth, size.PixelHeight, 64 * 1024)
-                    : _client.CreateCommandShellStream(command, "xterm-256color", size.Columns, size.Rows, size.PixelWidth, size.PixelHeight, 64 * 1024);
+                terminal = CreateTerminal(shell);
             }
-            catch (SshConnectionException)
+            catch
             {
-                throw;
-            }
-            catch (SshOperationTimeoutException)
-            {
-                throw;
-            }
-            catch (SshException exception) when (command is not null)
-            {
-                throw new HostConnectionException(
-                    HostConnectionError.Configuration,
-                    "The SSH server rejected the terminal command.",
-                    exception);
-            }
-
-            try
-            {
-                terminal = new SshTerminal(
-                    stream,
-                    RemoveTerminal,
-                    _client.ConnectionInfo.Timeout);
-            }
-            catch (Exception exception)
-            {
-                try
-                {
-                    stream.Dispose();
-                }
-                catch (Exception cleanupException)
-                {
-                    throw new AggregateException(exception, cleanupException);
-                }
-
+                shell.DisposeAsync().AsTask().GetAwaiter().GetResult();
                 throw;
             }
 
@@ -157,13 +124,8 @@ public sealed partial class SshSession :
             terminal = null;
             return opened;
         }
-        catch (Exception exception)
+        catch (Exception exception) when (terminal is not null)
         {
-            if (terminal is null)
-            {
-                throw;
-            }
-
             try
             {
                 terminal.DisposeAsync().AsTask().GetAwaiter().GetResult();
@@ -182,75 +144,153 @@ public sealed partial class SshSession :
     }
 
     ValueTask<ISshTerminalChannel> ISshSessionConnection.OpenTerminalAsync(
-        PtySize size, CancellationToken cancellationToken) =>
+        PtySize size,
+        CancellationToken cancellationToken) =>
         OpenTerminalWithCompletionAsync(size, cancellationToken);
 
     private async ValueTask<ISshTerminalChannel> OpenTerminalAsync(
-        PtySize size, string? command, CancellationToken cancellationToken)
+        PtySize size,
+        string? command,
+        CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        var openTask = Task.Run(() => OpenTerminal(size, command));
-
-        SshTerminal terminal;
+        ArgumentNullException.ThrowIfNull(size);
+        BeginOperation();
+        var shellOwnedByTerminal = false;
+        SshTerminal? terminal = null;
         try
         {
-            terminal = await openTask.WaitAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            Exception? openFailure = null;
-            SshTerminal? lateTerminal = null;
+            cancellationToken.ThrowIfCancellationRequested();
+            EnsureConnected();
+            var shell = await OpenShellAsyncCore(size, command, cancellationToken).ConfigureAwait(false);
             try
             {
-                lateTerminal = await openTask.ConfigureAwait(false);
-            }
-            catch (Exception exception)
-            {
-                openFailure = exception;
-            }
-
-            Exception? cleanupFailure = null;
-            if (lateTerminal is not null)
-            {
-                try
+                terminal = CreateTerminal(shell);
+                shellOwnedByTerminal = true;
+                lock (_lifecycleGate)
                 {
-                    await lateTerminal.DisposeAsync().ConfigureAwait(false);
+                    ObjectDisposedException.ThrowIf(_disposed != 0, this);
+                    _terminals.TryAdd(terminal, 0);
                 }
-                catch (Exception exception)
+
+                var opened = terminal;
+                terminal = null;
+                if (cancellationToken.IsCancellationRequested)
                 {
-                    cleanupFailure = exception;
+                    await opened.DisposeAsync().ConfigureAwait(false);
+                    throw new OperationCanceledException(cancellationToken);
                 }
-            }
 
-            var errors = new List<Exception>(2);
-            if (openFailure is not null)
+                return opened;
+            }
+            catch
             {
-                errors.Add(openFailure);
-            }
+                if (terminal is not null)
+                {
+                    await terminal.DisposeAsync().ConfigureAwait(false);
+                }
+                else if (!shellOwnedByTerminal)
+                {
+                    await shell.DisposeAsync().ConfigureAwait(false);
+                }
 
-            if (cleanupFailure is not null)
-            {
-                errors.Add(cleanupFailure);
+                throw;
             }
-
-            if (errors.Count > 0)
-            {
-                throw new OperationCanceledException(
-                    "Opening the SSH terminal was canceled after a failure.",
-                    new AggregateException(errors),
-                    cancellationToken);
-            }
-
-            throw new OperationCanceledException(cancellationToken);
         }
-
-        if (cancellationToken.IsCancellationRequested)
+        finally
         {
-            await terminal.DisposeAsync().ConfigureAwait(false);
-            throw new OperationCanceledException(cancellationToken);
+            EndOperation();
+        }
+    }
+
+    private SshShell OpenShellBlocking(PtySize size, string? command)
+    {
+        using var timeout = new CancellationTokenSource(_operationTimeout);
+        try
+        {
+            return Connection
+                .OpenShellAsync(CreateShellOptions(size, command), timeout.Token)
+                .AsTask()
+                .GetAwaiter()
+                .GetResult();
+        }
+        catch (OperationCanceledException)
+        {
+            throw new HostConnectionException(
+                HostConnectionError.Timeout,
+                "Opening the SSH terminal timed out.");
+        }
+        catch (Exception exception)
+        {
+            throw MapTerminalOpenFailure(exception);
+        }
+    }
+
+    private async ValueTask<SshShell> OpenShellAsyncCore(
+        PtySize size,
+        string? command,
+        CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(_operationTimeout);
+        try
+        {
+            return await Connection
+                .OpenShellAsync(CreateShellOptions(size, command), timeout.Token)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new HostConnectionException(
+                HostConnectionError.Timeout,
+                "Opening the SSH terminal timed out.");
+        }
+        catch (Exception exception)
+        {
+            throw MapTerminalOpenFailure(exception);
+        }
+    }
+
+    private static SshShellOptions CreateShellOptions(PtySize size, string? command) =>
+        new()
+        {
+            Size = new SshTerminalSize(
+                checked((int)size.Columns),
+                checked((int)size.Rows),
+                checked((int)size.PixelWidth),
+                checked((int)size.PixelHeight)),
+            Command = command,
+        };
+
+    private Exception MapTerminalOpenFailure(Exception exception)
+    {
+        if (exception is OperationCanceledException or HostConnectionException)
+        {
+            return exception;
         }
 
-        return terminal;
+        return exception switch
+        {
+            SshChannelException { FailureKind: SshChannelFailureKind.PtyRejected
+                or SshChannelFailureKind.ExecRejected
+                or SshChannelFailureKind.ShellRejected } =>
+                new HostConnectionException(
+                    HostConnectionError.Configuration,
+                    "The SSH server rejected the terminal request.",
+                    exception),
+            SshChannelException => new HostConnectionException(
+                HostConnectionError.Protocol,
+                "The SSH terminal channel could not be opened.",
+                exception),
+            SshConnectionClosedException => new HostConnectionException(
+                HostConnectionError.Network,
+                "The SSH connection closed while opening the terminal.",
+                exception),
+            SshException => new HostConnectionException(
+                HostConnectionError.Protocol,
+                _redactor.RedactForLog(exception),
+                exception),
+            _ => exception,
+        };
     }
 
     public ValueTask<SshCommandResult> RunFixedAsync(
@@ -258,8 +298,8 @@ public sealed partial class SshSession :
         CancellationToken cancellationToken) =>
         RunCommandAsync(
             SshFixedCommands.GetText(action),
-            cancellationToken,
-            TimeSpan.FromSeconds(30));
+            TimeSpan.FromSeconds(30),
+            cancellationToken);
 
     public bool CanRunShellCommands => IsConnected;
 
@@ -280,7 +320,7 @@ public sealed partial class SshSession :
 
         var executable =
             "cd -- " + QuotePosix(workingDirectory) + ShellDirectoryGuard + command;
-        return RunCommandAsync(executable, cancellationToken, timeout);
+        return RunCommandAsync(executable, timeout, cancellationToken);
     }
 
     async ValueTask<SshCommandResult> ISshDockerCommandSession.RunDockerAsync(
@@ -290,66 +330,48 @@ public sealed partial class SshSession :
     {
         return await RunCommandAsync(
                 SshFixedCommands.GetDockerText(command, containerId),
-                cancellationToken,
-                TimeSpan.FromSeconds(30))
+                TimeSpan.FromSeconds(30),
+                cancellationToken)
             .ConfigureAwait(false);
     }
 
     private async ValueTask<SshCommandResult> RunCommandAsync(
         string commandText,
-        CancellationToken cancellationToken,
-        TimeSpan timeout)
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         BeginOperation();
         try
         {
-            if (!_client.IsConnected)
-            {
-                throw new HostConnectionException(
-                    HostConnectionError.Disconnected,
-                    "The SSH session is disconnected.");
-            }
-
-            using var command = _client.CreateCommand(commandText);
-            command.CommandTimeout = timeout;
-            var encoding = _client.ConnectionInfo.Encoding;
-            Task executeTask;
+            EnsureConnected();
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(timeout);
             try
             {
-                executeTask = command.ExecuteAsync(cancellationToken);
-            }
-            catch (Exception exception)
-            {
-                throw MapFixedCommandFailure(exception, cancellationToken);
-            }
-
-            var outputTask = ReadBoundedAsync(
-                command.OutputStream,
-                encoding,
-                cancellationToken);
-            var errorTask = ReadBoundedAsync(
-                command.ExtendedOutputStream,
-                encoding,
-                cancellationToken);
-            try
-            {
-                await Task.WhenAll(executeTask, outputTask, errorTask)
+                await using var command = await Connection
+                    .ExecuteAsync(commandText, SshCommandOptions.Default, deadline.Token)
                     .ConfigureAwait(false);
+                await command.CompleteStandardInputAsync(deadline.Token).ConfigureAwait(false);
+
+                var outputTask = ReadBoundedAsync(command.StandardOutput, deadline.Token);
+                var errorTask = ReadBoundedAsync(command.StandardError, deadline.Token);
+                await Task.WhenAll(outputTask, errorTask).ConfigureAwait(false);
+                var status = await command.WaitAsync(deadline.Token).ConfigureAwait(false);
+
+                var output = await outputTask.ConfigureAwait(false);
+                var error = await errorTask.ConfigureAwait(false);
+                return new SshCommandResult(
+                    status.ExitCode,
+                    output.Text,
+                    error.Text,
+                    status.ExitSignalName,
+                    output.Truncated || error.Truncated);
             }
             catch (Exception exception)
             {
-                throw MapFixedCommandFailure(exception, cancellationToken);
+                throw MapCommandFailure(exception, deadline, cancellationToken);
             }
-
-            var output = await outputTask.ConfigureAwait(false);
-            var error = await errorTask.ConfigureAwait(false);
-            return new SshCommandResult(
-                command.ExitStatus,
-                output.Text,
-                error.Text,
-                command.ExitSignal,
-                output.Truncated || error.Truncated);
         }
         finally
         {
@@ -359,6 +381,58 @@ public sealed partial class SshSession :
 
     private static string QuotePosix(string value) =>
         "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
+
+    private Exception MapCommandFailure(
+        Exception exception,
+        CancellationTokenSource deadline,
+        CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return new OperationCanceledException(
+                exception.Message,
+                exception,
+                cancellationToken);
+        }
+
+        if (exception is HostConnectionException or ObjectDisposedException)
+        {
+            return exception;
+        }
+
+        if (deadline.IsCancellationRequested)
+        {
+            return new HostConnectionException(
+                HostConnectionError.Timeout,
+                "The SSH command timed out.",
+                exception);
+        }
+
+        return exception switch
+        {
+            OperationCanceledException => new HostConnectionException(
+                HostConnectionError.Timeout,
+                "The SSH command timed out.",
+                exception),
+            SshChannelException => new HostConnectionException(
+                HostConnectionError.Protocol,
+                "The SSH server rejected the command.",
+                exception),
+            SshConnectionClosedException => new HostConnectionException(
+                HostConnectionError.Network,
+                "The SSH connection closed while running the command.",
+                exception),
+            SshException { Reason: SshFailureReason.Timeout } => new HostConnectionException(
+                HostConnectionError.Timeout,
+                "The SSH command timed out.",
+                exception),
+            SshException => new HostConnectionException(
+                HostConnectionError.Protocol,
+                _redactor.RedactForLog(exception),
+                exception),
+            _ => exception,
+        };
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -402,12 +476,12 @@ public sealed partial class SshSession :
     private async Task DisposeCoreAsync(Task pendingOperations)
     {
         var errors = new List<Exception>();
-        var clientDisposal = Task.Run(_client.Dispose);
+        var leaseDisposal = _lease.DisposeAsync().AsTask();
         await Task.Yield();
         await pendingOperations.ConfigureAwait(false);
         try
         {
-            await clientDisposal.ConfigureAwait(false);
+            await leaseDisposal.ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -433,25 +507,28 @@ public sealed partial class SshSession :
         }
 
         _terminals.Clear();
-        foreach (var resource in _ownedResources)
-        {
-            try
-            {
-                resource.Dispose();
-            }
-            catch (Exception exception)
-            {
-                errors.Add(exception);
-            }
-        }
-
         if (errors.Count > 0)
         {
             throw new AggregateException("SSH session cleanup failed.", errors);
         }
     }
 
+    private SshTerminal CreateTerminal(SshShell shell) =>
+        new(shell, RemoveTerminal, _operationTimeout);
+
     private void RemoveTerminal(SshTerminal terminal) => _terminals.TryRemove(terminal, out _);
+
+    private void EnsureConnected()
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        if (Connection.CloseReason is { } reason)
+        {
+            throw new HostConnectionException(
+                HostConnectionError.Disconnected,
+                "The SSH session is disconnected.",
+                reason);
+        }
+    }
 
     private void BeginOperation()
     {
@@ -481,68 +558,35 @@ public sealed partial class SshSession :
         drained?.TrySetResult(true);
     }
 
-    private Exception MapFixedCommandFailure(
-        Exception exception,
-        CancellationToken cancellationToken)
-    {
-        return exception switch
-        {
-            OperationCanceledException when cancellationToken.IsCancellationRequested =>
-                new OperationCanceledException(
-                    exception.Message,
-                    exception,
-                    cancellationToken),
-            SshOperationTimeoutException => new HostConnectionException(
-                HostConnectionError.Timeout,
-                "The SSH command timed out.",
-                exception),
-            SshConnectionException => new HostConnectionException(
-                HostConnectionError.Network,
-                _redactor.RedactForLog(exception),
-                exception),
-            SshException => new HostConnectionException(
-                HostConnectionError.Protocol,
-                _redactor.RedactForLog(exception),
-                exception),
-            _ => exception,
-        };
-    }
-
     private static async Task<BoundedText> ReadBoundedAsync(
-        Stream stream,
-        Encoding encoding,
+        PipeReader reader,
         CancellationToken cancellationToken)
     {
-        var buffer = ArrayPool<byte>.Shared.Rent(16 * 1024);
         using var captured = new MemoryStream(16 * 1024);
         long totalBytes = 0;
-        try
+        while (true)
         {
-            while (true)
+            var result = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var segment in result.Buffer)
             {
-                var read = await stream
-                    .ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken)
-                    .ConfigureAwait(false);
-                if (read == 0)
-                {
-                    break;
-                }
-
-                totalBytes += read;
+                totalBytes += segment.Length;
                 var remaining = MaximumCapturedBytes - (int)captured.Length;
                 if (remaining > 0)
                 {
-                    captured.Write(buffer, 0, Math.Min(read, remaining));
+                    captured.Write(segment.Span[..Math.Min(segment.Length, remaining)]);
                 }
             }
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
+
+            reader.AdvanceTo(result.Buffer.End);
+            if (result.IsCompleted)
+            {
+                break;
+            }
         }
 
+        await reader.CompleteAsync().ConfigureAwait(false);
         return new BoundedText(
-            encoding.GetString(
+            Encoding.UTF8.GetString(
                 captured.GetBuffer(),
                 0,
                 checked((int)captured.Length)),

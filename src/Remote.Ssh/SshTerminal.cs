@@ -1,61 +1,38 @@
-using System.Diagnostics;
-using System.Reflection;
-using System.Threading.Channels;
+using System.IO.Pipelines;
 using Remote.Core.Connections;
-using Renci.SshNet;
-using Renci.SshNet.Common;
+using VelaShell.Ssh.Channels;
+using VelaShell.Ssh.Diagnostics;
 
 namespace Remote.Ssh;
 
 public sealed class SshTerminal : ISshTerminalChannel
 {
-    private const uint MaximumWriteChunkSize = 64 * 1024;
-    private const int WindowPollMilliseconds = 10;
-    private readonly ShellStream _stream;
+    private const int MaximumWriteChunkSize = 64 * 1024;
+    private readonly SshShell _shell;
+    private readonly Stream _output;
     private readonly Action<SshTerminal> _onDisposed;
-    private readonly Func<uint> _getRemoteWindowSize;
     private readonly TimeSpan _writeIdleTimeout;
     private readonly SemaphoreSlim _readGate = new(1, 1);
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly SemaphoreSlim _resizeGate = new(1, 1);
+    private readonly CancellationTokenSource _lifetime = new();
     private readonly Lock _disposeGate = new();
-    private readonly Channel<bool> _notifications = Channel.CreateBounded<bool>(
-        new BoundedChannelOptions(1)
-        {
-            FullMode = BoundedChannelFullMode.DropWrite,
-            SingleReader = true,
-            SingleWriter = false,
-            AllowSynchronousContinuations = false,
-        });
     private Exception? _streamError;
     private Task? _disposeTask;
     private int _closed;
     private int _disposed;
 
     internal SshTerminal(
-        ShellStream stream,
+        SshShell shell,
         Action<SshTerminal> onDisposed,
         TimeSpan writeIdleTimeout)
     {
-        _stream = stream ?? throw new ArgumentNullException(nameof(stream));
+        _shell = shell ?? throw new ArgumentNullException(nameof(shell));
+        _output = shell.Channel.AsStream(ownsChannel: false);
         _onDisposed = onDisposed ?? throw new ArgumentNullException(nameof(onDisposed));
         _writeIdleTimeout = writeIdleTimeout > TimeSpan.Zero
             ? writeIdleTimeout
             : throw new ArgumentOutOfRangeException(nameof(writeIdleTimeout));
-        _getRemoteWindowSize = CreateRemoteWindowSizeReader(_stream);
-        _stream.DataReceived += OnDataReceived;
-        _stream.Closed += OnClosed;
-        _stream.ErrorOccurred += OnErrorOccurred;
-
-        if (!_stream.CanRead || !_stream.CanWrite)
-        {
-            Interlocked.Exchange(ref _closed, 1);
-        }
-
-        if (_stream.DataAvailable || Volatile.Read(ref _closed) != 0)
-        {
-            Signal();
-        }
     }
 
     public async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken)
@@ -68,26 +45,63 @@ public sealed class SshTerminal : ISshTerminalChannel
         await _readGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            ThrowIfStreamFaulted();
+            if (IsClosed || Volatile.Read(ref _disposed) != 0)
+            {
+                return 0;
+            }
+
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken,
+                _lifetime.Token);
             while (true)
             {
-                ThrowIfStreamFaulted();
-                while (_notifications.Reader.TryRead(out _))
+                ReadResult result;
+                try
                 {
+                    result = await _shell.StandardOutput
+                        .ReadAsync(linked.Token)
+                        .ConfigureAwait(false);
                 }
-
-                if (_stream.DataAvailable)
-                {
-                    return _stream.Read(buffer.Span);
-                }
-
-                if (IsClosed)
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
                     return 0;
                 }
+                catch (ObjectDisposedException) when (Volatile.Read(ref _disposed) != 0)
+                {
+                    return 0;
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    throw MapReadFailure(exception);
+                }
 
-                await _notifications.Reader
-                    .WaitToReadAsync(cancellationToken)
-                    .ConfigureAwait(false);
+                if (result.IsCanceled)
+                {
+                    _shell.StandardOutput.AdvanceTo(result.Buffer.Start);
+                    return 0;
+                }
+
+                if (result.Buffer.Length > 0)
+                {
+                    var count = (int)Math.Min(buffer.Length, result.Buffer.Length);
+                    var written = 0;
+                    foreach (var segment in result.Buffer.Slice(0, count))
+                    {
+                        segment.Span.CopyTo(buffer.Span[written..]);
+                        written += segment.Length;
+                    }
+
+                    _shell.StandardOutput.AdvanceTo(result.Buffer.GetPosition(count));
+                    return count;
+                }
+
+                _shell.StandardOutput.AdvanceTo(result.Buffer.End);
+                if (result.IsCompleted)
+                {
+                    Interlocked.Exchange(ref _closed, 1);
+                    return 0;
+                }
             }
         }
         finally
@@ -111,16 +125,18 @@ public sealed class SshTerminal : ISshTerminalChannel
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                await Task.Run(() => WriteCommitted(buffer.Span)).ConfigureAwait(false);
+                await WriteCommittedAsync(buffer).ConfigureAwait(false);
             }
             catch (Exception exception)
             {
-                if (exception is not ObjectDisposedException)
-                {
-                    RecordStreamError(exception);
-                }
+                ObjectDisposedException.ThrowIf(
+                    Volatile.Read(ref _disposed) != 0 &&
+                    exception is OperationCanceledException or IOException or ObjectDisposedException,
+                    this);
 
-                throw;
+                var failure = MapWriteFailure(exception);
+                RecordStreamError(failure);
+                throw failure;
             }
 
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
@@ -144,7 +160,30 @@ public sealed class SshTerminal : ISshTerminalChannel
         try
         {
             ThrowIfUnavailable();
-            _stream.ChangeWindowSize(size.Columns, size.Rows, size.PixelWidth, size.PixelHeight);
+            using var timeout = new CancellationTokenSource(_writeIdleTimeout);
+            try
+            {
+                _shell.ResizeAsync(
+                        new SshTerminalSize(
+                            checked((int)size.Columns),
+                            checked((int)size.Rows),
+                            checked((int)size.PixelWidth),
+                            checked((int)size.PixelHeight)),
+                        timeout.Token)
+                    .AsTask()
+                    .GetAwaiter()
+                    .GetResult();
+            }
+            catch (OperationCanceledException) when (Volatile.Read(ref _disposed) == 0)
+            {
+                throw new HostConnectionException(
+                    HostConnectionError.Timeout,
+                    "The SSH terminal resize timed out.");
+            }
+            catch (Exception exception)
+            {
+                throw MapResizeFailure(exception);
+            }
         }
         finally
         {
@@ -161,9 +200,8 @@ public sealed class SshTerminal : ISshTerminalChannel
             {
                 Volatile.Write(ref _disposed, 1);
                 Interlocked.Exchange(ref _closed, 1);
-                _notifications.Writer.TryComplete();
-                Signal();
-                _disposeTask = Task.Run(DisposeCoreAsync);
+                _lifetime.Cancel();
+                _disposeTask = DisposeCoreAsync();
             }
 
             disposal = _disposeTask;
@@ -174,119 +212,157 @@ public sealed class SshTerminal : ISshTerminalChannel
 
     private async Task DisposeCoreAsync()
     {
-        Exception? failure = null;
+        var errors = new List<Exception>(1);
         try
         {
-            _stream.DataReceived -= OnDataReceived;
-            _stream.Closed -= OnClosed;
-            _stream.ErrorOccurred -= OnErrorOccurred;
+            _shell.StandardOutput.CancelPendingRead();
+        }
+        catch (Exception exception)
+        {
+            errors.Add(exception);
+        }
 
+        try
+        {
+            await _shell.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            errors.Add(exception);
+        }
+
+        try
+        {
             await _writeGate.WaitAsync().ConfigureAwait(false);
             _writeGate.Release();
             await _resizeGate.WaitAsync().ConfigureAwait(false);
             _resizeGate.Release();
             await _readGate.WaitAsync().ConfigureAwait(false);
             _readGate.Release();
-            _stream.Dispose();
         }
         catch (Exception exception)
         {
-            failure = exception;
-        }
-        finally
-        {
-            try
-            {
-                _onDisposed(this);
-            }
-            catch (Exception exception)
-            {
-                failure = failure is null
-                    ? exception
-                    : new AggregateException(failure, exception);
-            }
+            errors.Add(exception);
         }
 
-        if (failure is not null)
+        try
         {
-            throw failure;
+            _onDisposed(this);
+        }
+        catch (Exception exception)
+        {
+            errors.Add(exception);
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new AggregateException("SSH terminal cleanup failed.", errors);
         }
     }
 
-    private static Func<uint> CreateRemoteWindowSizeReader(ShellStream stream)
+    private async ValueTask WriteCommittedAsync(ReadOnlyMemory<byte> buffer)
     {
-        var channelField = typeof(ShellStream).GetField(
-            "_channel",
-            BindingFlags.Instance | BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException(
-                "The SSH.NET ShellStream channel field is unavailable.");
-        var channel = channelField.GetValue(stream)
-            ?? throw new InvalidOperationException(
-                "The SSH.NET ShellStream channel is unavailable.");
-        var windowProperty = channel.GetType().GetProperty(
-            "RemoteWindowSize",
-            BindingFlags.Instance | BindingFlags.Public)
-            ?? throw new InvalidOperationException(
-                "The SSH.NET channel remote window is unavailable.");
-
-        return () => (uint)(windowProperty.GetValue(channel)
-            ?? throw new InvalidOperationException(
-                "The SSH.NET channel remote window could not be read."));
-    }
-
-    private void WriteCommitted(ReadOnlySpan<byte> buffer)
-    {
-        var lastProgress = Stopwatch.GetTimestamp();
-        while (!buffer.IsEmpty)
+        var offset = 0;
+        while (offset < buffer.Length)
         {
             ThrowIfUnavailable();
-            var remoteWindow = _getRemoteWindowSize();
-            if (remoteWindow == 0)
+            var count = Math.Min(buffer.Length - offset, MaximumWriteChunkSize);
+            using var idle = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            idle.CancelAfter(_writeIdleTimeout);
+            try
             {
-                if (Stopwatch.GetElapsedTime(lastProgress) >= _writeIdleTimeout)
+                await _output
+                    .WriteAsync(buffer.Slice(offset, count), idle.Token)
+                    .ConfigureAwait(false);
+                await _output.FlushAsync(idle.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                if (Volatile.Read(ref _disposed) != 0)
+                {
+                    throw;
+                }
+
+                if (idle.IsCancellationRequested)
                 {
                     throw new HostConnectionException(
                         HostConnectionError.Timeout,
                         "The SSH terminal write timed out waiting for remote window capacity.");
                 }
 
-                Thread.Sleep(WindowPollMilliseconds);
-                continue;
+                throw;
             }
 
-            var count = (int)Math.Min(
-                (uint)buffer.Length,
-                Math.Min(remoteWindow, MaximumWriteChunkSize));
-            _stream.Write(buffer[..count]);
-            _stream.Flush();
-            buffer = buffer[count..];
-            lastProgress = Stopwatch.GetTimestamp();
+            offset += count;
         }
     }
 
-    private void OnDataReceived(object? sender, ShellDataEventArgs e) => Signal();
+    private static HostConnectionException MapReadFailure(Exception exception) =>
+        exception switch
+        {
+            HostConnectionException host => host,
+            ObjectDisposedException => new HostConnectionException(
+                HostConnectionError.Disconnected,
+                "The SSH terminal is closed.",
+                exception),
+            SshException => new HostConnectionException(
+                HostConnectionError.Network,
+                "The SSH terminal stream failed.",
+                exception),
+            IOException or InvalidOperationException => new HostConnectionException(
+                HostConnectionError.Disconnected,
+                "The SSH terminal stream closed.",
+                exception),
+            _ => new HostConnectionException(
+                HostConnectionError.Network,
+                "The SSH terminal stream failed.",
+                exception),
+        };
 
-    private void OnClosed(object? sender, EventArgs e)
-    {
-        Interlocked.Exchange(ref _closed, 1);
-        Signal();
-    }
+    private static HostConnectionException MapWriteFailure(Exception exception) =>
+        exception switch
+        {
+            HostConnectionException host => host,
+            ObjectDisposedException => new HostConnectionException(
+                HostConnectionError.Disconnected,
+                "The SSH terminal is closed.",
+                exception),
+            SshException => new HostConnectionException(
+                HostConnectionError.Network,
+                "The SSH terminal write failed.",
+                exception),
+            IOException or InvalidOperationException => new HostConnectionException(
+                HostConnectionError.Disconnected,
+                "The SSH terminal is closed.",
+                exception),
+            _ => new HostConnectionException(
+                HostConnectionError.Network,
+                "The SSH terminal write failed.",
+                exception),
+        };
 
-    private void OnErrorOccurred(object? sender, ExceptionEventArgs e)
-    {
-        RecordStreamError(e.Exception);
-    }
+    private static HostConnectionException MapResizeFailure(Exception exception) =>
+        exception switch
+        {
+            HostConnectionException host => host,
+            ObjectDisposedException => new HostConnectionException(
+                HostConnectionError.Disconnected,
+                "The SSH terminal is closed.",
+                exception),
+            SshException => new HostConnectionException(
+                HostConnectionError.Network,
+                "The SSH terminal resize failed.",
+                exception),
+            _ => new HostConnectionException(
+                HostConnectionError.Network,
+                "The SSH terminal resize failed.",
+                exception),
+        };
 
-    private void RecordStreamError(Exception exception)
-    {
+    private void RecordStreamError(Exception exception) =>
         Interlocked.CompareExchange(ref _streamError, exception, null);
-        Signal();
-    }
 
-    private void Signal() => _notifications.Writer.TryWrite(true);
-
-    private bool IsClosed =>
-        Volatile.Read(ref _closed) != 0 || !_stream.CanRead || !_stream.CanWrite;
+    private bool IsClosed => Volatile.Read(ref _closed) != 0;
 
     private void ThrowIfUnavailable()
     {

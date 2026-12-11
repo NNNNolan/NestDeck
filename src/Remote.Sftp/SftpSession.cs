@@ -1,8 +1,7 @@
 using Remote.Core.Connections;
 using Remote.Core.Files;
-using Renci.SshNet;
-using Renci.SshNet.Common;
-using Renci.SshNet.Sftp;
+using VelaShell.Ssh.Diagnostics;
+using VelaShell.Ssh.Sftp;
 
 namespace Remote.Sftp;
 
@@ -12,17 +11,18 @@ public sealed class SftpSession :
     IPosixPermissionStorage,
     ISftpDirectorySession
 {
-    private const int MaximumMetadataLookupEntries = 100_000;
-
-    private readonly SftpClient _client;
-    private readonly IReadOnlyList<IDisposable> _ownedResources;
+    private readonly ISftpFileSystemBackend _fileSystem;
+    private readonly IAsyncDisposable _connectionLease;
     private int _disposed;
 
-    internal SftpSession(SftpClient client, NetworkEndpoint endpoint, IReadOnlyList<IDisposable> ownedResources,
+    internal SftpSession(
+        ISftpFileSystemBackend fileSystem,
+        IAsyncDisposable connectionLease,
+        NetworkEndpoint endpoint,
         string? hostFingerprint = null)
     {
-        _client = client;
-        _ownedResources = ownedResources;
+        _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+        _connectionLease = connectionLease ?? throw new ArgumentNullException(nameof(connectionLease));
         DisplayName = endpoint.Authority;
         TransferIdentity = hostFingerprint;
     }
@@ -33,7 +33,7 @@ public sealed class SftpSession :
 
     public FilePathStyle PathStyle => FilePathStyle.Posix;
 
-    public bool IsConnected => Volatile.Read(ref _disposed) == 0 && _client.IsConnected;
+    public bool IsConnected => Volatile.Read(ref _disposed) == 0 && _fileSystem.IsConnected;
 
     public string WorkingDirectory
     {
@@ -42,7 +42,7 @@ public sealed class SftpSession :
             EnsureConnected();
             try
             {
-                var directory = _client.WorkingDirectory;
+                var directory = _fileSystem.WorkingDirectory;
                 if (string.IsNullOrWhiteSpace(directory) ||
                     !directory.StartsWith('/') ||
                     directory.Any(char.IsControl))
@@ -71,17 +71,16 @@ public sealed class SftpSession :
     {
         var normalizedPath = ValidateDirectoryPath(path);
         EnsureConnected();
+        await EnsureListDirectoryAsync(normalizedPath, cancellationToken)
+            .ConfigureAwait(false);
         try
         {
             var entries = new List<FileEntry>();
-            await foreach (var file in _client.ListDirectoryAsync(normalizedPath, cancellationToken))
+            await foreach (var file in _fileSystem
+                               .EnumerateDirectoryAsync(normalizedPath, cancellationToken)
+                               .ConfigureAwait(false))
             {
-                if (file.Name is "." or "..")
-                {
-                    continue;
-                }
-
-                entries.Add(SftpEntryMapper.ToEntry(file.FullName, file.Name, file.Attributes));
+                entries.Add(SftpEntryMapper.ToEntry(file));
             }
 
             return entries;
@@ -102,70 +101,18 @@ public sealed class SftpSession :
     {
         var normalizedPath = ValidateAbsolutePosixPath(path, nameof(path), allowRoot: true);
         EnsureConnected();
-        if (normalizedPath == "/")
-        {
-            try
-            {
-                var attributes = await _client
-                    .GetAttributesAsync(normalizedPath, cancellationToken)
-                    .ConfigureAwait(false);
-                return SftpEntryMapper.ToEntry(normalizedPath, normalizedPath, attributes);
-            }
-            catch (SftpPathNotFoundException)
-            {
-                return null;
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                throw MapFileException("read metadata", normalizedPath, exception);
-            }
-        }
-
-        var parentPath = FilePathRules.GetDirectoryName(normalizedPath, FilePathStyle.Posix);
-        var name = FilePathRules.GetFileName(normalizedPath, FilePathStyle.Posix);
         try
         {
-            var inspected = 0;
-            await foreach (var file in _client.ListDirectoryAsync(parentPath, cancellationToken))
-            {
-                if (file.Name is "." or "..")
-                {
-                    continue;
-                }
-
-                inspected += 1;
-                if (inspected > MaximumMetadataLookupEntries)
-                {
-                    throw new RemoteFileException(
-                        RemoteFileError.Io,
-                        $"The parent of '{normalizedPath}' contains too many entries.");
-                }
-
-                if (string.Equals(file.Name, name, StringComparison.Ordinal))
-                {
-                    return SftpEntryMapper.ToEntry(file.FullName, file.Name, file.Attributes);
-                }
-            }
-
-            return null;
+            var entry = await _fileSystem
+                .GetEntryAsync(normalizedPath, cancellationToken)
+                .ConfigureAwait(false);
+            return entry is { } value ? SftpEntryMapper.ToEntry(value) : null;
         }
-        catch (SftpPathNotFoundException)
-        {
-            return null;
-        }
-        catch (SftpException exception) when (exception.StatusCode == StatusCode.NoSuchFile)
+        catch (SftpException exception) when (exception.IsNotFound)
         {
             return null;
         }
         catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (RemoteFileException)
         {
             throw;
         }
@@ -178,6 +125,10 @@ public sealed class SftpSession :
     public async ValueTask<Stream> OpenReadAsync(string path, CancellationToken cancellationToken)
     {
         var normalizedPath = ValidateFilePath(path);
+        EnsureConnected();
+        // SFTP resolves ancestors before OPEN; reject known links instead of following them.
+        await EnsureParentDirectoriesAsync(normalizedPath, cancellationToken)
+            .ConfigureAwait(false);
         var entry = await GetEntryAsync(normalizedPath, cancellationToken).ConfigureAwait(false);
         if (entry is null)
         {
@@ -196,8 +147,8 @@ public sealed class SftpSession :
         EnsureConnected();
         try
         {
-            return await _client
-                .OpenAsync(normalizedPath, FileMode.Open, FileAccess.Read, cancellationToken)
+            return await _fileSystem
+                .OpenReadAsync(normalizedPath, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -230,11 +181,12 @@ public sealed class SftpSession :
 
         try
         {
-            return await _client
+            return await _fileSystem
                 .OpenAsync(
                     normalizedPath,
-                    FileMode.CreateNew,
-                    FileAccess.Write,
+                    SftpOpenModes.Write | SftpOpenModes.Create | SftpOpenModes.Exclusive,
+                    SftpFileAttributes.Empty,
+                    SftpWriteMode.Sequential,
                     cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -248,19 +200,30 @@ public sealed class SftpSession :
         }
     }
 
-    public async ValueTask<Stream> OpenCheckpointAsync(string path, CancellationToken cancellationToken)
+    public async ValueTask<Stream> OpenCheckpointAsync(
+        string path,
+        CancellationToken cancellationToken)
     {
         var normalizedPath = ValidateFilePath(path);
         EnsureConnected();
         await EnsureParentDirectoriesAsync(normalizedPath, cancellationToken).ConfigureAwait(false);
-        if (await GetEntryAsync(normalizedPath, cancellationToken).ConfigureAwait(false) is not { Kind: FileEntryKind.File })
+        if (await GetEntryAsync(normalizedPath, cancellationToken).ConfigureAwait(false) is not
+            { Kind: FileEntryKind.File })
         {
-            throw new RemoteFileException(RemoteFileError.NotFound, "The SFTP transfer checkpoint is unavailable.");
+            throw new RemoteFileException(
+                RemoteFileError.NotFound,
+                "The SFTP transfer checkpoint is unavailable.");
         }
 
         try
         {
-            return await _client.OpenAsync(normalizedPath, FileMode.Open, FileAccess.ReadWrite, cancellationToken)
+            return await _fileSystem
+                .OpenAsync(
+                    normalizedPath,
+                    SftpOpenModes.Read | SftpOpenModes.Write,
+                    SftpFileAttributes.Empty,
+                    SftpWriteMode.Sequential,
+                    cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -299,32 +262,20 @@ public sealed class SftpSession :
 
         try
         {
-            await _client.CreateDirectoryAsync(normalizedPath, cancellationToken)
+            await _fileSystem
+                .CreateDirectoryAsync(normalizedPath, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException exception)
         {
             throw Unconfirmed("create directory", normalizedPath, exception);
         }
-        catch (SftpPermissionDeniedException exception)
-        {
-            throw MapFileException("create directory", normalizedPath, exception);
-        }
-        catch (SftpPathNotFoundException exception)
-        {
-            throw MapFileException("create directory", normalizedPath, exception);
-        }
         catch (SftpException exception) when (
-            exception.StatusCode == StatusCode.OperationUnsupported)
-        {
-            throw MapFileException("create directory", normalizedPath, exception);
-        }
-        catch (SftpException exception) when (
-            exception.StatusCode is StatusCode.NoConnection or StatusCode.ConnectionLost)
+            exception.StatusCode is SftpStatusCode.NoConnection or SftpStatusCode.ConnectionLost)
         {
             throw Unconfirmed("create directory", normalizedPath, exception);
         }
-        catch (SshConnectionException exception)
+        catch (SshException exception) when (IsDisconnected(exception))
         {
             throw Unconfirmed("create directory", normalizedPath, exception);
         }
@@ -363,15 +314,7 @@ public sealed class SftpSession :
         var normalizedSource = ValidateFilePath(sourcePath);
         var normalizedDestination = ValidateFilePath(destinationPath);
         cancellationToken.ThrowIfCancellationRequested();
-        if (mode == FilePublishMode.Replace)
-        {
-            throw WriteUnsupported();
-        }
-
-        if (mode != FilePublishMode.FailIfExists)
-        {
-            throw new ArgumentOutOfRangeException(nameof(mode));
-        }
+        var overwrite = ValidatePublishMode(mode, allowReplace: _fileSystem.SupportsAtomicRename);
 
         var sourceDirectory = FilePathRules.GetDirectoryName(
             normalizedSource,
@@ -389,21 +332,28 @@ public sealed class SftpSession :
         EnsureConnected();
         await EnsureParentDirectoriesAsync(normalizedSource, cancellationToken)
             .ConfigureAwait(false);
-        var existingDestination = await GetEntryAsync(
-                normalizedDestination,
-                cancellationToken)
-            .ConfigureAwait(false);
-        if (existingDestination is not null)
+        if (!overwrite)
         {
-            throw new RemoteFileException(
-                RemoteFileError.Conflict,
-                $"The SFTP publish target '{normalizedDestination}' already exists.");
+            var existingDestination = await GetEntryAsync(
+                    normalizedDestination,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            if (existingDestination is not null)
+            {
+                throw new RemoteFileException(
+                    RemoteFileError.Conflict,
+                    $"The SFTP publish target '{normalizedDestination}' already exists.");
+            }
         }
 
         try
         {
-            await _client
-                .RenameFileAsync(normalizedSource, normalizedDestination, cancellationToken)
+            await _fileSystem
+                .RenameAsync(
+                    normalizedSource,
+                    normalizedDestination,
+                    overwrite,
+                    cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -427,7 +377,8 @@ public sealed class SftpSession :
             .ConfigureAwait(false);
         try
         {
-            await _client.DeleteFileAsync(normalizedPath, cancellationToken)
+            await _fileSystem
+                .DeleteFileAsync(normalizedPath, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -449,15 +400,7 @@ public sealed class SftpSession :
         var normalizedSource = ValidateFilePath(sourcePath);
         var normalizedDestination = ValidateFilePath(destinationPath);
         cancellationToken.ThrowIfCancellationRequested();
-        if (mode == FilePublishMode.Replace)
-        {
-            throw WriteUnsupported();
-        }
-
-        if (mode != FilePublishMode.FailIfExists)
-        {
-            throw new ArgumentOutOfRangeException(nameof(mode));
-        }
+        _ = ValidatePublishMode(mode, allowReplace: false);
 
         var sourceDirectory = FilePathRules.GetDirectoryName(
             normalizedSource,
@@ -511,10 +454,11 @@ public sealed class SftpSession :
 
         try
         {
-            await _client
-                .RenameFileAsync(
+            await _fileSystem
+                .RenameAsync(
                     normalizedSource,
                     normalizedDestination,
+                    overwrite: false,
                     cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -559,7 +503,7 @@ public sealed class SftpSession :
 
         try
         {
-            await _client
+            await _fileSystem
                 .DeleteDirectoryAsync(normalizedPath, cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -605,14 +549,13 @@ public sealed class SftpSession :
                 $"The SFTP path '{normalizedPath}' has no editable POSIX mode.");
         }
 
-        var permissionDigits = checked(
-            (short)PosixPermissionRules.ToOctalDigits(mode));
+        var permissionBits = (uint)mode;
         try
         {
-            await Task.Run(
-                    () => _client.ChangePermissions(
-                        normalizedPath,
-                        permissionDigits),
+            await _fileSystem
+                .SetPermissionsAsync(
+                    normalizedPath,
+                    permissionBits,
                     cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -639,23 +582,20 @@ public sealed class SftpSession :
         var errors = new List<Exception>();
         try
         {
-            await Task.Run(_client.Dispose).ConfigureAwait(false);
+            await _fileSystem.DisposeAsync().ConfigureAwait(false);
         }
         catch (Exception exception)
         {
             errors.Add(exception);
         }
 
-        foreach (var resource in _ownedResources)
+        try
         {
-            try
-            {
-                resource.Dispose();
-            }
-            catch (Exception exception)
-            {
-                errors.Add(exception);
-            }
+            await _connectionLease.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            errors.Add(exception);
         }
 
         if (errors.Count > 0)
@@ -667,9 +607,41 @@ public sealed class SftpSession :
     private void EnsureConnected()
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        if (!_client.IsConnected)
+        if (!_fileSystem.IsConnected)
         {
-            throw new HostConnectionException(HostConnectionError.Disconnected, "The SFTP session is disconnected.");
+            throw new HostConnectionException(
+                HostConnectionError.Disconnected,
+                "The SFTP session is disconnected.");
+        }
+    }
+
+    private async ValueTask EnsureListDirectoryAsync(
+        string normalizedPath,
+        CancellationToken cancellationToken)
+    {
+        // POSIX root cannot be a link, and some servers omit a stat entry for it.
+        if (normalizedPath == "/")
+        {
+            return;
+        }
+
+        await EnsureParentDirectoriesAsync(normalizedPath, cancellationToken)
+            .ConfigureAwait(false);
+        var entry = await GetEntryAsync(normalizedPath, cancellationToken)
+            .ConfigureAwait(false);
+        if (entry is null)
+        {
+            throw new RemoteFileException(
+                RemoteFileError.NotFound,
+                $"The SFTP directory '{normalizedPath}' does not exist.");
+        }
+
+        if (!string.Equals(entry.Path, normalizedPath, StringComparison.Ordinal) ||
+            entry.Kind != FileEntryKind.Directory)
+        {
+            throw new RemoteFileException(
+                RemoteFileError.Unsupported,
+                $"The SFTP path '{normalizedPath}' is not a plain directory.");
         }
     }
 
@@ -769,11 +741,26 @@ public sealed class SftpSession :
         return normalized;
     }
 
-    private static RemoteFileException WriteUnsupported()
+    private static bool ValidatePublishMode(FilePublishMode mode, bool allowReplace)
     {
-        return new RemoteFileException(
-            RemoteFileError.Unsupported,
-            "Remote SFTP replacement writes are unavailable.");
+        if (mode == FilePublishMode.Replace)
+        {
+            if (!allowReplace)
+            {
+                throw new RemoteFileException(
+                    RemoteFileError.Unsupported,
+                    "The SFTP server does not support atomic replacement.");
+            }
+
+            return true;
+        }
+
+        if (mode != FilePublishMode.FailIfExists)
+        {
+            throw new ArgumentOutOfRangeException(nameof(mode));
+        }
+
+        return false;
     }
 
     private static RemoteFileException Unconfirmed(
@@ -787,23 +774,49 @@ public sealed class SftpSession :
             innerException);
     }
 
-    private static RemoteFileException MapFileException(string operation, string path, Exception exception)
+    internal static RemoteFileException MapFileException(
+        string operation,
+        string path,
+        Exception exception)
     {
         var error = exception switch
         {
-            SftpPathNotFoundException => RemoteFileError.NotFound,
-            SftpPermissionDeniedException => RemoteFileError.PermissionDenied,
-            SftpException { StatusCode: StatusCode.NoSuchFile } => RemoteFileError.NotFound,
-            SftpException { StatusCode: StatusCode.PermissionDenied } => RemoteFileError.PermissionDenied,
-            SftpException { StatusCode: StatusCode.OperationUnsupported } => RemoteFileError.Unsupported,
-            SftpException { StatusCode: StatusCode.NoConnection or StatusCode.ConnectionLost } =>
-                RemoteFileError.Disconnected,
-            SshConnectionException => RemoteFileError.Disconnected,
-            SftpException => RemoteFileError.Io,
+            SftpException sftp => MapSftpStatus(sftp),
+            SftpTransferInterruptedException interrupted when
+                interrupted.InnerException is SftpException sftp => MapSftpStatus(sftp),
+            SftpTransferInterruptedException interrupted => interrupted.Reason switch
+            {
+                SshFailureReason.ClosedByPeer or
+                    SshFailureReason.Disconnected or
+                    SshFailureReason.KeepAliveTimeout => RemoteFileError.Disconnected,
+                SshFailureReason.Aborted => RemoteFileError.Cancelled,
+                _ => RemoteFileError.Io,
+            },
+            SshConnectionClosedException => RemoteFileError.Disconnected,
+            SshException ssh when IsDisconnected(ssh) => RemoteFileError.Disconnected,
+            SshException => RemoteFileError.Io,
             IOException => RemoteFileError.Io,
             _ => RemoteFileError.Io,
         };
-        return new RemoteFileException(error, $"SFTP {operation} failed for '{path}'.", exception);
+        return new RemoteFileException(
+            error,
+            $"SFTP {operation} failed for '{path}'.",
+            exception);
     }
 
+    private static RemoteFileError MapSftpStatus(SftpException exception) =>
+        exception.StatusCode switch
+        {
+            SftpStatusCode.NoSuchFile or SftpStatusCode.NoSuchPath => RemoteFileError.NotFound,
+            SftpStatusCode.PermissionDenied => RemoteFileError.PermissionDenied,
+            SftpStatusCode.OperationUnsupported => RemoteFileError.Unsupported,
+            SftpStatusCode.NoConnection or SftpStatusCode.ConnectionLost => RemoteFileError.Disconnected,
+            _ => RemoteFileError.Io,
+        };
+
+    private static bool IsDisconnected(SshException exception) =>
+        exception.Reason is
+            SshFailureReason.ClosedByPeer or
+            SshFailureReason.Disconnected or
+            SshFailureReason.KeepAliveTimeout;
 }

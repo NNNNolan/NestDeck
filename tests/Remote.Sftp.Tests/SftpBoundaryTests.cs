@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Net;
 using System.Net.Sockets;
 using Remote.Core.Connections;
@@ -6,43 +5,46 @@ using Remote.Core.Files;
 using Remote.Core.Security;
 using Remote.Security;
 using Remote.Sftp;
-using Renci.SshNet;
-using Renci.SshNet.Sftp;
+using VelaShell.Ssh.Sftp;
 
 namespace Remote.Sftp.Tests;
 
 [TestClass]
 public sealed class SftpBoundaryTests
 {
-    private static readonly ConstructorInfo AttributesConstructor =
-        typeof(SftpFileAttributes).GetConstructor(
-            BindingFlags.Instance | BindingFlags.NonPublic,
-            binder: null,
-            [
-                typeof(DateTime),
-                typeof(DateTime),
-                typeof(long),
-                typeof(int),
-                typeof(int),
-                typeof(uint),
-                typeof(Dictionary<string, string>)
-            ],
-            modifiers: null)
-        ?? throw new InvalidOperationException("The SSH.NET attributes constructor was not found.");
-
     [TestMethod]
     public void Mapper_UsesSymlinkBeforeDirectoryAndFormatsUnixMetadata()
     {
-        var timestamp = new DateTime(2026, 12, 6, 1, 2, 3, DateTimeKind.Utc);
-        var directory = CreateAttributes(0x4000 | 0x1ED, 4096, timestamp);
-        var file = CreateAttributes(0x8000 | 0x1A4, 123, timestamp);
-        var symlink = CreateAttributes(0xA000 | 0x1ED, 7, timestamp);
-        var socket = CreateAttributes(0xC000 | 0x1A4, 0, timestamp);
+        var directory = FakeSftpBackend.CreateEntry(
+            "/srv/config.d",
+            permissions: 0x1ED,
+            size: 4096,
+            directory: true);
+        var file = FakeSftpBackend.CreateEntry(
+            "/srv/readme.txt",
+            permissions: 0x1A4,
+            size: 123);
+        var symlink = FakeSftpBackend.CreateEntry(
+            "/srv/latest",
+            permissions: 0x1ED,
+            size: 7,
+            symbolicLink: true);
+        var socket = FakeSftpBackend.CreateEntry(
+            "/srv/socket",
+            permissions: 0x1A4) with
+        {
+            Attributes = FakeSftpBackend.CreateEntry(
+                "/srv/socket",
+                permissions: 0x1A4).Attributes with
+            {
+                Permissions = 0xC1A4,
+            },
+        };
 
-        var directoryEntry = SftpEntryMapper.ToEntry("/srv/config.d", "config.d", directory);
-        var fileEntry = SftpEntryMapper.ToEntry("/srv/readme.txt", "readme.txt", file);
-        var symlinkEntry = SftpEntryMapper.ToEntry("/srv/latest", "latest", symlink);
-        var socketEntry = SftpEntryMapper.ToEntry("/srv/socket", "socket", socket);
+        var directoryEntry = SftpEntryMapper.ToEntry(directory);
+        var fileEntry = SftpEntryMapper.ToEntry(file);
+        var symlinkEntry = SftpEntryMapper.ToEntry(symlink);
+        var socketEntry = SftpEntryMapper.ToEntry(socket);
 
         Assert.AreEqual(FileEntryKind.Directory, directoryEntry.Kind);
         Assert.AreEqual(0, directoryEntry.Size);
@@ -71,89 +73,106 @@ public sealed class SftpBoundaryTests
         int expectedMode,
         string expectedPermissions)
     {
-        var attributes = CreateAttributes(
-            (uint)attributesMode,
-            123,
-            new DateTime(2026, 12, 6, 1, 2, 3, DateTimeKind.Utc));
-
-        var entry = SftpEntryMapper.ToEntry(
+        var entry = FakeSftpBackend.CreateEntry(
             "/srv/readme.txt",
-            "readme.txt",
-            attributes);
+            size: 123) with
+        {
+            Attributes = FakeSftpBackend.CreateEntry(
+                "/srv/readme.txt",
+                size: 123).Attributes with
+            {
+                Permissions = (uint)attributesMode,
+            },
+        };
 
-        Assert.IsNotNull(entry.UnixMode);
+        var mapped = SftpEntryMapper.ToEntry(entry);
+
+        Assert.IsNotNull(mapped.UnixMode);
         Assert.AreEqual(
             (UnixFileMode)expectedMode,
-            entry.UnixMode.Value);
-        Assert.AreEqual(expectedPermissions, entry.Permissions);
+            mapped.UnixMode.Value);
+        Assert.AreEqual(expectedPermissions, mapped.Permissions);
     }
 
     [TestMethod]
     public void Mapper_DoesNotTreatMissingFileTypeAsRegularFile()
     {
-        var unknown = CreateAttributes(0x1A4, 0, new DateTime(2026, 12, 6, 1, 2, 3, DateTimeKind.Utc));
+        var entry = FakeSftpBackend.CreateEntry(
+            "/srv/unknown") with
+        {
+            Attributes = FakeSftpBackend.CreateEntry(
+                "/srv/unknown").Attributes with
+            {
+                Permissions = 0x1A4,
+                Size = 0,
+            },
+        };
 
-        var entry = SftpEntryMapper.ToEntry("/srv/unknown", "unknown", unknown);
+        var mapped = SftpEntryMapper.ToEntry(entry);
 
-        Assert.AreEqual(FileEntryKind.Other, entry.Kind);
-        Assert.IsNull(entry.UnixMode);
-        Assert.IsNull(entry.Permissions);
+        Assert.AreEqual(FileEntryKind.Other, mapped.Kind);
+        Assert.IsNull(mapped.UnixMode);
+        Assert.IsNull(mapped.Permissions);
     }
 
     [TestMethod]
     public void Mapper_HidesMissingUnixIdentity()
     {
-        var attributes = CreateAttributes(
-            0x81A4,
-            123,
-            new DateTime(2026, 12, 6, 1, 2, 3, DateTimeKind.Utc),
-            userId: -1,
-            groupId: -1);
-
-        var entry = SftpEntryMapper.ToEntry(
+        var entry = FakeSftpBackend.CreateEntry(
             "/srv/readme.txt",
-            "readme.txt",
-            attributes);
+            size: 123) with
+        {
+            Attributes = FakeSftpBackend.CreateEntry(
+                "/srv/readme.txt",
+                size: 123).Attributes with
+            {
+                Flags = SftpAttributeFields.Size |
+                    SftpAttributeFields.Permissions |
+                    SftpAttributeFields.Times,
+            },
+        };
 
-        Assert.IsNull(entry.UserId);
-        Assert.IsNull(entry.GroupId);
+        var mapped = SftpEntryMapper.ToEntry(entry);
+
+        Assert.IsNull(mapped.UserId);
+        Assert.IsNull(mapped.GroupId);
     }
 
     [TestMethod]
     public void Mapper_DistinguishesKnownZeroPermissionsFromMissing()
     {
-        var attributes = CreateAttributes(
-            0x8000,
-            123,
-            new DateTime(2026, 12, 6, 1, 2, 3, DateTimeKind.Utc));
-
-        var entry = SftpEntryMapper.ToEntry(
+        var entry = FakeSftpBackend.CreateEntry(
             "/srv/readme.txt",
-            "readme.txt",
-            attributes);
+            size: 123) with
+        {
+            Attributes = FakeSftpBackend.CreateEntry(
+                "/srv/readme.txt",
+                size: 123).Attributes with
+            {
+                Permissions = 0x8000,
+            },
+        };
 
-        Assert.IsNotNull(entry.UnixMode);
-        Assert.AreEqual(UnixFileMode.None, entry.UnixMode.Value);
-        Assert.AreEqual("----------", entry.Permissions);
+        var mapped = SftpEntryMapper.ToEntry(entry);
+
+        Assert.IsNotNull(mapped.UnixMode);
+        Assert.AreEqual(UnixFileMode.None, mapped.UnixMode.Value);
+        Assert.AreEqual("----------", mapped.Permissions);
     }
 
     [TestMethod]
     public void Mapper_PreservesZeroUnixIdentity()
     {
-        var attributes = CreateAttributes(
-            0x81A4,
-            123,
-            new DateTime(2026, 12, 6, 1, 2, 3, DateTimeKind.Utc),
+        var entry = FakeSftpBackend.CreateEntry(
+            "/srv/readme.txt",
+            size: 123,
             userId: 0,
             groupId: 0);
 
-        var entry = SftpEntryMapper.ToEntry(
-            "/srv/readme.txt",
-            "readme.txt",
-            attributes);
+        var mapped = SftpEntryMapper.ToEntry(entry);
 
-        Assert.AreEqual(0, entry.UserId);
-        Assert.AreEqual(0, entry.GroupId);
+        Assert.AreEqual(0, mapped.UserId);
+        Assert.AreEqual(0, mapped.GroupId);
     }
 
     [TestMethod]
@@ -244,57 +263,32 @@ public sealed class SftpBoundaryTests
     [TestMethod]
     public async Task Dispose_ReleasesAllOwnedResourcesAndReturnsCleanupFailure()
     {
-        var first = new TrackingDisposable(throwOnDispose: true);
-        var second = new TrackingDisposable(throwOnDispose: false);
-        var client = new SftpClient(
-            "127.0.0.1",
-            1,
-            "user",
-            string.Concat("test-", "password"));
+        var backend = new FakeSftpBackend { ThrowOnDispose = true };
+        var lease = new FakeConnectionLease();
         var session = new SftpSession(
-            client,
-            NetworkEndpoint.Create("127.0.0.1", 1),
-            [first, second]);
+            backend,
+            lease,
+            NetworkEndpoint.Create("127.0.0.1", 1));
 
         var exception = await Assert.ThrowsExactlyAsync<AggregateException>(
             async () => await session.DisposeAsync());
 
-        Assert.IsTrue(first.Disposed);
-        Assert.IsTrue(second.Disposed);
+        Assert.IsTrue(backend.Disposed);
+        Assert.IsTrue(lease.Disposed);
         Assert.IsTrue(exception.InnerExceptions.Count > 0);
     }
-
-    private static SftpFileAttributes CreateAttributes(
-        uint permissions,
-        long size,
-        DateTime timestamp,
-        int userId = 1000,
-        int groupId = 1000) =>
-        (SftpFileAttributes)AttributesConstructor.Invoke(
-            new object?[] { timestamp, timestamp, size, userId, groupId, permissions, new Dictionary<string, string>() });
 
     private sealed class CountingSecretProvider : ISecretProvider
     {
         public int ResolveCount { get; private set; }
 
-        public ValueTask<SecretMaterial?> ResolveAsync(SecretReference reference, CancellationToken cancellationToken)
+        public ValueTask<SecretMaterial?> ResolveAsync(
+            SecretReference reference,
+            CancellationToken cancellationToken)
         {
             ResolveCount++;
-            return ValueTask.FromResult<SecretMaterial?>(SecretMaterial.FromString("not-used"));
-        }
-    }
-
-    private sealed class TrackingDisposable(bool throwOnDispose) : IDisposable
-    {
-        public bool Disposed { get; private set; }
-
-        public void Dispose()
-        {
-            Disposed = true;
-            if (throwOnDispose)
-            {
-                throw new InvalidOperationException("Dispose failed.");
-            }
+            return ValueTask.FromResult<SecretMaterial?>(
+                SecretMaterial.FromString("not-used"));
         }
     }
 }

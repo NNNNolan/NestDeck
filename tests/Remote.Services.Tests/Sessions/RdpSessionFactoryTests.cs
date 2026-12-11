@@ -8,11 +8,11 @@ using Remote.Core.Events;
 using Remote.Core.Hosts;
 using Remote.Core.Security;
 using Remote.Rdp;
-using Remote.Rdp.Native;
 using Remote.Services;
 using Remote.Services.Events;
 using Remote.Services.Sessions;
 using Remote.Services.Tests.Fakes;
+using VelaShell.Rdp;
 
 namespace Remote.Services.Tests.Sessions;
 
@@ -30,126 +30,161 @@ public sealed class RdpSessionFactoryTests
         var host = CreateHost();
         var sessionId = Guid.NewGuid();
         var store = new RdpEventLogStore();
-        var recorder = new RdpConnectionEventLog(new EventLogService(store), TimeProvider.System, host.Id, sessionId);
+        var recorder = new RdpConnectionEventLog(
+            new EventLogService(store),
+            TimeProvider.System,
+            host.Id,
+            sessionId);
         var interaction = new RecordingInteraction((_, _) =>
-            ValueTask.FromResult<SecretMaterial?>(SecretMaterial.FromString("fixture-secret")));
-        await using var session = await fixture.Factory.CreateSessionAsync(host, interaction, CancellationToken.None);
-        recorder.Attach(session);
-        session.CertificateVerifier = (_, _) => Task.FromResult(outcome == "denied"
-            ? RdpCertificateDecision.Reject
-            : RdpCertificateDecision.AcceptOnce);
-        var native = fixture.Bridge.Session!;
-        session.Start();
+            ValueTask.FromResult<SecretMaterial?>(
+                SecretMaterial.FromString("desktop-secret")));
 
+        RdpCertificateRejectedException? rejection = null;
         if (outcome is "connected" or "denied")
         {
             using var key = RSA.Create(2048);
-            var request = new CertificateRequest("CN=desktop.example.com", key,
-                HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-            var current = DateTimeOffset.UtcNow;
-            using var certificate = request.CreateSelfSigned(current.AddDays(-1), current.AddDays(1));
-            var decision = native.Callbacks.Certificate(new RdpNativeCertificateRequest(
-                1, 0x80, 3389, 42, "desktop.example.com", Encoding.UTF8.GetBytes(certificate.ExportCertificatePem())));
-            Assert.AreEqual(outcome == "denied" ? RdpNativeCertificateDecision.Deny : RdpNativeCertificateDecision.AcceptOnce,
-                decision);
+            var request = new CertificateRequest(
+                "CN=desktop.example.com",
+                key,
+                HashAlgorithmName.SHA256,
+                RSASignaturePadding.Pkcs1);
+            var now = DateTimeOffset.UtcNow;
+            using var certificate = request.CreateSelfSigned(
+                now.AddDays(-1),
+                now.AddDays(1));
+            rejection = new RdpCertificateRejectedException(
+                Encoding.UTF8.GetBytes(certificate.ExportCertificatePem()),
+                new CryptographicException("untrusted certificate"));
         }
+
+        var entered = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Managed.ConnectHandler = outcome switch
+        {
+            "connected" => (_, attempt, _) => attempt == 1
+                ? Task.FromException<RdpManagedConnection>(rejection!)
+                : Task.FromResult(fixture.Managed.CreateConnection()),
+            "denied" => (_, _, _) => Task.FromException<RdpManagedConnection>(
+                rejection!),
+            "authentication" => (_, _, _) =>
+                Task.FromException<RdpManagedConnection>(
+                    new HostConnectionException(
+                        HostConnectionError.Authentication,
+                        "The credentials were rejected.",
+                        new InvalidOperationException("logon failed"))),
+            "cancelled" => async (_, _, cancellationToken) =>
+            {
+                entered.TrySetResult();
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+                throw new InvalidOperationException("unreachable");
+            },
+            _ => throw new InvalidOperationException("Unexpected outcome."),
+        };
+
+        await using var session = await fixture.Factory.CreateSessionAsync(
+            host,
+            interaction,
+            CancellationToken.None);
+        recorder.Attach(session);
+        session.CertificateVerifier = (_, _) => Task.FromResult(
+            outcome == "denied"
+                ? RdpCertificateDecision.Reject
+                : RdpCertificateDecision.AcceptOnce);
+        session.Start();
 
         if (outcome == "connected")
         {
-            Publish(RdpNativeConnectionState.Connected);
-            Publish(RdpNativeConnectionState.Disconnected);
+            await WaitForStateAsync(session, RdpSessionState.Connected);
+            fixture.Managed.Sessions.Single().RaiseDisconnected(null);
         }
         else if (outcome == "cancelled")
         {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             session.Cancel(RdpCancelReason.User);
-            Publish(RdpNativeConnectionState.Cancelled, RdpCancelReason.User);
-        }
-        else
-        {
-            Publish(RdpNativeConnectionState.Failed, error: outcome == "authentication"
-                ? "ERRCONNECT_LOGON_FAILURE"
-                : "ERRCONNECT_CONNECT_CANCELLED");
         }
 
+        await session.Completion.WaitAsync(TimeSpan.FromSeconds(5));
         await recorder.FlushAsync();
         var expected = outcome switch
         {
-            "connected" => new[] { (EventCategory.HostTrust, EventStage.Succeeded),
-                (EventCategory.Authentication, EventStage.Succeeded), (EventCategory.Connection, EventStage.Succeeded) },
-            "denied" => [(EventCategory.HostTrust, EventStage.Denied), (EventCategory.Connection, EventStage.Denied)],
-            "authentication" => [(EventCategory.Authentication, EventStage.Failed), (EventCategory.Connection, EventStage.Failed)],
-            _ => [(EventCategory.Connection, EventStage.Cancelled)],
+            "connected" => new[]
+            {
+                (EventCategory.HostTrust, EventStage.Succeeded),
+                (EventCategory.Authentication, EventStage.Succeeded),
+                (EventCategory.Connection, EventStage.Succeeded),
+            },
+            "denied" => new[]
+            {
+                (EventCategory.HostTrust, EventStage.Denied),
+                (EventCategory.Connection, EventStage.Denied),
+            },
+            "authentication" => new[]
+            {
+                (EventCategory.Authentication, EventStage.Failed),
+                (EventCategory.Connection, EventStage.Failed),
+            },
+            _ => new[]
+            {
+                (EventCategory.Connection, EventStage.Cancelled),
+            },
         };
-        CollectionAssert.AreEqual(expected, store.Drafts.Select(draft => (draft.Category, draft.Stage)).ToArray());
-        Assert.IsTrue(store.Drafts.All(draft => draft.Protocol == EventProtocol.Rdp &&
-            draft.HostId == host.Id && draft.SessionId == sessionId && draft.TaskId is null &&
-            draft.OccurredUtc?.Offset == TimeSpan.Zero && draft.FailureReason ==
-            (outcome == "authentication" ? EventFailureReason.Authentication : (EventFailureReason?)null)));
-
-        void Publish(RdpNativeConnectionState state, RdpCancelReason reason = RdpCancelReason.None, string? error = null)
-        {
-            native.Callbacks.Status(new RdpNativeStatusEvent((uint)state, (uint)reason, 0, 0, 0, 0,
-                error, null, "fixture detail must never reach the event store"));
-        }
-    }
-
-    private sealed class RdpEventLogStore : IEventLogStore
-    {
-        public List<EventLogDraft> Drafts { get; } = [];
-
-        public Task<EventLogEntry> AddAsync(EventLogDraft draft, DateTimeOffset occurredUtc, CancellationToken cancellationToken = default)
-        {
-            Drafts.Add(draft);
-            return Task.FromResult(new EventLogEntry());
-        }
-
-        public Task<IReadOnlyList<EventLogEntry>> QueryAsync(EventLogQuery query, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<EventLogEntry>>([]);
+        CollectionAssert.AreEqual(
+            expected,
+            store.Drafts.Select(draft => (draft.Category, draft.Stage)).ToArray());
+        Assert.IsTrue(store.Drafts.All(draft =>
+            draft.Protocol == EventProtocol.Rdp &&
+            draft.HostId == host.Id &&
+            draft.SessionId == sessionId &&
+            draft.TaskId is null &&
+            draft.OccurredUtc?.Offset == TimeSpan.Zero &&
+            draft.FailureReason ==
+            (outcome == "authentication"
+                ? EventFailureReason.Authentication
+                : null)));
     }
 
     [TestMethod]
-    public void ConstructorAndDispose_DoNotPrepareNativeModule()
+    public void ConstructorAndDispose_DoNotConnect()
     {
         using var fixture = new FactoryFixture();
 
         fixture.Factory.Dispose();
+        fixture.Factory.Dispose();
 
-        Assert.AreEqual(0, fixture.LoadCalls);
-        Assert.AreEqual(0, fixture.Bridge.PreflightCalls);
-        Assert.AreEqual(0, fixture.Bridge.DisposeCalls);
+        Assert.AreEqual(0, fixture.Managed.Attempts.Count);
     }
 
     [TestMethod]
-    public void ServiceRegistration_ResolvesOneFactoryWithoutNativeLoad()
+    public void ServiceRegistration_ResolvesOneFactory()
     {
         var services = new ServiceCollection();
         var secretStore = new RecordingSecretStore();
         services.AddRemoteServices(
-            Path.Combine(Path.GetTempPath(), $"remote-rdp-{Guid.NewGuid():N}.db"));
+            Path.Combine(
+                Path.GetTempPath(),
+                $"remote-rdp-{Guid.NewGuid():N}.db"));
         services.AddSingleton<ISecretStore>(secretStore);
 
         var registration = services.Single(descriptor =>
             descriptor.ServiceType == typeof(RdpSessionFactory));
         Assert.AreEqual(ServiceLifetime.Singleton, registration.Lifetime);
-        Assert.IsFalse(
-            services.Any(descriptor =>
-                descriptor.ServiceType == typeof(RdpNativeModule)));
 
         using var provider = services.BuildServiceProvider();
         using var firstScope = provider.CreateScope();
         using var secondScope = provider.CreateScope();
-        var first = firstScope.ServiceProvider.GetRequiredService<RdpSessionFactory>();
-        var second = secondScope.ServiceProvider.GetRequiredService<RdpSessionFactory>();
+        var first = firstScope.ServiceProvider
+            .GetRequiredService<RdpSessionFactory>();
+        var second = secondScope.ServiceProvider
+            .GetRequiredService<RdpSessionFactory>();
 
         Assert.AreSame(first, second);
-        Assert.AreSame(first, provider.GetRequiredService<RdpSessionFactory>());
         Assert.AreSame(
             secretStore,
             firstScope.ServiceProvider.GetRequiredService<ISecretStore>());
     }
 
     [TestMethod]
-    public async Task InvalidHostConfiguration_FailsBeforeNativeOrCredentialAccess()
+    public async Task InvalidHostConfiguration_FailsBeforeCredentialOrConnect()
     {
         var cases = new[]
         {
@@ -171,12 +206,12 @@ public sealed class RdpSessionFactoryTests
                     interaction,
                     CancellationToken.None).AsTask());
 
-            AssertNoNativeOrCredentialAccess(fixture, interaction);
+            AssertNoCredentialOrConnect(fixture, interaction);
         }
     }
 
     [TestMethod]
-    public async Task InvalidNetworkOrPlan_FailsBeforeNativeOrCredentialAccess()
+    public async Task InvalidNetworkOrPlan_FailsBeforeCredentialOrConnect()
     {
         await AssertRejectedBeforeAccessAsync(
             CreateHost(port: 0),
@@ -210,74 +245,12 @@ public sealed class RdpSessionFactoryTests
     }
 
     [TestMethod]
-    public async Task NativePreflightFailure_DoesNotReadCredentialsAndDisposesBridge()
-    {
-        using var fixture = new FactoryFixture();
-        var expected = new RdpBridgeException(
-            RdpBridgeFailureKind.AbiVersion,
-            "preflight failed");
-        fixture.Bridge.PreflightException = expected;
-        var interaction = new RecordingInteraction((_, _) =>
-            throw new InvalidOperationException(
-                "A credential must not be requested."));
-
-        var actual = await Assert.ThrowsAsync<RdpBridgeException>(() =>
-            fixture.Factory.CreateSessionAsync(
-                CreateHost(),
-                interaction,
-                CancellationToken.None).AsTask());
-
-        Assert.AreSame(expected, actual);
-        Assert.AreEqual(1, fixture.LoadCalls);
-        Assert.AreEqual(1, fixture.Bridge.PreflightCalls);
-        Assert.AreEqual(1, fixture.Bridge.DisposeCalls);
-        Assert.AreEqual(0, fixture.Bridge.CreateCalls);
-        Assert.AreEqual(0, fixture.Secrets.ResolveCalls);
-        Assert.AreEqual(0, interaction.Requests.Count);
-    }
-
-    [TestMethod]
-    public async Task NativeModuleLoadFailure_DoesNotReadCredentials()
-    {
-        var secrets = new RecordingSecretStore();
-        var expected = new RdpBridgeException(
-            RdpBridgeFailureKind.LibraryLoad,
-            "library load failed");
-        var loadCalls = 0;
-        using var factory = new RdpSessionFactory(
-            secrets,
-            new Lazy<RdpNativeModule>(
-                () =>
-                {
-                    loadCalls++;
-                    throw expected;
-                },
-                LazyThreadSafetyMode.ExecutionAndPublication));
-        var interaction = new RecordingInteraction((_, _) =>
-            throw new InvalidOperationException(
-                "A credential must not be requested."));
-
-        var actual = await Assert.ThrowsAsync<RdpBridgeException>(() =>
-            factory.CreateSessionAsync(
-                CreateHost(),
-                interaction,
-                CancellationToken.None).AsTask());
-
-        Assert.AreSame(expected, actual);
-        Assert.AreEqual(1, loadCalls);
-        Assert.AreEqual(0, secrets.ResolveCalls);
-        Assert.AreEqual(0, interaction.Requests.Count);
-    }
-
-    [TestMethod]
-    public async Task CreateSession_PreflightsBeforeCredentialAndReturnsUnstartedSession()
+    public async Task CreateSession_ReturnsUnstartedSessionAndConnectsWithManagedOptions()
     {
         using var fixture = new FactoryFixture();
         SecretMaterial? requestedSecret = null;
         var interaction = new RecordingInteraction((request, _) =>
         {
-            Assert.AreEqual(1, fixture.Bridge.PreflightCalls);
-            Assert.AreEqual(0, fixture.Bridge.CreateCalls);
             Assert.AreEqual(RdpCredentialKind.Desktop, request.Kind);
             Assert.IsFalse(request.ReferenceMissing);
             Assert.IsNull(request.StoreError);
@@ -292,17 +265,20 @@ public sealed class RdpSessionFactoryTests
 
         Assert.AreEqual("desktop.example.com", session.Plan.Host);
         Assert.AreEqual(RdpSessionState.Created, session.State);
-        Assert.AreEqual(1, fixture.LoadCalls);
-        Assert.AreEqual(1, fixture.Bridge.PreflightCalls);
-        Assert.AreEqual(1, fixture.Bridge.CreateCalls);
-        Assert.AreEqual(0, fixture.Bridge.Session!.StartCalls);
-        Assert.AreEqual(1, interaction.Requests.Count);
-        CollectionAssert.AreEqual(
-            "desktop-secret"u8.ToArray(),
-            fixture.Bridge.CredentialAtCreate);
-        CollectionAssert.AreEqual(
-            new[] { "preflight", "create" },
-            fixture.Bridge.Calls);
+        Assert.AreEqual(0, fixture.Managed.Attempts.Count);
+
+        await StartAndWaitConnectedAsync(session);
+
+        var options = fixture.Managed.Attempts.Single();
+        Assert.AreEqual("desktop.example.com", options.Host);
+        Assert.AreEqual(3389, options.Port);
+        Assert.AreEqual("operator", options.Username);
+        Assert.AreEqual("desktop-secret", options.Password);
+        Assert.AreEqual(session.Plan.DesktopWidth, options.Width);
+        Assert.AreEqual(session.Plan.DesktopHeight, options.Height);
+        Assert.AreEqual(32, options.ColorDepth);
+        Assert.IsTrue(options.Clipboard);
+        Assert.IsNull(options.Gateway);
         AssertDisposed(requestedSecret!);
     }
 
@@ -325,12 +301,12 @@ public sealed class RdpSessionFactoryTests
 
         Assert.AreEqual(8192, session.Plan.DesktopWidth);
         Assert.AreEqual(8192, session.Plan.DesktopHeight);
-        Assert.AreEqual(1, fixture.Bridge.PreflightCalls);
-        Assert.AreEqual(1, fixture.Bridge.CreateCalls);
+        Assert.AreEqual(RdpSessionState.Created, session.State);
+        Assert.AreEqual(0, fixture.Managed.Attempts.Count);
     }
 
     [TestMethod]
-    public async Task ConcurrentCreates_ShareOnePreparedNativeModule()
+    public async Task ConcurrentCreates_ReturnIndependentUnstartedSessions()
     {
         using var fixture = new FactoryFixture();
         var host = CreateHost();
@@ -366,21 +342,14 @@ public sealed class RdpSessionFactoryTests
 
         Assert.IsFalse(firstTask.IsCompleted);
         Assert.IsFalse(secondTask.IsCompleted);
-        Assert.AreEqual(1, fixture.LoadCalls);
-        Assert.AreEqual(1, fixture.Bridge.PreflightCalls);
-        Assert.AreEqual(0, fixture.Bridge.CreateCalls);
-
         firstRelease.SetResult(SecretMaterial.FromString("first-secret"));
         secondRelease.SetResult(SecretMaterial.FromString("second-secret"));
         var sessions = await Task.WhenAll(firstTask, secondTask);
         try
         {
-            Assert.AreEqual(1, fixture.LoadCalls);
-            Assert.AreEqual(1, fixture.Bridge.PreflightCalls);
-            Assert.AreEqual(2, fixture.Bridge.CreateCalls);
-            Assert.AreEqual(1, fixture.Bridge.MaxConcurrentCreateCalls);
             Assert.IsTrue(sessions.All(session =>
                 session.State == RdpSessionState.Created));
+            Assert.AreEqual(0, fixture.Managed.Attempts.Count);
         }
         finally
         {
@@ -412,12 +381,11 @@ public sealed class RdpSessionFactoryTests
             CreateHost(),
             interaction,
             CancellationToken.None);
+        await StartAndWaitConnectedAsync(session);
 
         Assert.AreEqual(0, fixture.Secrets.ResolveCalls);
         Assert.AreEqual(1, interaction.Requests.Count);
-        CollectionAssert.AreEqual(
-            "typed-secret"u8.ToArray(),
-            fixture.Bridge.CredentialAtCreate);
+        Assert.AreEqual("typed-secret", fixture.Managed.Attempts.Single().Password);
         AssertDisposed(requestedSecret!);
     }
 
@@ -426,7 +394,9 @@ public sealed class RdpSessionFactoryTests
     {
         using var fixture = new FactoryFixture();
         var host = CreateHost(strategy: CredentialStrategy.StoredReference);
-        var reference = HostSecretReferences.CreateRdpLogin(host.Id, Guid.NewGuid());
+        var reference = HostSecretReferences.CreateRdpLogin(
+            host.Id,
+            Guid.NewGuid());
         host = host with { CredentialReference = reference.Value };
         SecretMaterial? storedSecret = null;
         fixture.Secrets.Handler = (resolved, _) =>
@@ -443,12 +413,11 @@ public sealed class RdpSessionFactoryTests
             host,
             interaction,
             CancellationToken.None);
+        await StartAndWaitConnectedAsync(session);
 
         Assert.AreEqual(1, fixture.Secrets.ResolveCalls);
         Assert.AreEqual(0, interaction.Requests.Count);
-        CollectionAssert.AreEqual(
-            "stored-secret"u8.ToArray(),
-            fixture.Bridge.CredentialAtCreate);
+        Assert.AreEqual("stored-secret", fixture.Managed.Attempts.Single().Password);
         AssertDisposed(storedSecret!);
     }
 
@@ -457,7 +426,9 @@ public sealed class RdpSessionFactoryTests
     {
         using var fixture = new FactoryFixture();
         var host = CreateHost(strategy: CredentialStrategy.StoredReference);
-        var reference = HostSecretReferences.CreateRdpLogin(host.Id, Guid.NewGuid());
+        var reference = HostSecretReferences.CreateRdpLogin(
+            host.Id,
+            Guid.NewGuid());
         host = host with { CredentialReference = reference.Value };
         fixture.Secrets.Handler = static (_, _) =>
             throw new SecretStoreException(
@@ -482,9 +453,6 @@ public sealed class RdpSessionFactoryTests
 
         Assert.AreEqual(1, fixture.Secrets.ResolveCalls);
         Assert.AreEqual(1, interaction.Requests.Count);
-        CollectionAssert.AreEqual(
-            "manual-secret"u8.ToArray(),
-            fixture.Bridge.CredentialAtCreate);
         AssertDisposed(requestedSecret!);
     }
 
@@ -520,25 +488,22 @@ public sealed class RdpSessionFactoryTests
             interaction,
             CancellationToken.None);
 
-        Assert.AreEqual(1, fixture.Secrets.ResolveCalls);
-        Assert.AreEqual(
-            gatewayReference.Value,
-            fixture.Secrets.ResolveReferences.Single().Value);
-        Assert.AreEqual(1, interaction.Requests.Count);
-        Assert.AreEqual(RdpCredentialKind.Desktop, interaction.Requests[0].Kind);
         Assert.AreEqual("EXAMPLE", session.Plan.Domain);
         Assert.AreEqual("gateway.example.com", session.Plan.Gateway!.Host);
         Assert.AreEqual(443, session.Plan.Gateway.Port);
         Assert.AreEqual("gateway-user", session.Plan.Gateway.Username);
         Assert.AreEqual(string.Empty, session.Plan.Gateway.Domain);
-        Assert.AreEqual("EXAMPLE", fixture.Bridge.LastRequest!.Domain);
-        Assert.AreEqual(string.Empty, fixture.Bridge.LastRequest.Gateway!.Domain);
-        CollectionAssert.AreEqual(
-            "desktop-secret"u8.ToArray(),
-            fixture.Bridge.CredentialAtCreate);
-        CollectionAssert.AreEqual(
-            "gateway-secret"u8.ToArray(),
-            fixture.Bridge.GatewayCredentialAtCreate);
+
+        await StartAndWaitConnectedAsync(session);
+
+        var options = fixture.Managed.Attempts.Single();
+        Assert.AreEqual("EXAMPLE", options.Domain);
+        Assert.AreEqual("desktop-secret", options.Password);
+        Assert.AreEqual("gateway.example.com", options.Gateway!.Host);
+        Assert.AreEqual(443, options.Gateway.Port);
+        Assert.AreEqual("gateway-user", options.Gateway.Username);
+        Assert.AreEqual("gateway-secret", options.Gateway.Password);
+        Assert.AreEqual(string.Empty, options.Gateway.Domain);
         AssertDisposed(desktopSecret!);
         AssertDisposed(gatewaySecret!);
     }
@@ -593,12 +558,13 @@ public sealed class RdpSessionFactoryTests
             host,
             interaction,
             CancellationToken.None);
+        await StartAndWaitConnectedAsync(session);
 
         Assert.AreEqual(1, fixture.Secrets.ResolveCalls);
         Assert.AreEqual(2, interaction.Requests.Count);
-        CollectionAssert.AreEqual(
-            "manual-gateway-secret"u8.ToArray(),
-            fixture.Bridge.GatewayCredentialAtCreate);
+        Assert.AreEqual(
+            "manual-gateway-secret",
+            fixture.Managed.Attempts.Single().Gateway!.Password);
         AssertDisposed(desktopSecret!);
         AssertDisposed(gatewaySecret!);
     }
@@ -639,9 +605,6 @@ public sealed class RdpSessionFactoryTests
 
         Assert.AreEqual(1, fixture.Secrets.ResolveCalls);
         Assert.AreEqual(2, interaction.Requests.Count);
-        CollectionAssert.AreEqual(
-            "manual-gateway-secret"u8.ToArray(),
-            fixture.Bridge.GatewayCredentialAtCreate);
         AssertDisposed(gatewaySecret!);
     }
 
@@ -671,76 +634,35 @@ public sealed class RdpSessionFactoryTests
 
         Assert.AreEqual(HostConnectionError.Configuration, failure.Error);
         Assert.AreEqual(2, interaction.Requests.Count);
-        Assert.AreEqual(0, fixture.Bridge.CreateCalls);
+        Assert.AreEqual(0, fixture.Managed.Attempts.Count);
         AssertDisposed(desktopSecret!);
     }
 
     [TestMethod]
-    [DataRow(false, false)]
-    [DataRow(false, true)]
-    [DataRow(true, false)]
-    [DataRow(true, true)]
-    public async Task GatewaySecretWait_ClearsDesktopAndLateGatewayWithoutNativeCreate(
-        bool desktopStored,
-        bool gatewayStored)
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task WaitForGatewayCredential_CancellationOrDisposeClearsSecrets(
+        bool dispose)
     {
         using var fixture = new FactoryFixture();
         using var cancellation = new CancellationTokenSource();
-        CredentialStrategy? strategy = desktopStored
-            ? CredentialStrategy.StoredReference
-            : null;
-        var host = CreateHost(strategy: strategy);
-        SecretReference desktopReference = default;
-        if (desktopStored)
-        {
-            desktopReference = HostSecretReferences.CreateRdpLogin(
-                host.Id,
-                Guid.NewGuid());
-            host = host with { CredentialReference = desktopReference.Value };
-        }
-
-        var gatewayReference = HostSecretReferences.CreateRdpGateway(
-            host.Id,
-            Guid.NewGuid());
-        host = host with
-        {
-            RdpOptions = CreateGatewayOptions(
-                gatewayStored ? gatewayReference.Value : null),
-        };
-
+        var host = CreateHost(options: CreateGatewayOptions());
         var entered = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource<SecretMaterial?>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         SecretMaterial? desktopSecret = null;
-        SecretMaterial? lateGatewaySecret = null;
-        fixture.Secrets.Handler = (reference, _) =>
-        {
-            if (desktopStored && reference.Value == desktopReference.Value)
-            {
-                desktopSecret = SecretMaterial.FromString("desktop-stored");
-                return ValueTask.FromResult<SecretMaterial?>(desktopSecret);
-            }
-
-            if (gatewayStored && reference.Value == gatewayReference.Value)
-            {
-                entered.TrySetResult();
-                return new ValueTask<SecretMaterial?>(release.Task);
-            }
-
+        fixture.Secrets.Handler = static (_, _) =>
             throw new InvalidOperationException("Unexpected secret reference.");
-        };
         var interaction = new RecordingInteraction((request, _) =>
         {
             if (request.Kind == RdpCredentialKind.Desktop)
             {
-                Assert.IsFalse(desktopStored);
                 desktopSecret = SecretMaterial.FromString("desktop-prompt");
                 return ValueTask.FromResult<SecretMaterial?>(desktopSecret);
             }
 
             Assert.AreEqual(RdpCredentialKind.Gateway, request.Kind);
-            Assert.IsFalse(gatewayStored);
             Assert.IsTrue(request.ReferenceMissing);
             entered.TrySetResult();
             return new ValueTask<SecretMaterial?>(release.Task);
@@ -753,76 +675,29 @@ public sealed class RdpSessionFactoryTests
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.IsFalse(create.IsCompleted);
-        Assert.AreEqual(1, fixture.Bridge.PreflightCalls);
-        Assert.AreEqual(0, fixture.Bridge.CreateCalls);
-        if (gatewayStored)
+        if (dispose)
+        {
+            await fixture.Factory.DisposeAsync();
+        }
+        else
         {
             cancellation.Cancel();
         }
-        else
-        {
-            await Task.Run(fixture.Factory.Dispose)
-                .WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.AreEqual(1, fixture.Bridge.DisposeCalls);
-        }
 
-        lateGatewaySecret = SecretMaterial.FromString("late-gateway-secret");
+        var lateGatewaySecret = SecretMaterial.FromString("late-gateway-secret");
         release.SetResult(lateGatewaySecret);
-
-        if (gatewayStored)
-        {
-            await Assert.ThrowsAsync<OperationCanceledException>(() => create);
-        }
-        else
+        if (dispose)
         {
             await Assert.ThrowsAsync<ObjectDisposedException>(() => create);
         }
+        else
+        {
+            await Assert.ThrowsAsync<OperationCanceledException>(() => create);
+        }
 
-        Assert.AreEqual(0, fixture.Bridge.CreateCalls);
-        Assert.IsNull(fixture.Bridge.Session);
+        Assert.AreEqual(0, fixture.Managed.Attempts.Count);
         AssertDisposed(desktopSecret!);
-        AssertDisposed(lateGatewaySecret!);
-    }
-
-    [TestMethod]
-    public async Task NativeCreateFailure_ClearsAllSecrets()
-    {
-        using var fixture = new FactoryFixture();
-        var expected = new RdpBridgeException(
-            RdpBridgeFailureKind.Create,
-            "create failed");
-        fixture.Bridge.CreateException = expected;
-        var host = CreateHost();
-        var gatewayReference = HostSecretReferences.CreateRdpGateway(
-            host.Id,
-            Guid.NewGuid());
-        host = host with
-        {
-            RdpOptions = CreateGatewayOptions(gatewayReference.Value),
-        };
-        SecretMaterial? desktopSecret = null;
-        SecretMaterial? gatewaySecret = null;
-        fixture.Secrets.Handler = (_, _) =>
-        {
-            gatewaySecret = SecretMaterial.FromString("gateway-secret");
-            return ValueTask.FromResult<SecretMaterial?>(gatewaySecret);
-        };
-        var interaction = new RecordingInteraction((_, _) =>
-        {
-            desktopSecret = SecretMaterial.FromString("desktop-secret");
-            return ValueTask.FromResult<SecretMaterial?>(desktopSecret);
-        });
-
-        var actual = await Assert.ThrowsAsync<RdpBridgeException>(() =>
-            fixture.Factory.CreateSessionAsync(
-                host,
-                interaction,
-                CancellationToken.None).AsTask());
-
-        Assert.AreSame(expected, actual);
-        Assert.AreEqual(1, fixture.Bridge.CreateCalls);
-        AssertDisposed(desktopSecret!);
-        AssertDisposed(gatewaySecret!);
+        AssertDisposed(lateGatewaySecret);
     }
 
     [TestMethod]
@@ -858,12 +733,12 @@ public sealed class RdpSessionFactoryTests
 
         Assert.AreEqual(1, interaction.Requests.Count);
         Assert.AreEqual(0, fixture.Secrets.ResolveCalls);
-        Assert.AreEqual(0, fixture.Bridge.CreateCalls);
+        Assert.AreEqual(0, fixture.Managed.Attempts.Count);
         AssertDisposed(desktopSecret!);
     }
 
     [TestMethod]
-    public async Task DisposeDuringCredentialPrompt_StopsBeforeNextSecretAndCreate()
+    public async Task DisposeDuringCredentialPrompt_StopsBeforeNextSecretAndConnect()
     {
         using var fixture = new FactoryFixture();
         var host = CreateHost();
@@ -894,491 +769,96 @@ public sealed class RdpSessionFactoryTests
             CancellationToken.None).AsTask();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        await Task.Run(fixture.Factory.Dispose)
-            .WaitAsync(TimeSpan.FromSeconds(5));
+        await fixture.Factory.DisposeAsync();
         var lateSecret = SecretMaterial.FromString("late-secret");
         release.SetResult(lateSecret);
 
         await Assert.ThrowsAsync<ObjectDisposedException>(() => create);
         Assert.AreEqual(1, interaction.Requests.Count);
         Assert.AreEqual(0, fixture.Secrets.ResolveCalls);
-        Assert.AreEqual(0, fixture.Bridge.CreateCalls);
-        Assert.AreEqual(1, fixture.Bridge.DisposeCalls);
+        Assert.AreEqual(0, fixture.Managed.Attempts.Count);
         AssertDisposed(lateSecret);
     }
 
     [TestMethod]
-    public async Task CancellationAfterNativeCreate_DisposesLateSession()
+    public async Task FactoryDispose_DoesNotDisposeReturnedSession()
     {
         using var fixture = new FactoryFixture();
-        using var cancellation = new CancellationTokenSource();
-        fixture.Bridge.AfterCreate = cancellation.Cancel;
-        SecretMaterial? requestedSecret = null;
         var interaction = new RecordingInteraction((_, _) =>
-        {
-            requestedSecret = SecretMaterial.FromString("desktop-secret");
-            return ValueTask.FromResult<SecretMaterial?>(requestedSecret);
-        });
+            ValueTask.FromResult<SecretMaterial?>(
+                SecretMaterial.FromString("desktop-secret")));
 
-        await Assert.ThrowsAsync<OperationCanceledException>(() =>
-            fixture.Factory.CreateSessionAsync(
-                CreateHost(),
-                interaction,
-                cancellation.Token).AsTask());
+        var session = await fixture.Factory.CreateSessionAsync(
+            CreateHost(),
+            interaction,
+            CancellationToken.None);
 
-        Assert.AreEqual(1, fixture.Bridge.CreateCalls);
-        Assert.AreEqual(1, fixture.Bridge.Session!.FreeCalls);
-        Assert.AreEqual(0, fixture.Bridge.Session!.StartCalls);
-        AssertDisposed(requestedSecret!);
-    }
-
-    [TestMethod]
-    public async Task FreeFailureDuringLateCancellation_ClearsAllSecretsAndIsExposed()
-    {
-        using var fixture = new FactoryFixture();
-        using var cancellation = new CancellationTokenSource();
-        var host = CreateHost();
-        var gatewayReference = HostSecretReferences.CreateRdpGateway(
-            host.Id,
-            Guid.NewGuid());
-        host = host with
-        {
-            RdpOptions = CreateGatewayOptions(gatewayReference.Value),
-        };
-        fixture.Bridge.AfterCreate = () =>
-        {
-            cancellation.Cancel();
-            fixture.Bridge.Session!.FreeStatus = RdpNativeStatus.InvalidState;
-        };
-        SecretMaterial? desktopSecret = null;
-        SecretMaterial? gatewaySecret = null;
-        fixture.Secrets.Handler = (_, _) =>
-        {
-            gatewaySecret = SecretMaterial.FromString("gateway-secret");
-            return ValueTask.FromResult<SecretMaterial?>(gatewaySecret);
-        };
-        var interaction = new RecordingInteraction((_, _) =>
-        {
-            desktopSecret = SecretMaterial.FromString("desktop-secret");
-            return ValueTask.FromResult<SecretMaterial?>(desktopSecret);
-        });
-
-        var failure = await Assert.ThrowsAsync<RdpBridgeException>(() =>
-            fixture.Factory.CreateSessionAsync(
-                host,
-                interaction,
-                cancellation.Token).AsTask());
-
-        Assert.AreEqual(RdpBridgeFailureKind.Free, failure.Kind);
-        Assert.AreEqual(1, fixture.Bridge.Session!.FreeCalls);
-        AssertDisposed(desktopSecret!);
-        AssertDisposed(gatewaySecret!);
-
-        fixture.Bridge.Session.FreeStatus = RdpNativeStatus.Ok;
         await fixture.Factory.DisposeAsync();
-    }
+        await fixture.Factory.DisposeAsync();
 
-    [TestMethod]
-    public async Task FactoryDisposeAsync_WhenPendingSessionAlreadyDisposed_UsesSnapshotCleanup()
-    {
-        using var fixture = new FactoryFixture();
-        using var cancellation = new CancellationTokenSource();
-        SecretMaterial? requestedSecret = null;
-        fixture.Bridge.AfterCreate = () =>
-        {
-            cancellation.Cancel();
-            fixture.Bridge.Session!.FreeStatus = RdpNativeStatus.InvalidState;
-        };
-        var interaction = new RecordingInteraction((_, _) =>
-        {
-            requestedSecret = SecretMaterial.FromString("desktop-secret");
-            return ValueTask.FromResult<SecretMaterial?>(requestedSecret);
-        });
-
-        await Assert.ThrowsAsync<RdpBridgeException>(() =>
-            fixture.Factory.CreateSessionAsync(
-                CreateHost(),
-                interaction,
-                cancellation.Token).AsTask());
-
-        var native = fixture.Bridge.Session!;
-        var session = native.ManagedSession;
-        Assert.AreEqual(1, native.FreeCalls);
+        Assert.AreEqual(RdpSessionState.Created, session.State);
         Assert.IsFalse(session.IsDisposed);
+        Assert.AreEqual(0, fixture.Managed.Attempts.Count);
 
-        native.FreeStatus = RdpNativeStatus.Ok;
         await session.DisposeAsync();
-        Assert.AreEqual(2, native.FreeCalls);
-        Assert.IsTrue(session.IsDisposed);
 
-        await fixture.Factory.DisposeAsync();
-        await fixture.Factory.DisposeAsync();
-
-        Assert.AreEqual(2, native.FreeCalls);
-        Assert.AreEqual(1, fixture.Bridge.DisposeCalls);
         Assert.IsTrue(session.IsDisposed);
-        AssertDisposed(requestedSecret!);
+        Assert.AreEqual(RdpSessionState.Cancelled, session.State);
     }
 
     [TestMethod]
-    public async Task FreeNonOkDuringLateCancellation_IsRetainedUntilFactoryDisposeRetry()
+    public async Task CreateAfterDispose_ThrowsObjectDisposed()
     {
         using var fixture = new FactoryFixture();
-        using var cancellation = new CancellationTokenSource();
-        var host = CreateHost();
-        var gatewayReference = HostSecretReferences.CreateRdpGateway(
-            host.Id,
-            Guid.NewGuid());
-        host = host with
-        {
-            RdpOptions = CreateGatewayOptions(gatewayReference.Value),
-        };
-        fixture.Bridge.AfterCreate = () =>
-        {
-            cancellation.Cancel();
-            fixture.Bridge.Session!.FreeStatus = RdpNativeStatus.InvalidState;
-        };
-        SecretMaterial? desktopSecret = null;
-        SecretMaterial? gatewaySecret = null;
-        fixture.Secrets.Handler = (_, _) =>
-        {
-            gatewaySecret = SecretMaterial.FromString("gateway-secret");
-            return ValueTask.FromResult<SecretMaterial?>(gatewaySecret);
-        };
+        await fixture.Factory.DisposeAsync();
         var interaction = new RecordingInteraction((_, _) =>
-        {
-            desktopSecret = SecretMaterial.FromString("desktop-secret");
-            return ValueTask.FromResult<SecretMaterial?>(desktopSecret);
-        });
+            throw new InvalidOperationException(
+                "A credential must not be requested."));
 
-        var failure = await Assert.ThrowsAsync<RdpBridgeException>(() =>
-            fixture.Factory.CreateSessionAsync(
-                host,
-                interaction,
-                cancellation.Token).AsTask());
-
-        var native = fixture.Bridge.Session!;
-        var session = native.ManagedSession;
-        try
-        {
-            Assert.AreEqual(RdpBridgeFailureKind.Free, failure.Kind);
-            Assert.AreEqual(
-                (int)RdpNativeStatus.InvalidState,
-                failure.NativeStatus);
-            Assert.AreEqual(1, native.FreeCalls);
-            AssertDisposed(desktopSecret!);
-            AssertDisposed(gatewaySecret!);
-            Assert.IsFalse(session.IsDisposed);
-
-            native.FreeStatus = RdpNativeStatus.Ok;
-            await fixture.Factory.DisposeAsync();
-            await fixture.Factory.DisposeAsync();
-
-            Assert.AreEqual(2, native.FreeCalls);
-            Assert.AreEqual(1, fixture.Bridge.DisposeCalls);
-            Assert.IsTrue(session.IsDisposed);
-        }
-        finally
-        {
-            native.FreeStatus = RdpNativeStatus.Ok;
-            await fixture.Factory.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task FreeExceptionDuringLateCancellation_CanBeRetriedThroughDispose()
-    {
-        using var fixture = new FactoryFixture();
-        using var cancellation = new CancellationTokenSource();
-        var expected = new InvalidOperationException("free failed");
-        SecretMaterial? requestedSecret = null;
-        fixture.Bridge.AfterCreate = () =>
-        {
-            cancellation.Cancel();
-            fixture.Bridge.Session!.FreeException = expected;
-        };
-        var interaction = new RecordingInteraction((_, _) =>
-        {
-            requestedSecret = SecretMaterial.FromString("desktop-secret");
-            return ValueTask.FromResult<SecretMaterial?>(requestedSecret);
-        });
-
-        var failure = await Assert.ThrowsAsync<RdpBridgeException>(() =>
+        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
             fixture.Factory.CreateSessionAsync(
                 CreateHost(),
                 interaction,
-                cancellation.Token).AsTask());
+                CancellationToken.None).AsTask());
 
-        var native = fixture.Bridge.Session!;
-        var session = native.ManagedSession;
-        try
-        {
-            Assert.AreEqual(RdpBridgeFailureKind.Free, failure.Kind);
-            Assert.AreSame(expected, failure.InnerException);
-            Assert.AreEqual(1, native.FreeCalls);
-            AssertDisposed(requestedSecret!);
-            Assert.IsFalse(session.IsDisposed);
-
-            var disposeFailure = Assert.Throws<RdpBridgeException>(
-                fixture.Factory.Dispose);
-
-            Assert.AreEqual(RdpBridgeFailureKind.Free, disposeFailure.Kind);
-            Assert.AreSame(expected, disposeFailure.InnerException);
-            Assert.AreEqual(2, native.FreeCalls);
-            Assert.AreEqual(1, fixture.Bridge.DisposeCalls);
-
-            native.FreeException = null;
-            fixture.Factory.Dispose();
-            fixture.Factory.Dispose();
-
-            Assert.AreEqual(3, native.FreeCalls);
-            Assert.AreEqual(1, fixture.Bridge.DisposeCalls);
-            Assert.IsTrue(session.IsDisposed);
-        }
-        finally
-        {
-            native.FreeException = null;
-            fixture.Factory.Dispose();
-        }
+        Assert.AreEqual(0, fixture.Secrets.ResolveCalls);
+        Assert.AreEqual(0, fixture.Managed.Attempts.Count);
     }
 
-    [TestMethod]
-    public async Task PendingFreeFailures_AreRetainedIndependentlyAndRetried()
+    private static async Task StartAndWaitConnectedAsync(RdpSession session)
     {
-        using var fixture = new FactoryFixture();
-        using var firstCancellation = new CancellationTokenSource();
-        using var secondCancellation = new CancellationTokenSource();
-        var createCalls = 0;
-        fixture.Bridge.SessionFactory = callbacks =>
+        session.Start();
+        await WaitForStateAsync(session, RdpSessionState.Connected);
+    }
+
+    private static async Task WaitForStateAsync(
+        RdpSession session,
+        RdpSessionState expected)
+    {
+        var reached = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnStatusChanged(RdpSessionStatus status)
         {
-            var session = new FakeRdpNativeSession(callbacks)
+            if (status.State == expected)
             {
-                FreeStatus = RdpNativeStatus.InvalidState,
-            };
-            return session;
-        };
-        fixture.Bridge.AfterCreate = () =>
-        {
-            var index = Interlocked.Increment(ref createCalls);
-            (index == 1 ? firstCancellation : secondCancellation).Cancel();
-        };
-        SecretMaterial? firstSecret = null;
-        SecretMaterial? secondSecret = null;
-        var firstInteraction = new RecordingInteraction((_, _) =>
-        {
-            firstSecret = SecretMaterial.FromString("first-secret");
-            return ValueTask.FromResult<SecretMaterial?>(firstSecret);
-        });
-        var secondInteraction = new RecordingInteraction((_, _) =>
-        {
-            secondSecret = SecretMaterial.FromString("second-secret");
-            return ValueTask.FromResult<SecretMaterial?>(secondSecret);
-        });
-        var host = CreateHost();
+                reached.TrySetResult();
+            }
+        }
 
-        await Assert.ThrowsAsync<RdpBridgeException>(() =>
-            fixture.Factory.CreateSessionAsync(
-                host,
-                firstInteraction,
-                firstCancellation.Token).AsTask());
-        await Assert.ThrowsAsync<RdpBridgeException>(() =>
-            fixture.Factory.CreateSessionAsync(
-                host,
-                secondInteraction,
-                secondCancellation.Token).AsTask());
-
+        session.StatusChanged += OnStatusChanged;
         try
         {
-            Assert.AreEqual(2, fixture.Bridge.Sessions.Count);
-            var firstSession = fixture.Bridge.Sessions[0];
-            var secondSession = fixture.Bridge.Sessions[1];
-            var firstManagedSession = firstSession.ManagedSession;
-            var secondManagedSession = secondSession.ManagedSession;
-            Assert.AreEqual(1, firstSession.FreeCalls);
-            Assert.AreEqual(1, secondSession.FreeCalls);
-            AssertDisposed(firstSecret!);
-            AssertDisposed(secondSecret!);
-            Assert.IsFalse(firstManagedSession.IsDisposed);
-            Assert.IsFalse(secondManagedSession.IsDisposed);
-
-            var disposeFailure = await Assert.ThrowsAsync<AggregateException>(
-                () => fixture.Factory.DisposeAsync().AsTask());
-
-            Assert.AreEqual(2, disposeFailure.InnerExceptions.Count);
-            Assert.IsTrue(disposeFailure.InnerExceptions.All(
-                exception => exception is RdpBridgeException
-                {
-                    Kind: RdpBridgeFailureKind.Free,
-                }));
-            Assert.AreEqual(2, firstSession.FreeCalls);
-            Assert.AreEqual(2, secondSession.FreeCalls);
-            Assert.AreEqual(1, fixture.Bridge.DisposeCalls);
-
-            secondSession.FreeStatus = RdpNativeStatus.Ok;
-            var retryFailure = await Assert.ThrowsAsync<RdpBridgeException>(
-                () => fixture.Factory.DisposeAsync().AsTask());
-
-            Assert.AreEqual(RdpBridgeFailureKind.Free, retryFailure.Kind);
-            Assert.AreEqual(3, firstSession.FreeCalls);
-            Assert.AreEqual(3, secondSession.FreeCalls);
-            Assert.AreEqual(1, fixture.Bridge.DisposeCalls);
-            Assert.IsFalse(firstManagedSession.IsDisposed);
-            Assert.IsTrue(secondManagedSession.IsDisposed);
-
-            firstSession.FreeStatus = RdpNativeStatus.Ok;
-            await fixture.Factory.DisposeAsync();
-
-            Assert.AreEqual(4, firstSession.FreeCalls);
-            Assert.AreEqual(3, secondSession.FreeCalls);
-            Assert.AreEqual(1, fixture.Bridge.DisposeCalls);
-            Assert.IsTrue(firstManagedSession.IsDisposed);
-            Assert.IsTrue(secondManagedSession.IsDisposed);
-        }
-        finally
-        {
-            foreach (var session in fixture.Bridge.Sessions)
+            if (session.State == expected)
             {
-                session.FreeStatus = RdpNativeStatus.Ok;
+                return;
             }
 
-            await fixture.Factory.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task ConcurrentCreateCleanupAndDispose_FreesPendingSessionOnce()
-    {
-        using var fixture = new FactoryFixture();
-        using var cancellation = new CancellationTokenSource();
-        using var freeEntered = new ManualResetEventSlim();
-        using var releaseFree = new ManualResetEventSlim();
-        SecretMaterial? requestedSecret = null;
-        fixture.Bridge.AfterCreate = () =>
-        {
-            fixture.Bridge.Session!.BeforeFree = () =>
-            {
-                freeEntered.Set();
-                releaseFree.Wait();
-            };
-            cancellation.Cancel();
-        };
-        var interaction = new RecordingInteraction((_, _) =>
-        {
-            requestedSecret = SecretMaterial.FromString("desktop-secret");
-            return ValueTask.FromResult<SecretMaterial?>(requestedSecret);
-        });
-
-        var create = fixture.Factory.CreateSessionAsync(
-            CreateHost(),
-            interaction,
-            cancellation.Token).AsTask();
-        try
-        {
-            Assert.IsTrue(freeEntered.Wait(TimeSpan.FromSeconds(5)));
-            var session = fixture.Bridge.Session!.ManagedSession;
-            var firstDispose = fixture.Factory.DisposeAsync().AsTask();
-            var secondDispose = fixture.Factory.DisposeAsync().AsTask();
-            Assert.AreEqual(1, fixture.Bridge.Session!.FreeCalls);
-
-            releaseFree.Set();
-
-            await Assert.ThrowsAsync<OperationCanceledException>(() => create);
-            await Task.WhenAll(firstDispose, secondDispose)
-                .WaitAsync(TimeSpan.FromSeconds(5));
-
-            Assert.AreEqual(1, fixture.Bridge.Session!.FreeCalls);
-            Assert.AreEqual(1, fixture.Bridge.DisposeCalls);
-            AssertDisposed(requestedSecret!);
-            Assert.IsTrue(session.IsDisposed);
+            await reached.Task.WaitAsync(TimeSpan.FromSeconds(5));
         }
         finally
         {
-            releaseFree.Set();
-            await fixture.Factory.DisposeAsync();
+            session.StatusChanged -= OnStatusChanged;
         }
-    }
-
-    [TestMethod]
-    public async Task FactoryDisposeAsync_DoesNotFreeReturnedSession()
-    {
-        using var fixture = new FactoryFixture();
-        var interaction = new RecordingInteraction((_, _) =>
-            ValueTask.FromResult<SecretMaterial?>(
-                SecretMaterial.FromString("desktop-secret")));
-
-        var session = await fixture.Factory.CreateSessionAsync(
-            CreateHost(),
-            interaction,
-            CancellationToken.None);
-
-        await fixture.Factory.DisposeAsync();
-
-        Assert.AreEqual(1, fixture.Bridge.DisposeCalls);
-        Assert.AreEqual(0, fixture.Bridge.Session!.FreeCalls);
-        Assert.IsFalse(session.IsDisposed);
-        Assert.AreEqual(RdpSessionState.Created, session.State);
-
-        await session.DisposeAsync();
-
-        Assert.AreEqual(1, fixture.Bridge.Session.FreeCalls);
-        Assert.IsTrue(session.IsDisposed);
-    }
-
-    [TestMethod]
-    public async Task DisposeAfterSession_DisposesModuleOnce()
-    {
-        using var fixture = new FactoryFixture();
-        var interaction = new RecordingInteraction((_, _) =>
-            ValueTask.FromResult<SecretMaterial?>(
-                SecretMaterial.FromString("desktop-secret")));
-
-        var session = await fixture.Factory.CreateSessionAsync(
-            CreateHost(),
-            interaction,
-            CancellationToken.None);
-        await session.DisposeAsync();
-
-        fixture.Factory.Dispose();
-        fixture.Factory.Dispose();
-
-        Assert.AreEqual(1, fixture.Bridge.DisposeCalls);
-    }
-
-    [TestMethod]
-    public async Task FactoryDispose_DoesNotFreeLiveSession_ThenSessionDisposesOnceAndModuleOnce()
-    {
-        using var fixture = new FactoryFixture();
-        SecretMaterial? requestedSecret = null;
-        var interaction = new RecordingInteraction((_, _) =>
-        {
-            requestedSecret = SecretMaterial.FromString("desktop-secret");
-            return ValueTask.FromResult<SecretMaterial?>(requestedSecret);
-        });
-
-        var session = await fixture.Factory.CreateSessionAsync(
-            CreateHost(),
-            interaction,
-            CancellationToken.None);
-        Assert.AreEqual(RdpSessionState.Created, session.State);
-        Assert.IsFalse(session.IsDisposed);
-        Assert.AreEqual(0, fixture.Bridge.Session!.FreeCalls);
-        AssertDisposed(requestedSecret!);
-
-        fixture.Factory.Dispose();
-        fixture.Factory.Dispose();
-
-        Assert.AreEqual(1, fixture.Bridge.DisposeCalls);
-        Assert.AreEqual(0, fixture.Bridge.Session!.FreeCalls);
-        Assert.AreEqual(0, fixture.Bridge.Session.StartCalls);
-        Assert.IsFalse(session.IsDisposed);
-        Assert.AreEqual(RdpSessionState.Created, session.State);
-
-        await session.DisposeAsync();
-        await session.DisposeAsync();
-
-        Assert.AreEqual(1, fixture.Bridge.Session!.FreeCalls);
-        Assert.IsTrue(session.IsDisposed);
-        Assert.AreEqual(1, fixture.Bridge.DisposeCalls);
     }
 
     private static async Task AssertInvalidGatewayReferenceAsync(
@@ -1416,9 +896,6 @@ public sealed class RdpSessionFactoryTests
 
         Assert.AreEqual(0, fixture.Secrets.ResolveCalls);
         Assert.AreEqual(2, interaction.Requests.Count);
-        CollectionAssert.AreEqual(
-            "gateway-secret"u8.ToArray(),
-            fixture.Bridge.GatewayCredentialAtCreate);
         AssertDisposed(desktopSecret!);
         AssertDisposed(gatewaySecret!);
     }
@@ -1446,16 +923,14 @@ public sealed class RdpSessionFactoryTests
 
         Assert.IsNotNull(failure);
         Assert.AreEqual(expectedException, failure!.GetType());
-        AssertNoNativeOrCredentialAccess(fixture, interaction);
+        AssertNoCredentialOrConnect(fixture, interaction);
     }
 
-    private static void AssertNoNativeOrCredentialAccess(
+    private static void AssertNoCredentialOrConnect(
         FactoryFixture fixture,
         RecordingInteraction interaction)
     {
-        Assert.AreEqual(0, fixture.LoadCalls);
-        Assert.AreEqual(0, fixture.Bridge.PreflightCalls);
-        Assert.AreEqual(0, fixture.Bridge.CreateCalls);
+        Assert.AreEqual(0, fixture.Managed.Attempts.Count);
         Assert.AreEqual(0, fixture.Secrets.ResolveCalls);
         Assert.AreEqual(0, interaction.Requests.Count);
     }
@@ -1507,24 +982,12 @@ public sealed class RdpSessionFactoryTests
     {
         public FactoryFixture()
         {
-            Factory = new RdpSessionFactory(
-                Secrets,
-                new Lazy<RdpNativeModule>(
-                    () =>
-                    {
-                        LoadCalls++;
-                        return RdpNativeModule.Prepare(
-                            nativeLibraryPath: null,
-                            _ => Bridge);
-                    },
-                    LazyThreadSafetyMode.ExecutionAndPublication));
+            Factory = new RdpSessionFactory(Secrets, Managed);
         }
 
-        public FakeRdpNativeBridge Bridge { get; } = new();
+        public FakeRdpManagedSessionFactory Managed { get; } = new();
 
         public RecordingSecretStore Secrets { get; } = new();
-
-        public int LoadCalls { get; private set; }
 
         public RdpSessionFactory Factory { get; }
 
@@ -1558,5 +1021,24 @@ public sealed class RdpSessionFactoryTests
             Requests.Add(request);
             return _handler(request, token);
         }
+    }
+
+    private sealed class RdpEventLogStore : IEventLogStore
+    {
+        public List<EventLogDraft> Drafts { get; } = [];
+
+        public Task<EventLogEntry> AddAsync(
+            EventLogDraft draft,
+            DateTimeOffset occurredUtc,
+            CancellationToken cancellationToken = default)
+        {
+            Drafts.Add(draft);
+            return Task.FromResult(new EventLogEntry());
+        }
+
+        public Task<IReadOnlyList<EventLogEntry>> QueryAsync(
+            EventLogQuery query,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<EventLogEntry>>([]);
     }
 }

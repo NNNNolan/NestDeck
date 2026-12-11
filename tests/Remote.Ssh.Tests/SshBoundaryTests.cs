@@ -4,7 +4,9 @@ using Remote.Core.Connections;
 using Remote.Core.Security;
 using Remote.Security;
 using Remote.Ssh;
-using Renci.SshNet;
+using VelaShell.Ssh.Auth;
+using VelaShell.Ssh.Diagnostics;
+using VelaShell.Ssh.HostKeys;
 
 namespace Remote.Ssh.Tests;
 
@@ -215,54 +217,83 @@ public sealed class SshBoundaryTests
     }
 
     [TestMethod]
-    public async Task Dispose_ReleasesAllOwnedResourcesAndReturnsCleanupFailure()
+    public async Task HostKeyPolicy_UnknownKeyWithoutApproverRejectsAndRecordsChallenge()
     {
-        var first = new TrackingDisposable(throwOnDispose: true);
-        var second = new TrackingDisposable(throwOnDispose: false);
-        var client = new SshClient(
-            "127.0.0.1",
-            1,
-            "user",
-            string.Concat("test-", "password"));
-        var session = new SshSession(client, [first, second]);
+        using var signer = InMemorySshSigner.GenerateEd25519();
+        var endpoint = NetworkEndpoint.Create("host.example", 22);
+        var trust = new HostKeyTrustService();
+        await trust.PrepareAsync(endpoint, CancellationToken.None);
+        var policy = new SshHostKeyPolicy(trust, endpoint, approver: null, progress: null);
 
-        var exception = await Assert.ThrowsExactlyAsync<AggregateException>(
-            async () => await session.DisposeAsync());
+        var verdict = await policy.EvaluateAsync(CreateHostKeyContext(endpoint, signer.PublicKey));
 
-        Assert.IsTrue(first.Disposed);
-        Assert.IsTrue(second.Disposed);
-        Assert.IsTrue(exception.InnerExceptions.Count > 0);
+        Assert.AreEqual(SshHostKeyDecision.Reject, verdict.Decision);
+        Assert.AreEqual(SshFailureReason.HostKeyRejected, verdict.Reason);
+        Assert.IsNotNull(policy.RejectedChallenge);
+        Assert.AreEqual(
+            signer.PublicKey.Sha256Fingerprint,
+            policy.RejectedChallenge.Sha256Fingerprint);
     }
 
     [TestMethod]
-    public async Task Dispose_ParallelCallersAwaitTheSameCleanup()
+    public async Task HostKeyPolicy_UserRejectRecordsChallenge()
     {
-        var cleanupStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var cleanupRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var resource = new BlockingDisposable(cleanupStarted, cleanupRelease.Task);
-        var client = new SshClient(
-            "127.0.0.1",
-            1,
-            "user",
-            string.Concat("test-", "password"));
-        var session = new SshSession(client, [resource]);
+        using var signer = InMemorySshSigner.GenerateEd25519();
+        var endpoint = NetworkEndpoint.Create("host.example", 22);
+        var trust = new HostKeyTrustService();
+        await trust.PrepareAsync(endpoint, CancellationToken.None);
+        var policy = new SshHostKeyPolicy(
+            trust,
+            endpoint,
+            new FixedApprover(HostKeyDecision.Reject),
+            progress: null);
 
-        var first = session.DisposeAsync().AsTask();
-        var second = Task.CompletedTask;
-        try
-        {
-            await cleanupStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            second = session.DisposeAsync().AsTask();
-            Assert.IsFalse(first.IsCompleted);
-            Assert.IsFalse(second.IsCompleted);
-        }
-        finally
-        {
-            cleanupRelease.TrySetResult();
-        }
+        var verdict = await policy.EvaluateAsync(CreateHostKeyContext(endpoint, signer.PublicKey));
 
-        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.IsTrue(resource.Disposed);
+        Assert.IsFalse(verdict.IsAccepted);
+        Assert.IsNotNull(policy.RejectedChallenge);
+        StringAssert.Contains(policy.RejectionMessage, "rejected");
+    }
+
+    [TestMethod]
+    public async Task HostKeyPolicy_TrustWithoutRepositoryReportsStorageFailure()
+    {
+        using var signer = InMemorySshSigner.GenerateEd25519();
+        var endpoint = NetworkEndpoint.Create("host.example", 22);
+        var trust = new HostKeyTrustService();
+        await trust.PrepareAsync(endpoint, CancellationToken.None);
+        var policy = new SshHostKeyPolicy(
+            trust,
+            endpoint,
+            new FixedApprover(HostKeyDecision.Trust),
+            progress: null);
+
+        var exception = await Assert.ThrowsExactlyAsync<HostConnectionException>(
+            async () => await policy.EvaluateAsync(CreateHostKeyContext(endpoint, signer.PublicKey)));
+
+        Assert.AreEqual(HostConnectionError.HostKeyVerificationUnavailable, exception.Error);
+    }
+
+    [TestMethod]
+    public async Task HostKeyPolicy_TrustOnceIsAcceptedOnSubsequentEvaluation()
+    {
+        using var signer = InMemorySshSigner.GenerateEd25519();
+        var endpoint = NetworkEndpoint.Create("host.example", 22);
+        var trust = new HostKeyTrustService();
+        await trust.PrepareAsync(endpoint, CancellationToken.None);
+        var context = CreateHostKeyContext(endpoint, signer.PublicKey);
+        var firstPolicy = new SshHostKeyPolicy(
+            trust,
+            endpoint,
+            new FixedApprover(HostKeyDecision.TrustOnce),
+            progress: null);
+
+        var first = await firstPolicy.EvaluateAsync(context);
+        var second = await new SshHostKeyPolicy(trust, endpoint, approver: null, progress: null)
+            .EvaluateAsync(context);
+
+        Assert.IsTrue(first.IsAccepted);
+        Assert.IsTrue(second.IsAccepted);
     }
 
     private sealed class CountingSecretProvider : ISecretProvider
@@ -276,31 +307,22 @@ public sealed class SshBoundaryTests
         }
     }
 
-    private sealed class TrackingDisposable(bool throwOnDispose) : IDisposable
-    {
-        public bool Disposed { get; private set; }
-
-        public void Dispose()
+    private static SshHostKeyContext CreateHostKeyContext(
+        NetworkEndpoint endpoint,
+        SshPublicKey key) =>
+        new()
         {
-            Disposed = true;
-            if (throwOnDispose)
-            {
-                throw new InvalidOperationException("Dispose failed.");
-            }
-        }
-    }
+            Host = endpoint.Host,
+            Port = endpoint.Port,
+            Key = key,
+            NegotiatedAlgorithm = key.KeyType,
+        };
 
-    private sealed class BlockingDisposable(
-        TaskCompletionSource cleanupStarted,
-        Task cleanupRelease) : IDisposable
+    private sealed class FixedApprover(HostKeyDecision decision) : IHostKeyApprover
     {
-        public bool Disposed { get; private set; }
-
-        public void Dispose()
-        {
-            cleanupStarted.TrySetResult();
-            cleanupRelease.GetAwaiter().GetResult();
-            Disposed = true;
-        }
+        public ValueTask<HostKeyDecision> ApproveAsync(
+            HostKeyChallenge challenge,
+            CancellationToken cancellationToken) =>
+            ValueTask.FromResult(decision);
     }
 }

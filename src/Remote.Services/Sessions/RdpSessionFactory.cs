@@ -7,23 +7,27 @@ using Remote.Rdp;
 namespace Remote.Services.Sessions;
 
 /// <summary>
-/// Creates unstarted RDP sessions after validating configuration and preparing the native module.
+/// Creates unstarted RDP sessions after validating configuration and acquiring credentials.
 /// </summary>
 public sealed class RdpSessionFactory : IDisposable, IAsyncDisposable
 {
     private readonly object _gate = new();
     private readonly ISecretStore _storedSecrets;
-    private readonly Lazy<RdpNativeModule> _nativeModule;
+    private readonly IRdpManagedSessionFactory _managedFactory;
     private readonly List<PendingSessionDisposal> _pendingDisposals = [];
-    private RdpNativeModule? _createdModule;
     private int _disposed;
 
-    public RdpSessionFactory(
+    public RdpSessionFactory(ISecretStore storedSecrets)
+        : this(storedSecrets, VelaRdpManagedSessionFactory.Instance)
+    {
+    }
+
+    internal RdpSessionFactory(
         ISecretStore storedSecrets,
-        Lazy<RdpNativeModule> nativeModule)
+        IRdpManagedSessionFactory managedFactory)
     {
         _storedSecrets = storedSecrets ?? throw new ArgumentNullException(nameof(storedSecrets));
-        _nativeModule = nativeModule ?? throw new ArgumentNullException(nameof(nativeModule));
+        _managedFactory = managedFactory ?? throw new ArgumentNullException(nameof(managedFactory));
     }
 
     /// <summary>
@@ -56,7 +60,6 @@ public sealed class RdpSessionFactory : IDisposable, IAsyncDisposable
         var options = host.RdpOptions ?? new RdpOptions();
         var plan = CreatePlan(host, options);
 
-        EnsureNativeModule();
         ThrowIfUnavailable(cancellationToken);
 
         SecretMaterial? desktopSecret = null;
@@ -85,9 +88,11 @@ public sealed class RdpSessionFactory : IDisposable, IAsyncDisposable
             {
                 ObjectDisposedException.ThrowIf(_disposed != 0, this);
                 cancellationToken.ThrowIfCancellationRequested();
-                var module = _createdModule ??
-                    throw new InvalidOperationException("The native RDP module is unavailable.");
-                session = module.CreateSession(plan, desktopSecret, gatewaySecret);
+                session = new RdpSession(
+                    plan,
+                    desktopSecret,
+                    gatewaySecret,
+                    _managedFactory);
                 var pending = new PendingSessionDisposal(session);
                 _pendingDisposals.Add(pending);
                 if (_disposed == 0 && !cancellationToken.IsCancellationRequested)
@@ -120,13 +125,10 @@ public sealed class RdpSessionFactory : IDisposable, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        RdpNativeModule? module;
         Task[] cleanupTasks;
         lock (_gate)
         {
             _disposed = 1;
-            module = _createdModule;
-            _createdModule = null;
             // Cleanup can complete synchronously and reentrantly remove its entry.
             var pending = _pendingDisposals.ToArray();
             cleanupTasks = pending
@@ -134,7 +136,6 @@ public sealed class RdpSessionFactory : IDisposable, IAsyncDisposable
                 .ToArray();
         }
 
-        module?.Dispose();
         await AwaitCleanupTasksAsync(cleanupTasks).ConfigureAwait(false);
     }
 
@@ -177,15 +178,6 @@ public sealed class RdpSessionFactory : IDisposable, IAsyncDisposable
             options.DesktopWidth,
             options.DesktopHeight,
             gateway);
-    }
-
-    private void EnsureNativeModule()
-    {
-        lock (_gate)
-        {
-            ObjectDisposedException.ThrowIf(_disposed != 0, this);
-            _createdModule ??= _nativeModule.Value;
-        }
     }
 
     private async ValueTask<SecretMaterial> AcquireDesktopCredentialAsync(

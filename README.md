@@ -40,16 +40,30 @@ SSH 密码、API Key 等敏感值只写入 Windows Credential Manager 或 Linux 
 | `src/Remote.Data` | SQLite 持久化 |
 | `src/Remote.Security` | 主机密钥校验和系统凭据存储 |
 | `src/Remote.Importers` | 主机配置导入 |
-| `src/Remote.Ssh` | SSH 会话与终端 |
-| `src/Remote.Sftp` | SFTP 文件操作 |
-| `src/Remote.Rdp` | RDP 会话与原生桥接 |
+| `src/Remote.Ssh` | VelaShell SSH 会话与终端适配 |
+| `src/Remote.Sftp` | 基于 VelaShell SSH 的 SFTP 文件操作 |
+| `src/Remote.Rdp` | VelaShell RDP 会话适配与证书、剪贴板集成 |
 | `src/Remote.Transfers` | 上传下载队列 |
 | `src/Remote.AI` | AI 客户端和历史记录 |
 | `tests` | 模块测试与 `Remote.IntegrationTests` |
-| `native` | FreeRDP 桥接、原生运行库和第三方组件 |
-| `vendor/sshnet` | `Remote.SSH.NET` 本地 NuGet 包源 |
+| `vendor/velashell` | 固定上游提交的 MIT SSH、SFTP 和 RDP 协议源码与许可声明 |
 | `docs` | 需求、详细设计和界面原型 |
 | `project` | 外部参考项目，不参与当前解决方案构建 |
+
+## 上游与许可
+
+SSH、SFTP 和 RDP 使用 VelaShell 的 C# 协议实现。源码迁入 `vendor/velashell`，固定到以下上游提交，通过 `ProjectReference` 随应用编译，不依赖 `project` 参考目录。
+
+| 模块 | 上游仓库与源码路径 | 固定提交 | 本地目录 |
+| --- | --- | --- | --- |
+| SSH / SFTP | [joesdu/VelaShell](https://github.com/joesdu/VelaShell) 的 `src/VelaShell.Ssh` | [`cee32a0db41fc213e67aa35503351682f584b442`](https://github.com/joesdu/VelaShell/commit/cee32a0db41fc213e67aa35503351682f584b442) | `vendor/velashell/ssh` |
+| RDP | [VelaShell/velashell-plugins](https://github.com/VelaShell/velashell-plugins) 的 `src/VelaShell.Rdp` | [`afd9ab0907e9591a25c2cad8dd02b1e99fc5697c`](https://github.com/VelaShell/velashell-plugins/commit/afd9ab0907e9591a25c2cad8dd02b1e99fc5697c) | `vendor/velashell/rdp` |
+
+Remote 的 SSH、SFTP 和 RDP 工程负责会话、主机密钥与证书信任、剪贴板及文件操作适配。RDP 剪贴板适配也参考了同一插件仓库提交中的 `RdpClipboardCodec.cs` 和 `RdpClipboardFiles.cs`。
+
+- SSH/SFTP 子目录独立采用 [MIT 许可](vendor/velashell/ssh/LICENSE)，保留 [NOTICE](vendor/velashell/ssh/NOTICE.md)。未引入 VelaShell 主仓库中采用 AGPL 的宿主代码，不将整个 VelaShell 仓库视为 MIT。
+- RDP 协议库采用 [MIT 许可](vendor/velashell/rdp/LICENSE)。其中改编自 FreeRDP 的代码保留 Apache-2.0 许可，Microsoft 参考代码及其他依赖保留各自许可，见 [第三方声明](vendor/velashell/rdp/THIRD-PARTY-NOTICES.txt)。
+- 保留上游版权与许可声明，并随构建和发布产物携带。迁入记录、本地改动及同步说明见 [vendor/velashell/README.md](vendor/velashell/README.md)。
 
 ## 构建与运行
 

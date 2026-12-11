@@ -76,7 +76,6 @@ public sealed class RdpConnectionEventLog(
             switch (status.State)
             {
                 case RdpSessionState.Connected:
-                    // The bridge permits NLA only and reports Connected after freerdp_connect succeeds.
                     Enqueue(EventCategory.Authentication, EventStage.Succeeded);
                     RecordConnection(EventStage.Succeeded);
                     break;
@@ -122,23 +121,12 @@ public sealed class RdpConnectionEventLog(
             return EventFailureReason.Authentication;
         }
 
-        return status.ErrorName switch
+        return status.Failure switch
         {
-            "ERRCONNECT_AUTHENTICATION_FAILED" or "ERRCONNECT_LOGON_FAILURE" or
-            "ERRCONNECT_CONNECT_CANCELLED_LOGON" or "ERRCONNECT_NO_OR_MISSING_CREDENTIALS" or
-            "ERRCONNECT_PASSWORD_EXPIRED" or "ERRCONNECT_PASSWORD_MUST_CHANGE" or
-            "ERRCONNECT_ACCOUNT_DISABLED" or "ERRCONNECT_ACCOUNT_LOCKED_OUT" or
-            "ERRCONNECT_ACCOUNT_EXPIRED" or "ERRCONNECT_ACCOUNT_RESTRICTION" or
-            "ERRCONNECT_LOGON_TYPE_NOT_GRANTED" or "ERRCONNECT_WRONG_PASSWORD" or
-            "ERRCONNECT_ACCESS_DENIED" => EventFailureReason.Authentication,
-            "ERRCONNECT_CONNECT_TRANSPORT_FAILED" or "ERRCONNECT_DNS_ERROR" or
-            "ERRCONNECT_DNS_NAME_NOT_FOUND" => EventFailureReason.Network,
-            "ERRCONNECT_CONNECT_TIMEOUT" => EventFailureReason.Timeout,
-            "ERRCONNECT_SECURITY_NEGO_CONNECT_FAILED" or
-            "ERRCONNECT_TLS_CONNECT_FAILED" => EventFailureReason.Protocol,
-            _ when status.Failure is { } failure => MapFailure(failure),
-            _ when status.State == RdpSessionState.Disconnected => EventFailureReason.Disconnected,
-            _ => EventFailureReason.Unknown,
+            { } failure => MapFailure(failure),
+            null when status.State == RdpSessionState.Disconnected =>
+                EventFailureReason.Disconnected,
+            null => EventFailureReason.Unknown
         };
     }
 

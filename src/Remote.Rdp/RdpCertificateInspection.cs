@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Remote.Core.Connections;
-using Remote.Rdp.Native;
 
 namespace Remote.Rdp;
 
@@ -135,66 +134,31 @@ internal static class RdpCertificateInspection
     internal const int MaxChainCertificates = 16;
     internal const int MaxDisplayCharacters = 1024;
 
-    private const uint KnownFlags = 0x000000FF;
+    private const int MaxCertificateBytes = 4 * 1024 * 1024;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
-    internal static RdpCertificateRequestHeader? ValidateRequest(
-        RdpNativeCertificateRequest request,
+    internal static RdpCertificateRequestHeader ValidateEndpoint(
+        RdpCertificatePurpose purpose,
+        string host,
+        int port,
         RdpConnectionPlan plan)
     {
-        if (request.RequestId == 0)
+        if (!Enum.IsDefined(purpose))
         {
-            throw InvalidRequest("The native RDP certificate request id is missing.");
+            throw new ArgumentOutOfRangeException(nameof(purpose), purpose, "The certificate purpose is not supported.");
         }
 
-        if (request.Kind != (uint)RdpCertificateKind.Unknown &&
-            request.Kind != (uint)RdpCertificateKind.Changed)
+        if (string.IsNullOrWhiteSpace(host) || port == 0)
         {
-            throw InvalidRequest("The native RDP certificate kind is not supported.");
-        }
-
-        if ((request.Flags & ~KnownFlags) != 0)
-        {
-            throw InvalidRequest("The native RDP certificate flags are not supported.");
-        }
-
-        var flags = (RdpCertificateFlags)request.Flags;
-        if (flags.HasFlag(RdpCertificateFlags.Redirect))
-        {
-            return null;
-        }
-
-        if (!flags.HasFlag(RdpCertificateFlags.Pem))
-        {
-            throw InvalidRequest("The native RDP certificate is not PEM encoded.");
-        }
-
-        var gateway = flags.HasFlag(RdpCertificateFlags.Gateway);
-        var http = flags.HasFlag(RdpCertificateFlags.Http);
-        var sourceKind = (RdpCertificateKind)request.Kind;
-        var changedFlag = flags.HasFlag(RdpCertificateFlags.Changed);
-        if ((sourceKind == RdpCertificateKind.Changed) != changedFlag)
-        {
-            throw InvalidRequest("The native RDP certificate kind and changed flag disagree.");
-        }
-
-        if (http && !gateway)
-        {
-            throw InvalidRequest("Only an RDP gateway certificate can use HTTP.");
-        }
-
-        if (string.IsNullOrWhiteSpace(request.Host) || request.Port == 0)
-        {
-            throw InvalidRequest("The native RDP certificate endpoint is missing.");
+            throw InvalidRequest("The RDP certificate endpoint is missing.");
         }
 
         NetworkEndpoint actual;
         NetworkEndpoint expected;
-        RdpCertificatePurpose purpose;
         try
         {
-            actual = NetworkEndpoint.Create(request.Host, request.Port);
-            if (gateway)
+            actual = NetworkEndpoint.Create(host, port);
+            if (purpose == RdpCertificatePurpose.Gateway)
             {
                 if (plan.Gateway is null)
                 {
@@ -203,34 +167,65 @@ internal static class RdpCertificateInspection
                 }
 
                 expected = NetworkEndpoint.Create(plan.Gateway.Host, plan.Gateway.Port);
-                purpose = RdpCertificatePurpose.Gateway;
             }
             else
             {
                 expected = NetworkEndpoint.Create(plan.Host, plan.Port);
-                purpose = RdpCertificatePurpose.Desktop;
             }
         }
         catch (ArgumentException exception)
         {
             throw new RdpBridgeException(
                 RdpBridgeFailureKind.Callback,
-                "The native RDP certificate endpoint is invalid.",
+                "The RDP certificate endpoint is invalid.",
                 innerException: exception);
         }
 
         if (!string.Equals(actual.Host, expected.Host, StringComparison.OrdinalIgnoreCase) ||
             actual.Port != expected.Port)
         {
-            throw InvalidRequest("The native RDP certificate endpoint does not match its purpose.");
+            throw InvalidRequest("The RDP certificate endpoint does not match its purpose.");
         }
 
         return new RdpCertificateRequestHeader(
-            sourceKind,
-            flags,
+            RdpCertificateKind.Unknown,
+            RdpCertificateFlags.Pem,
             purpose,
             actual.Host,
             actual.Port);
+    }
+
+    internal static byte[] GetLeafSha256Pin(ReadOnlySpan<byte> pem)
+    {
+        var text = DecodeAndValidatePem(pem, out _);
+        var certificates = new X509Certificate2Collection();
+        try
+        {
+            try
+            {
+                certificates.ImportFromPem(text);
+            }
+            catch (CryptographicException exception)
+            {
+                throw InvalidRequest(
+                    "The RDP certificate PEM payload is invalid.",
+                    exception);
+            }
+
+            if (certificates.Count == 0)
+            {
+                throw InvalidRequest("The RDP certificate chain is empty.");
+            }
+
+            return SHA256.HashData(certificates[0].RawData);
+        }
+        finally
+        {
+            foreach (X509Certificate2 certificate in certificates)
+            {
+                certificate.Dispose();
+            }
+        }
     }
 
     internal static RdpCertificateEvidence Inspect(
@@ -374,7 +369,7 @@ internal static class RdpCertificateInspection
         ReadOnlySpan<byte> pem,
         out int certificateCount)
     {
-        if (pem.IsEmpty || pem.Length > RdpNativeConstants.MaxCertificateBytes)
+        if (pem.IsEmpty || pem.Length > MaxCertificateBytes)
         {
             throw InvalidRequest("The RDP certificate PEM payload is invalid.");
         }

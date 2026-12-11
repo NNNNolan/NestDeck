@@ -1,8 +1,8 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Remote.Core.Security;
+using Remote.Core.Connections;
 using Remote.Rdp;
-using Remote.Rdp.Native;
 using Remote.Rdp.Tests.Fakes;
+using VelaShell.Rdp;
 
 namespace Remote.Rdp.Tests;
 
@@ -10,31 +10,53 @@ namespace Remote.Rdp.Tests;
 public sealed class RdpSessionLifecycleTests
 {
     [TestMethod]
-    public void Start_IsInvokedExactlyOnce()
+    public async Task Start_ReturnsBeforeConnectCompletesAndPublishesConnecting()
     {
-        var fixture = RdpTestFixtures.CreateSession();
-        try
+        var entered = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var factory = new FakeRdpManagedSessionFactory();
+        factory.ConnectHandler = async (_, _, cancellationToken) =>
         {
-            fixture.Session.Start();
-            Assert.AreEqual(1, fixture.Native.StartCalls);
-            Assert.Throws<InvalidOperationException>(fixture.Session.Start);
-            Assert.AreEqual(1, fixture.Native.StartCalls);
-        }
-        finally
-        {
-            fixture.Session.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        }
+            entered.SetResult();
+            await release.Task
+                .WaitAsync(cancellationToken)
+                .ConfigureAwait(false);
+            return factory.CreateConnection();
+        };
+        await using var fixture = RdpTestFixtures.CreateSession(factory: factory);
+
+        fixture.Session.Start();
+
+        Assert.AreEqual(RdpSessionState.Connecting, fixture.Session.State);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.AreEqual(1, factory.Attempts.Count);
+        Assert.IsFalse(fixture.Session.Completion.IsCompleted);
+
+        release.SetResult();
+        await fixture.WaitForStateAsync(RdpSessionState.Connected);
+        Assert.AreEqual(1, factory.Sessions.Count);
     }
 
     [TestMethod]
-    public async Task DisposeBeforeStart_FreesOnceAndProducesOneShutdownTerminal()
+    public async Task Start_IsInvokedExactlyOnce()
     {
-        var fixture = RdpTestFixtures.CreateSession();
+        await using var fixture =
+            await RdpTestFixtures.CreateConnectedSessionAsync();
+
+        Assert.Throws<InvalidOperationException>(fixture.Session.Start);
+        Assert.AreEqual(1, fixture.Factory.Attempts.Count);
+    }
+
+    [TestMethod]
+    public async Task DisposeBeforeStart_CompletesShutdownWithoutConnecting()
+    {
+        await using var fixture = RdpTestFixtures.CreateSession();
 
         await fixture.Session.DisposeAsync();
 
-        Assert.AreEqual(1, fixture.Native.FreeCalls);
-        Assert.AreEqual(1, fixture.Bridge.DisposeCalls);
+        Assert.AreEqual(0, fixture.Factory.Attempts.Count);
         Assert.IsTrue(fixture.Session.IsDisposed);
         var terminal = await fixture.Session.Completion;
         Assert.AreEqual(RdpSessionState.Cancelled, terminal.State);
@@ -42,361 +64,210 @@ public sealed class RdpSessionLifecycleTests
     }
 
     [TestMethod]
-    public async Task Terminal_IsCommittedOnceAndLateConnectedIsDropped()
+    public async Task ConnectFailure_CompletesFailedAndPublishesFaultWithoutThrowing()
     {
-        var fixture = RdpTestFixtures.CreateSession();
-        var statuses = new List<RdpSessionStatus>();
-        fixture.Session.StatusChanged += statuses.Add;
-        try
+        var expected = new RdpAuthenticationException(
+            "The server rejected the credentials.",
+            0xC000006D);
+        var factory = new FakeRdpManagedSessionFactory
         {
-            fixture.Session.Start();
-            fixture.Native.EmitConnected();
-            fixture.Native.EmitStatus(
-                (uint)RdpNativeConnectionState.Failed,
-                (uint)RdpCancelReason.None,
-                12,
-                "authentication failed",
-                freeRdpError: 0x100,
-                errorName: "FREERDP_ERROR_AUTHENTICATION_FAILED",
-                errorCategory: "AUTHENTICATION");
-            fixture.Native.EmitConnected();
-            fixture.Native.EmitStatus(
-                (uint)RdpNativeConnectionState.Cancelled,
-                (uint)RdpCancelReason.Shutdown,
-                16,
-                "late");
+            ConnectHandler = (_, _, _) =>
+                Task.FromException<RdpManagedConnection>(expected)
+        };
+        await using var fixture = RdpTestFixtures.CreateSession(factory: factory);
+        var faulted = new TaskCompletionSource<RdpSessionFault>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Session.Faulted += value => faulted.TrySetResult(value);
 
-            var terminal = await fixture.Session.Completion.WaitAsync(TimeSpan.FromSeconds(1));
-            Assert.AreEqual(RdpSessionState.Failed, terminal.State);
-            Assert.AreEqual("FREERDP_ERROR_AUTHENTICATION_FAILED", terminal.ErrorName);
-            Assert.AreEqual("AUTHENTICATION", terminal.ErrorCategory);
-            Assert.AreEqual(2, statuses.Count);
-            Assert.AreEqual(RdpSessionState.Connected, statuses[0].State);
-            Assert.AreEqual(RdpSessionState.Failed, statuses[1].State);
-            Assert.IsTrue(fixture.Session.Completion.IsCompletedSuccessfully);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
+        fixture.Session.Start();
+
+        var terminal = await fixture.Session.Completion
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        var fault = await faulted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.AreEqual(RdpSessionState.Failed, terminal.State);
+        Assert.IsInstanceOfType<HostConnectionException>(terminal.Failure);
+        var failure = (HostConnectionException)terminal.Failure!;
+        Assert.AreEqual(HostConnectionError.Authentication, failure.Error);
+        Assert.AreSame(expected, failure.InnerException);
+        Assert.AreEqual(nameof(RdpAuthenticationException), terminal.ErrorName);
+        Assert.AreEqual(
+            HostConnectionError.Authentication.ToString(),
+            terminal.ErrorCategory);
+        Assert.AreSame(failure, fault.Exception);
     }
 
     [TestMethod]
-    public async Task Cancel_PreventsLateConnectedFromRevivingTheSession()
+    public async Task ManagedDisconnectBeforeAttach_CompletesNetworkFailureWithoutConnectedStatus()
     {
-        var fixture = RdpTestFixtures.CreateSession();
-        var states = new List<RdpSessionState>();
-        fixture.Session.StatusChanged += status => states.Add(status.State);
-        try
+        FakeRdpManagedSession? managed = null;
+        var factory = new FakeRdpManagedSessionFactory();
+        factory.ConnectHandler = (_, _, _) =>
         {
-            fixture.Session.Start();
-            fixture.Session.Cancel(RdpCancelReason.User);
-            fixture.Native.EmitConnected();
-            fixture.Native.EmitStatus(
-                (uint)RdpNativeConnectionState.Cancelled,
-                (uint)RdpCancelReason.User,
-                16,
-                "cancelled by user");
+            managed = new FakeRdpManagedSession();
+            managed.AbortConnection(
+                "The server closed the connection before it was attached.");
+            return Task.FromResult(factory.CreateConnection(managed));
+        };
+        await using var fixture = RdpTestFixtures.CreateSession(factory: factory);
 
-            var terminal = await fixture.Session.Completion.WaitAsync(TimeSpan.FromSeconds(1));
-            CollectionAssert.AreEqual(
-                new[] { RdpSessionState.Cancelled },
-                states);
-            Assert.AreEqual(RdpCancelReason.User, terminal.CancelReason);
-            Assert.AreEqual(1, fixture.Native.CancelCalls);
-            Assert.AreEqual(RdpCancelReason.User, fixture.Native.LastCancelReason);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
+        fixture.Session.Start();
+
+        var terminal = await fixture.Session.Completion
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.IsNotNull(managed);
+        Assert.AreEqual(RdpSessionState.Failed, terminal.State);
+        Assert.IsInstanceOfType<HostConnectionException>(terminal.Failure);
+        var failure = (HostConnectionException)terminal.Failure!;
+        Assert.AreEqual(HostConnectionError.Network, failure.Error);
+        Assert.AreEqual(nameof(HostConnectionError.Network), terminal.ErrorName);
+        Assert.AreEqual(
+            HostConnectionError.Network.ToString(),
+            terminal.ErrorCategory);
+        Assert.IsFalse(fixture.Statuses.Any(status =>
+            status.State == RdpSessionState.Connected));
+        Assert.AreEqual(1, managed.DisposeCalls);
     }
 
     [TestMethod]
-    public async Task Cancel_CanRunWhileACopyCallIsInFlight()
+    public async Task CancelWhileConnecting_CancelsFactoryAndCompletesCancelled()
     {
-        var fixture = RdpTestFixtures.CreateSession();
-        fixture.Native.CopyEntered = new ManualResetEventSlim();
-        fixture.Native.CopyGate = new ManualResetEventSlim();
-        var destination = new byte[48];
-        try
+        var entered = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var factory = new FakeRdpManagedSessionFactory();
+        factory.ConnectHandler = async (_, _, cancellationToken) =>
         {
-            fixture.Session.Start();
-            fixture.Native.EmitConnected();
-            fixture.Native.EmitFrame();
-            var copy = Task.Run(() => fixture.Session.CopyFrame(destination, 16));
-            Assert.IsTrue(fixture.Native.CopyEntered.Wait(TimeSpan.FromSeconds(1)));
-
-            var cancel = Task.Run(() => fixture.Session.Cancel(RdpCancelReason.Timeout));
-            await cancel.WaitAsync(TimeSpan.FromSeconds(1));
-
-            Assert.AreEqual(1, fixture.Native.CancelCalls);
-            Assert.IsFalse(copy.IsCompleted);
-            fixture.Native.CopyGate.Set();
-            await copy.WaitAsync(TimeSpan.FromSeconds(1));
-        }
-        finally
-        {
-            fixture.Native.CopyGate.Set();
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task CallbackCancellation_IsDrainedBeforeDisposeFrees()
-    {
-        var fixture = RdpTestFixtures.CreateSession();
-        fixture.Native.CancelEntered = new ManualResetEventSlim();
-        fixture.Native.CancelGate = new ManualResetEventSlim();
-        try
-        {
-            fixture.Session.Start();
-            fixture.Native.EmitConnected();
-
-            var callback = Task.Run(() => fixture.Native.EmitFrame(format: 0));
-            Assert.IsTrue(fixture.Native.CancelEntered.Wait(TimeSpan.FromSeconds(1)));
-
-            var dispose = fixture.Session.DisposeAsync().AsTask();
-            Assert.AreEqual(
-                RdpOperationStatus.Disposed,
-                fixture.Session.QueueInput(
-                    RdpInputEvent.Keyboard(0x1E, RdpKeyboardFlags.None)));
-            Assert.IsFalse(dispose.IsCompleted);
-            Assert.AreEqual(1, fixture.Native.CancelCalls);
-            Assert.AreEqual(0, fixture.Native.FreeCalls);
-
-            fixture.Native.CancelGate.Set();
-            await callback.WaitAsync(TimeSpan.FromSeconds(1));
-            Assert.AreEqual(0, fixture.Native.FreeCallsAtCancelExit);
-            await dispose.WaitAsync(TimeSpan.FromSeconds(1));
-
-            Assert.AreEqual(1, fixture.Native.FreeCalls);
-            Assert.AreEqual(1, fixture.Bridge.DisposeCalls);
-            Assert.IsTrue(fixture.Native.CallbacksReleased);
-            Assert.IsFalse(fixture.Native.FreeWasInsideCallback);
-        }
-        finally
-        {
-            fixture.Native.CancelGate.Set();
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task CancelPlatformFailure_IsExplicitAndObservable()
-    {
-        var fixture = RdpTestFixtures.CreateSession();
-        var faults = new List<RdpSessionFault>();
-        fixture.Session.Faulted += faults.Add;
-        try
-        {
-            fixture.Session.Start();
-            fixture.Native.CancelStatus = RdpNativeStatus.PlatformFailed;
-
-            var exception = Assert.Throws<RdpBridgeException>(
-                () => fixture.Session.Cancel(RdpCancelReason.User));
-
-            Assert.AreEqual(RdpBridgeFailureKind.Cancel, exception.Kind);
-            Assert.AreEqual((int)RdpNativeStatus.PlatformFailed, exception.NativeStatus);
-            Assert.AreEqual(1, faults.Count);
-            Assert.AreSame(exception, faults[0].Exception);
-            Assert.AreEqual("cancel", faults[0].Context);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task CallbackCancelPlatformFailure_IsPublishedAsFault()
-    {
-        var fixture = RdpTestFixtures.CreateSession();
-        var faults = new List<RdpSessionFault>();
-        fixture.Session.Faulted += faults.Add;
-        try
-        {
-            fixture.Session.Start();
-            fixture.Native.EmitConnected();
-            fixture.Native.CancelStatus = RdpNativeStatus.PlatformFailed;
-
-            fixture.Native.EmitFrame(format: 0);
-            var terminal = await fixture.Session.Completion.WaitAsync(TimeSpan.FromSeconds(1));
-
-            Assert.AreEqual(RdpSessionState.Failed, terminal.State);
-            Assert.AreEqual(1, fixture.Native.CancelCalls);
-            var cancelFault = faults.Single(value =>
-                value.Exception is RdpBridgeException
-                {
-                    Kind: RdpBridgeFailureKind.Cancel
-                });
-            var cancelFailure = (RdpBridgeException)cancelFault.Exception;
-            Assert.AreEqual((int)RdpNativeStatus.PlatformFailed, cancelFailure.NativeStatus);
-            Assert.AreEqual("callback cancellation", cancelFault.Context);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task Dispose_ClosesNewWorkWaitsForInFlightCallsAndFreesOffTheCallbackThread()
-    {
-        var fixture = RdpTestFixtures.CreateSession();
-        fixture.Native.CopyEntered = new ManualResetEventSlim();
-        fixture.Native.CopyGate = new ManualResetEventSlim();
-        var destination = new byte[48];
-        try
-        {
-            fixture.Session.Start();
-            fixture.Native.EmitConnected();
-            fixture.Native.EmitFrame();
-            var copy = Task.Run(() => fixture.Session.CopyFrame(destination, 16));
-            Assert.IsTrue(fixture.Native.CopyEntered.Wait(TimeSpan.FromSeconds(1)));
-
-            var dispose = fixture.Session.DisposeAsync().AsTask();
-            Assert.AreEqual(
-                RdpOperationStatus.Disposed,
-                fixture.Session.QueueInput(
-                    RdpInputEvent.Keyboard(0x1E, RdpKeyboardFlags.None)));
-            Assert.AreEqual(
-                RdpOperationStatus.Disposed,
-                fixture.Session.CopyFrame(destination, 16).Status);
-            Assert.IsFalse(dispose.IsCompleted);
-            Assert.AreEqual(0, fixture.Native.FreeCalls);
-
-            fixture.Native.CopyGate.Set();
-            await copy.WaitAsync(TimeSpan.FromSeconds(1));
-            Assert.AreEqual(0, fixture.Native.FreeCallsAtCopyExit);
-            await dispose.WaitAsync(TimeSpan.FromSeconds(1));
-
-            Assert.AreEqual(1, fixture.Native.FreeCalls);
-            Assert.AreEqual(1, fixture.Bridge.DisposeCalls);
-            Assert.IsTrue(fixture.Native.CallbacksReleased);
-            Assert.IsFalse(fixture.Native.FreeWasInsideCallback);
-        }
-        finally
-        {
-            fixture.Native.CopyGate.Set();
-            await fixture.Session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task DisposeFromCallback_IsRejectedWithoutStartingFree()
-    {
-        var fixture = RdpTestFixtures.CreateSession();
-        var rejected = false;
-        fixture.Session.FrameUpdated += frame =>
-        {
+            entered.SetResult();
             try
             {
-                _ = fixture.Session.DisposeAsync();
+                await Task.Delay(
+                        Timeout.InfiniteTimeSpan,
+                        cancellationToken)
+                    .ConfigureAwait(false);
             }
-            catch (InvalidOperationException)
+            catch (OperationCanceledException)
             {
-                rejected = true;
+                cancelled.SetResult();
+                throw;
             }
-        };
-        try
-        {
-            fixture.Session.Start();
-            fixture.Native.EmitConnected();
-            fixture.Native.EmitFrame();
 
-            Assert.IsTrue(rejected);
-            Assert.AreEqual(0, fixture.Native.FreeCalls);
-        }
-        finally
-        {
-            await fixture.Session.DisposeAsync();
-        }
+            throw new InvalidOperationException("The delay completed.");
+        };
+        await using var fixture = RdpTestFixtures.CreateSession(factory: factory);
+        fixture.Session.Start();
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        fixture.Session.Cancel(RdpCancelReason.User);
+
+        var terminal = await fixture.Session.Completion
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.AreEqual(RdpSessionState.Cancelled, terminal.State);
+        Assert.AreEqual(RdpCancelReason.User, terminal.CancelReason);
     }
 
     [TestMethod]
-    public async Task FreeFailure_IsExplicitRetainsNativeOwnershipAndCanRetry()
+    public async Task CancelConnected_AbortsManagedSessionAndCompletesCancelled()
     {
-        var fixture = RdpTestFixtures.CreateSession();
-        fixture.Native.FreeStatus = RdpNativeStatus.PlatformFailed;
+        await using var fixture =
+            await RdpTestFixtures.CreateConnectedSessionAsync();
 
-        var first = await Assert.ThrowsAsync<RdpBridgeException>(
-            () => fixture.Session.DisposeAsync().AsTask());
+        fixture.Session.Cancel(RdpCancelReason.Timeout);
 
-        Assert.AreEqual(RdpBridgeFailureKind.Free, first.Kind);
-        Assert.AreEqual((int)RdpNativeStatus.PlatformFailed, first.NativeStatus);
-        Assert.AreEqual(1, fixture.Native.FreeCalls);
-        Assert.AreEqual(0, fixture.Bridge.DisposeCalls);
-        Assert.IsFalse(fixture.Native.CallbacksReleased);
-        Assert.IsFalse(fixture.Session.IsDisposed);
+        Assert.AreEqual(
+            "The RDP session was cancelled.",
+            fixture.Managed.AbortReason);
+        var terminal = await fixture.Session.Completion
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.AreEqual(RdpSessionState.Cancelled, terminal.State);
+        Assert.AreEqual(RdpCancelReason.Timeout, terminal.CancelReason);
+    }
 
-        fixture.Native.FreeStatus = RdpNativeStatus.Ok;
+    [TestMethod]
+    public async Task ManagedDisconnect_CompletesOnceWithDisconnected()
+    {
+        await using var fixture =
+            await RdpTestFixtures.CreateConnectedSessionAsync();
+
+        fixture.Managed.RaiseDisconnected(null);
+
+        var terminal = await fixture.Session.Completion
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.AreEqual(RdpSessionState.Disconnected, terminal.State);
+        fixture.Managed.RaiseDisconnected(
+            new IOException("late duplicate"));
+        Assert.AreSame(
+            terminal,
+            await fixture.Session.Completion.WaitAsync(
+                TimeSpan.FromSeconds(5)));
+    }
+
+    [TestMethod]
+    public async Task ManagedFailure_CompletesFailedWithCause()
+    {
+        await using var fixture =
+            await RdpTestFixtures.CreateConnectedSessionAsync();
+        var expected = new RdpConnectionLostException("network lost");
+
+        fixture.Managed.RaiseDisconnected(expected);
+
+        var terminal = await fixture.Session.Completion
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.AreEqual(RdpSessionState.Failed, terminal.State);
+        Assert.AreSame(expected, terminal.Failure);
+    }
+
+    [TestMethod]
+    public async Task DisposeAfterConnected_DisposesManagedSessionOnce()
+    {
+        var fixture =
+            await RdpTestFixtures.CreateConnectedSessionAsync();
+
+        await fixture.Session.DisposeAsync();
         await fixture.Session.DisposeAsync();
 
-        Assert.AreEqual(2, fixture.Native.FreeCalls);
-        Assert.AreEqual(1, fixture.Bridge.DisposeCalls);
-        Assert.IsTrue(fixture.Native.CallbacksReleased);
+        Assert.AreEqual(1, fixture.Managed.DisposeCalls);
         Assert.IsTrue(fixture.Session.IsDisposed);
-
-        var terminal = await fixture.Session.Completion.WaitAsync(TimeSpan.FromSeconds(1));
+        var terminal = await fixture.Session.Completion;
         Assert.AreEqual(RdpSessionState.Cancelled, terminal.State);
         Assert.AreEqual(RdpCancelReason.Shutdown, terminal.CancelReason);
     }
 
     [TestMethod]
-    public async Task FreeException_IsExplicitRetainsModuleOwnershipAndRetryReleases()
+    public async Task DisposeDuringConnect_CancelsAndWaitsForConnectTask()
     {
-        var bridge = new FakeRdpNativeBridge();
-        using var login = SecretMaterial.FromString("test-secret");
-        var module = RdpNativeModule.Prepare(nativeLibraryPath: null, _ => bridge);
-        var session = module.CreateSession(RdpTestFixtures.CreatePlan(), login);
-        var expected = new InvalidOperationException("free failed");
-        bridge.Session!.FreeException = expected;
-        module.Dispose();
-
-        try
+        var entered = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var factory = new FakeRdpManagedSessionFactory();
+        factory.ConnectHandler = async (_, _, cancellationToken) =>
         {
-            var first = await Assert.ThrowsAsync<RdpBridgeException>(
-                () => session.DisposeAsync().AsTask());
+            entered.SetResult();
+            try
+            {
+                await Task.Delay(
+                        Timeout.InfiniteTimeSpan,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                cancelled.SetResult();
+                throw;
+            }
 
-            Assert.AreEqual(RdpBridgeFailureKind.Free, first.Kind);
-            Assert.AreSame(expected, first.InnerException);
-            Assert.AreEqual(1, bridge.Session.FreeCalls);
-            Assert.IsFalse(bridge.Session.CallbacksReleased);
-            Assert.IsFalse(session.IsDisposed);
-            Assert.IsFalse(session.Completion.IsCompleted);
+            throw new InvalidOperationException("The delay completed.");
+        };
+        await using var fixture = RdpTestFixtures.CreateSession(factory: factory);
+        fixture.Session.Start();
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-            bridge.Session.FreeException = null;
-            await session.DisposeAsync();
-
-            Assert.AreEqual(2, bridge.Session.FreeCalls);
-            Assert.IsTrue(bridge.Session.CallbacksReleased);
-            Assert.IsTrue(session.IsDisposed);
-            Assert.AreEqual(1, bridge.DisposeCalls);
-        }
-        finally
-        {
-            bridge.Session.FreeException = null;
-            await session.DisposeAsync();
-            module.Dispose();
-        }
-    }
-
-    [TestMethod]
-    public async Task StartFailure_IsTerminalAndObservable()
-    {
-        var fixture = RdpTestFixtures.CreateSession();
-        fixture.Native.StartStatus = RdpNativeStatus.ThreadFailed;
-        RdpSessionFault? fault = null;
-        fixture.Session.Faulted += value => fault = value;
-
-        var exception = Assert.Throws<RdpBridgeException>(fixture.Session.Start);
-
-        Assert.AreEqual(RdpBridgeFailureKind.Start, exception.Kind);
-        Assert.IsNotNull(fault);
-        var terminal = await fixture.Session.Completion.WaitAsync(TimeSpan.FromSeconds(1));
-        Assert.AreEqual(RdpSessionState.Failed, terminal.State);
         await fixture.Session.DisposeAsync();
-        Assert.AreEqual(1, fixture.Native.FreeCalls);
+
+        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.IsTrue(fixture.Session.IsDisposed);
+        Assert.AreEqual(0, factory.Sessions.Count);
     }
 }

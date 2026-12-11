@@ -1,4 +1,6 @@
 <Solution>
+  <Project Path="vendor/velashell/ssh/VelaShell.Ssh.csproj" />
+  <Project Path="vendor/velashell/rdp/VelaShell.Rdp.csproj" />
   <Project Path="src/Remote.Core/Remote.Core.csproj" />
   <Project Path="src/Remote.Data/Remote.Data.csproj" />
   <Project Path="src/Remote.Security/Remote.Security.csproj" />

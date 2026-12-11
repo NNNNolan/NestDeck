@@ -1,7 +1,6 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Remote.Core.Security;
 using Remote.Rdp;
-using Remote.Rdp.Native;
 using Remote.Rdp.Tests.Fakes;
 
 namespace Remote.Rdp.Tests;
@@ -136,23 +135,21 @@ public sealed class RdpConnectionPlanTests
             gateway: new RdpGateway("gateway", 443, "gateway-user"));
         using var login = SecretMaterial.FromString("login");
         using var gatewaySecret = SecretMaterial.FromString("gateway-secret");
-        var bridge = new FakeRdpNativeBridge();
+        var factory = new FakeRdpManagedSessionFactory();
 
         Assert.Throws<ArgumentException>(
             () => new RdpSession(
                 gatewayPlan,
                 login,
                 gatewaySecret: null,
-                nativeLibraryPath: null,
-                bridgeFactory: _ => bridge));
+                factory));
         Assert.Throws<ArgumentException>(
             () => new RdpSession(
                 RdpTestFixtures.CreatePlan(),
                 login,
                 gatewaySecret,
-                nativeLibraryPath: null,
-                bridgeFactory: _ => bridge));
-        Assert.AreEqual(0, bridge.PreflightCalls);
+                factory));
+        Assert.AreEqual(0, factory.Attempts.Count);
     }
 
     [TestMethod]
@@ -165,17 +162,14 @@ public sealed class RdpConnectionPlanTests
             gateway: new RdpGateway("gateway", 443, "gateway-user"));
         using var login = SecretMaterial.FromString("login");
         using var gatewaySecret = SecretMaterial.FromUtf8Bytes([]);
-        var bridge = new FakeRdpNativeBridge();
+        var factory = new FakeRdpManagedSessionFactory();
 
         Assert.Throws<ArgumentException>(
             () => new RdpSession(
                 plan,
                 login,
                 gatewaySecret,
-                nativeLibraryPath: null,
-                bridgeFactory: _ => bridge));
-        Assert.AreEqual(1, bridge.PreflightCalls);
-        Assert.AreEqual(0, bridge.CreateCalls);
-        Assert.AreEqual(1, bridge.DisposeCalls);
+                factory));
+        Assert.AreEqual(0, factory.Attempts.Count);
     }
 }
