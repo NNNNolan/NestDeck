@@ -1,16 +1,23 @@
 using System.Diagnostics;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Microsoft.Data.Sqlite;
 using Remote.Core.Hosts;
 using Remote.Services.Hosts;
 using Remote.Services.Sessions;
+using Remote.Sftp;
 using Remote.Ssh.OhMyPosh;
 using Remote.UI.Models.Settings;
+using Remote.UI.Models.Sftp;
 using Remote.UI.Platform;
 using Remote.UI.Resources;
 using Remote.UI.Styles;
 using Remote.UI.ViewModels.Workspace;
+using Remote.UI.ViewModels.Sftp;
+using Remote.UI.Views.Sftp;
 using Remote.UI.Views.Workspace;
 using TKCode.Terminal.Core;
 
@@ -32,6 +39,7 @@ internal static class AotSmokeTest
             VerifyPersistenceAsync(hosts, directory).GetAwaiter().GetResult();
             Program.BuildAvaloniaApp().SetupWithoutStarting();
             VerifyWindow(hosts, databasePath);
+            VerifySftp(hosts, databasePath, directory);
             exitCode = 0;
         }
         catch (Exception exception)
@@ -147,6 +155,79 @@ internal static class AotSmokeTest
                 "The workspace did not close and dispose within ten seconds.");
             disposal.GetAwaiter().GetResult();
         }
+    }
+
+    private static void VerifySftp(HostLibraryService hosts, string databasePath, string directory)
+    {
+        Console.WriteLine("Verifying SFTP Material Symbols and directory rendering");
+        foreach (var symbol in Enum.GetValues<SftpFileSymbol>())
+        {
+            var geometry = SftpFileSymbols.GetGeometry(symbol);
+            Check(geometry.Bounds.Width > 0 && geometry.Bounds.Height > 0, $"The {symbol} file geometry is empty.");
+            var icon = SftpFileSymbols.CreateIcon(symbol);
+            icon.Measure(new Size(16, 16));
+            icon.Arrange(new Rect(0, 0, 16, 16));
+            var paths = icon.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().ToArray();
+            Check(paths.Length == 2 && paths.All(path => path.Data is not null),
+                $"The {symbol} file icon did not load both geometry layers.");
+        }
+
+        var localDirectory = Path.Combine(directory, "sftp");
+        var childDirectory = Path.Combine(localDirectory, "folder");
+        Directory.CreateDirectory(childDirectory);
+        foreach (var name in new[] { "settings.json", "config.yaml", "README.md", "release.tar.gz", "Program.cs", "photo.png", "server.bin" })
+        {
+            File.WriteAllText(Path.Combine(localDirectory, name), "AOT SFTP fixture");
+        }
+        File.WriteAllText(Path.Combine(childDirectory, "child.json"), "{}");
+        File.WriteAllText(Path.Combine(childDirectory, "child.md"), "AOT child directory");
+
+        using var connections = SshConnectionFactory.CreateDefault(databasePath);
+        var browser = new SftpBrowserViewModel(hosts, new LocalFileSystem(), connections, localDirectory);
+        var view = new SftpBrowserView { DataContext = browser };
+        var window = new Window { Width = 900, Height = 600, Content = view };
+        try
+        {
+            var initialization = browser.InitializeAsync();
+            window.Show();
+            PumpUntil(() => initialization.IsCompleted && view.Bounds.Width > 0 && view.Bounds.Height > 0,
+                "The SFTP view did not initialize and lay out within ten seconds.");
+            initialization.GetAwaiter().GetResult();
+            var pane = browser.Panes[0];
+            Check(pane.IsReady && pane.VisibleFiles.Count == 8, "The SFTP fixture directory did not load all file types.");
+            DrawSftpFileList(window, view, pane);
+
+            var navigation = pane.NavigateAsync(childDirectory);
+            PumpUntil(() => navigation.IsCompleted && pane.IsReady && pane.VisibleFiles.Count == 2,
+                "The SFTP child directory did not load within ten seconds.");
+            navigation.GetAwaiter().GetResult();
+            Check(pane.CurrentPath == childDirectory, "The SFTP pane did not navigate into the fixture folder.");
+            DrawSftpFileList(window, view, pane);
+            Console.WriteLine("SFTP smoke test passed (8 symbols, file list rendering and child directory navigation)");
+        }
+        finally
+        {
+            window.Close();
+            view.DataContext = null;
+            var disposal = browser.DisposeAsync().AsTask();
+            PumpUntil(() => disposal.IsCompleted && !window.IsVisible, "The SFTP view did not close and dispose within ten seconds.");
+            disposal.GetAwaiter().GetResult();
+        }
+    }
+
+    private static void DrawSftpFileList(Window window, SftpBrowserView view, SftpPaneViewModel pane)
+    {
+        bool HasRenderedFileCells() =>
+            view.GetVisualDescendants().OfType<SftpPaneView>().Any(control => control.IsEffectivelyVisible) &&
+            view.GetVisualDescendants().OfType<TextBlock>().Count(text =>
+                text.IsEffectivelyVisible && pane.VisibleFiles.Any(file => file.Name == text.Text)) >= pane.VisibleFiles.Count &&
+            view.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Count(path =>
+                path.IsEffectivelyVisible && path.Classes.Contains("file-type-primary") && path.Data is not null) >= pane.VisibleFiles.Count;
+
+        PumpUntil(HasRenderedFileCells, "The SFTP table did not create its real file-name cells and Material Symbols within ten seconds.");
+        using var bitmap = new RenderTargetBitmap(new PixelSize(900, 600), new Vector(96, 96));
+        bitmap.Render(window);
+        Check(HasRenderedFileCells(), "The SFTP file-name cells disappeared during native rendering.");
     }
 
     private static void PumpUntil(Func<bool> completed, string timeoutMessage)

@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    x:Class="Remote.UI.Assets.MaterialSymbols.FileIconGeometries">
   <!-- Google Material Symbols Outlined, Apache-2.0. See LICENSE.txt.
        https://github.com/google/material-design-icons/tree/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web
        Each path comes from {name}/materialsymbolsoutlined/{name}_24px.svg and retains its SVG viewBox of 0 -960 960 960. -->

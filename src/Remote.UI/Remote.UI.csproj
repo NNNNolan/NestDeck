@@ -30,7 +30,6 @@
           Link="licenses/1Remote-icon-NOTICE.txt"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" />
-    <AvaloniaResource Include="Assets/MaterialSymbols/*.axaml" />
     <None Include="Assets/MaterialSymbols/LICENSE.txt"
           CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

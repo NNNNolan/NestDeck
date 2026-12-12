@@ -3,9 +3,9 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
-using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
 using Remote.Core.Files;
+using Remote.UI.Assets.MaterialSymbols;
 using MediaPath = Avalonia.Controls.Shapes.Path;
 using Shape = Avalonia.Controls.Shapes.Shape;
 
@@ -25,11 +25,8 @@ public enum SftpFileSymbol
 
 public static class SftpFileSymbols
 {
-    private static readonly ResourceInclude Shapes = new(new Uri("avares://Remote.UI/"))
-    {
-        Source = new Uri(
-            "avares://Remote.UI/Assets/MaterialSymbols/FileIconGeometries.axaml")
-    };
+    private static readonly Lazy<FileIconGeometries> Shapes =
+        new(static () => new FileIconGeometries());
 
     public static SftpFileSymbol For(FileEntry entry)
     {
@@ -131,14 +128,14 @@ public static class SftpFileSymbols
     public static Geometry GetGeometry(SftpFileSymbol symbol)
     {
         var key = ResourceKey(symbol);
-        return Shapes.Loaded[key] as Geometry
+        return Shapes.Value[key] as Geometry
             ?? throw new InvalidOperationException($"Missing Material Symbol '{key}'.");
     }
 
     private static Geometry GetAccentGeometry(SftpFileSymbol symbol)
     {
         var key = AccentResourceKey(symbol);
-        return Shapes.Loaded[key] as Geometry
+        return Shapes.Value[key] as Geometry
             ?? throw new InvalidOperationException($"Missing Material Symbol '{key}'.");
     }
 
