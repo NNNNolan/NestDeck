@@ -1,0 +1,137 @@
+name: Native AOT Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      prerelease: ${{ steps.release.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Validate master tag and prepare release notes
+        id: release
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: ./scripts/prepare-release.ps1 -Tag $env:RELEASE_TAG
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: artifacts/release/release-notes.md
+          if-no-files-found: error
+
+  build:
+    needs: prepare
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            runner: windows-2025
+          - rid: win-arm64
+            runner: windows-11-arm
+          - rid: linux-x64
+            runner: ubuntu-24.04
+          - rid: linux-arm64
+            runner: ubuntu-24.04-arm
+          - rid: osx-x64
+            runner: macos-15-intel
+          - rid: osx-arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Install Linux native build and smoke dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang zlib1g-dev libx11-6 libice6 libsm6 libfontconfig1 libsecret-tools xvfb
+      - name: Publish and smoke test Native AOT single file
+        if: runner.os != 'Linux'
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_RID: ${{ matrix.rid }}
+        run: ./scripts/publish.ps1 -RuntimeIdentifier $env:RELEASE_RID -Version $env:RELEASE_VERSION
+      - name: Publish and smoke test Native AOT single file on Linux
+        if: runner.os == 'Linux'
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_RID: ${{ matrix.rid }}
+        run: xvfb-run -a pwsh -NoProfile -File scripts/publish.ps1 -RuntimeIdentifier "$RELEASE_RID" -Version "$RELEASE_VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.rid }}
+          path: artifacts/release/Remote-${{ matrix.rid }}*
+          if-no-files-found: error
+
+  release:
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+      - name: Publish release with changelog and checksums
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @(Get-ChildItem -LiteralPath dist -File -Filter 'Remote-*' | Sort-Object Name)
+          if ($files.Count -ne 6) { throw 'All six AOT single files are required before release.' }
+          $licensePaths = @('vendor/velashell/ssh/LICENSE', 'vendor/velashell/ssh/NOTICE.md', 'vendor/velashell/rdp/LICENSE', 'vendor/velashell/rdp/THIRD-PARTY-NOTICES.txt', 'src/Remote.UI/Assets/Import/LICENSE.1Remote.txt', 'src/Remote.UI/Assets/Import/NOTICE.1Remote.txt', 'src/Remote.UI/Assets/MaterialSymbols/LICENSE.txt')
+          $licenses = $licensePaths | ForEach-Object { "===== $_ =====`n$(Get-Content -LiteralPath $_ -Raw)" }
+          [IO.File]::WriteAllText('dist/LICENSES.txt', ($licenses -join "`n"), [Text.UTF8Encoding]::new($false))
+          $assets = @($files) + @(Get-Item -LiteralPath dist/LICENSES.txt)
+          $checksums = $assets | ForEach-Object { "$( (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() )  $($_.Name)" }
+          [IO.File]::WriteAllLines('dist/SHA256SUMS.txt', $checksums, [Text.UTF8Encoding]::new($false))
+          $existing = $null
+          try {
+            $existing = Invoke-RestMethod -Uri "https://api.github.com/repos/$env:GH_REPO/releases/tags/$env:RELEASE_TAG" -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+          } catch {
+            if ([int]$_.Exception.Response.StatusCode -ne 404) { throw }
+          }
+          if ($existing -and -not $existing.draft) { throw 'This release has already been published. Further changes require a new tag.' }
+          if ($existing) {
+            gh release edit $env:RELEASE_TAG --title "Remote $env:RELEASE_VERSION" --notes-file dist/release-notes.md "--prerelease=$env:RELEASE_PRERELEASE"
+            if ($LASTEXITCODE -ne 0) { throw 'Could not update the existing draft release.' }
+            gh release upload $env:RELEASE_TAG @($assets.FullName) dist/SHA256SUMS.txt --clobber
+            if ($LASTEXITCODE -ne 0) { throw 'Could not upload the complete assets to the draft release.' }
+          } else {
+            $arguments = @('release', 'create', $env:RELEASE_TAG, '--verify-tag', '--draft', '--title', "Remote $env:RELEASE_VERSION", '--notes-file', 'dist/release-notes.md')
+            if ($env:RELEASE_PRERELEASE -eq 'true') { $arguments += '--prerelease' }
+            $arguments += $assets.FullName
+            $arguments += 'dist/SHA256SUMS.txt'
+            gh @arguments
+            if ($LASTEXITCODE -ne 0) { throw 'Could not create the release and upload its assets.' }
+          }
+          gh release edit $env:RELEASE_TAG --draft=false
+          if ($LASTEXITCODE -ne 0) { throw 'Could not publish the completed release.' }

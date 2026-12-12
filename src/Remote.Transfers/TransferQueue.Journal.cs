@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Remote.Core.Connections;
 using Remote.Core.Files;
 using Remote.Core.Hosts;
@@ -25,7 +26,8 @@ public sealed partial class TransferQueue
             foreach (var file in Directory.EnumerateFiles(_journalDirectory, "*.json"))
             {
                 using var stream = File.OpenRead(file);
-                var entry = JsonSerializer.Deserialize<JournalEntry>(stream) ?? throw new InvalidDataException("Empty transfer checkpoint.");
+                var entry = JsonSerializer.Deserialize(stream, TransferJournalJsonContext.Default.JournalEntry)
+                    ?? throw new InvalidDataException("Empty transfer checkpoint.");
                 if (entry.Version != 1 || entry.Id == Guid.Empty || entry.SourceSize < 0 ||
                     _tasksById.ContainsKey(entry.Id) || !Enum.IsDefined(entry.EntryKind) ||
                     Path.GetFileNameWithoutExtension(file) != entry.Id.ToString("N") ||
@@ -167,7 +169,7 @@ public sealed partial class TransferQueue
         var temporary = file + ".tmp";
         using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
         {
-            JsonSerializer.Serialize(stream, entry);
+            JsonSerializer.Serialize(stream, entry, TransferJournalJsonContext.Default.JournalEntry);
             stream.Flush(flushToDisk: true);
         }
 
@@ -202,5 +204,11 @@ public sealed partial class TransferQueue
         {
             Id = Id, Name = Name, Address = Address, Port = Port, Username = Username, Protocol = ConnectionProtocol.Ssh
         };
+    }
+
+    [JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
+    [JsonSerializable(typeof(JournalEntry))]
+    private partial class TransferJournalJsonContext : JsonSerializerContext
+    {
     }
 }

@@ -1,0 +1,13 @@
+using System.Text.Json.Serialization;
+using Remote.Core.Hosts;
+
+namespace Remote.Data.Hosts;
+
+[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
+[JsonSerializable(typeof(IReadOnlyList<string>))]
+[JsonSerializable(typeof(List<string>))]
+[JsonSerializable(typeof(SshOptions))]
+[JsonSerializable(typeof(RdpOptions))]
+internal partial class HostJsonContext : JsonSerializerContext
+{
+}

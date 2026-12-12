@@ -56,7 +56,7 @@ public sealed record AiSettingsSaveResult(
     AiSettingsSnapshot Settings,
     bool KeyCleanupFailed);
 
-public sealed class AiSettingsService
+public sealed partial class AiSettingsService
 {
     internal const int MaximumBaseAddressCharacters = 8192;
     internal const int MaximumModelCharacters = 256;
@@ -80,9 +80,11 @@ public sealed class AiSettingsService
         MaxDepth = 8,
         Converters =
         {
-            new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+            new JsonStringEnumConverter<AiProtocol>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+            new JsonStringEnumConverter<AiReasoningEffort>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
         },
     };
+    private static readonly AiSettingsJsonContext JsonContext = new(JsonOptions);
 
     private readonly ISecretStore _secretStore;
     private readonly AiModelCatalogClient _modelCatalog;
@@ -510,7 +512,7 @@ public sealed class AiSettingsService
 
             try
             {
-                var json = JsonSerializer.Serialize(metadata, JsonOptions);
+                var json = JsonSerializer.Serialize(metadata, JsonContext.MetadataDocument);
                 await _metadataWriter(MetadataFilePath, json, cancellationToken)
                     .ConfigureAwait(false);
             }
@@ -881,9 +883,9 @@ public sealed class AiSettingsService
                 bufferSize: 4096,
                 FileOptions.Asynchronous | FileOptions.SequentialScan);
             var metadata = await JsonSerializer
-                .DeserializeAsync<MetadataDocument>(
+                .DeserializeAsync(
                     stream,
-                    JsonOptions,
+                    JsonContext.MetadataDocument,
                     cancellationToken)
                 .ConfigureAwait(false);
             if (metadata is null ||

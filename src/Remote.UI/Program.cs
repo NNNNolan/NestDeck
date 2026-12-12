@@ -11,6 +11,12 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        EmbeddedNativeLibraries.Initialize(args is ["--smoke-test"]);
+        if (args is ["--smoke-test"])
+        {
+            return AotSmokeTest.Run();
+        }
+
         return SingleInstance.Run(SingleInstance.UserEndpoint(), instance =>
             BuildAvaloniaApp(instance).StartWithClassicDesktopLifetime(args, ShutdownMode.OnMainWindowClose));
     }

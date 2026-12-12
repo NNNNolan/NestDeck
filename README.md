@@ -2,6 +2,8 @@
 
 Remote 是一个基于 .NET 11、Avalonia 和 TKCode.Arc 的 SSH/RDP 桌面管理工具。SSH 工作区以终端为主，文件、Docker、监控、AI 和分屏功能按需展开；RDP 提供远程桌面会话。
 
+版本改动见 [更新日志](CHANGELOG.md)。
+
 ## 功能
 
 - 主机库与常见客户端配置导入
@@ -78,34 +80,34 @@ dotnet run --project src/Remote.UI/Remote.UI.csproj
 
 ## 平台打包
 
-以下命令生成自包含发布目录，不包含安装器或代码签名。
+发布使用 Native AOT 单文件，无需安装 .NET。第三方原生库嵌入可执行文件，启动时校验并释放到用户缓存。每个平台必须在对应系统的原生工具链上编译。
 
-Windows x64
+| 系统 | RID | Release 文件 |
+| --- | --- | --- |
+| Windows x64 | `win-x64` | `Remote-win-x64.exe` |
+| Windows ARM64 | `win-arm64` | `Remote-win-arm64.exe` |
+| Linux x64 | `linux-x64` | `Remote-linux-x64` |
+| Linux ARM64 | `linux-arm64` | `Remote-linux-arm64` |
+| macOS Intel | `osx-x64` | `Remote-osx-x64` |
+| macOS Apple 芯片 | `osx-arm64` | `Remote-osx-arm64` |
+
+本机打包示例
 
 ```powershell
-dotnet publish src/Remote.UI/Remote.UI.csproj -c Release -r win-x64 --self-contained true -o artifacts/publish/win-x64
+./scripts/publish.ps1 -RuntimeIdentifier win-x64 -Version 1.2.3
 ```
 
-Linux x64
+脚本将单个可执行文件复制到 `artifacts/release`，从该位置运行 `--smoke-test`，验证主机配置、外观设置和真实窗口初始化。Linux 构建需要 clang 和 zlib 开发包，运行桌面需要 X11 和 Fontconfig；无显示环境的打包验证使用 `xvfb-run -a pwsh -NoProfile -File scripts/publish.ps1 -RuntimeIdentifier linux-x64 -Version 1.2.3`。Windows 需要 Visual Studio C++ 桌面开发工具，macOS 需要 Xcode 命令行工具。
 
-```bash
-dotnet publish src/Remote.UI/Remote.UI.csproj -c Release -r linux-x64 --self-contained true -o artifacts/publish/linux-x64
+当前 `TKCode.Arc.Terminal` 没有提供 `win-x86` 原生终端库，因此 Release 不包含 x86；尝试该 RID 会明确报出缺少原生库。
+
+## GitHub Release
+
+[发布工作流](.github/workflows/release.yml) 监听 `v*` 标签推送，校验标签提交属于 `master` 历史，并去掉 `v` 作为应用版本号。所有平台的 AOT 打包和独立单文件 smoke 验证成功后，创建 Release，上传六个可执行文件和 `SHA256SUMS.txt`。
+
+```powershell
+git tag v1.2.3
+git push origin v1.2.3
 ```
 
-Linux ARM64
-
-```bash
-dotnet publish src/Remote.UI/Remote.UI.csproj -c Release -r linux-arm64 --self-contained true -o artifacts/publish/linux-arm64
-```
-
-macOS Apple 芯片
-
-```bash
-dotnet publish src/Remote.UI/Remote.UI.csproj -c Release -r osx-arm64 --self-contained true -o artifacts/publish/osx-arm64
-```
-
-macOS Intel
-
-```bash
-dotnet publish src/Remote.UI/Remote.UI.csproj -c Release -r osx-x64 --self-contained true -o artifacts/publish/osx-x64
-```
+Release 更新日志优先读取 `changelogs/release-notes-1.2.3.md`；未提供时，从上一版本到当前标签的真实提交自动生成。维护方式见 [更新日志说明](changelogs/README.md)。

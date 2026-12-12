@@ -28,24 +28,36 @@ public sealed class OhMyPoshThemeStore
         string builtInDirectory,
         string cacheDirectory,
         HttpClient? httpClient = null)
+        : this(cacheDirectory, httpClient)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(builtInDirectory);
-        ArgumentException.ThrowIfNullOrWhiteSpace(cacheDirectory);
         BuiltInDirectory = Path.GetFullPath(builtInDirectory);
+    }
+
+    private OhMyPoshThemeStore(string cacheDirectory, HttpClient? httpClient)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(cacheDirectory);
         CacheDirectory = Path.GetFullPath(cacheDirectory);
         _httpClient = httpClient ?? SharedHttpClient;
     }
 
-    public string BuiltInDirectory { get; }
+    public string? BuiltInDirectory { get; }
 
     public string CacheDirectory { get; }
+
+    public static OhMyPoshThemeStore CreateDefault(
+        string cacheDirectory,
+        HttpClient? httpClient = null) => new(cacheDirectory, httpClient);
 
     public string ResolveThemeFile(string key)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         if (key is "simple" or "powerline")
         {
-            return Path.Combine(BuiltInDirectory, key + ".omp.json");
+            return Path.Combine(
+                BuiltInDirectory ?? throw new InvalidOperationException(
+                    "Embedded Oh My Posh themes do not have file paths."),
+                key + ".omp.json");
         }
 
         if (!TryReadDownloadedName(key, out var name))
@@ -58,6 +70,14 @@ public sealed class OhMyPoshThemeStore
 
     public OhMyPoshTheme? TryLoad(string key)
     {
+        if (BuiltInDirectory is null && key is ("simple" or "powerline"))
+        {
+            using var resource = typeof(OhMyPoshThemeStore).Assembly.GetManifestResourceStream(
+                $"Remote.Ssh.Assets.OhMyPosh.{key}.omp.json") ??
+                throw new InvalidOperationException($"The embedded Oh My Posh theme '{key}' is missing.");
+            return ReadTheme(key, resource);
+        }
+
         try
         {
             var path = ResolveThemeFile(key);
@@ -68,14 +88,7 @@ public sealed class OhMyPoshThemeStore
                 FileShare.Read,
                 bufferSize: 4096,
                 FileOptions.SequentialScan);
-            if (stream.Length is <= 0 or > MaximumThemeBytes)
-            {
-                return null;
-            }
-
-            var bytes = new byte[checked((int)stream.Length)];
-            stream.ReadExactly(bytes);
-            return OhMyPoshTheme.Parse(key, bytes);
+            return ReadTheme(key, stream);
         }
         catch (Exception exception) when (
             exception is ArgumentException or IOException or
@@ -83,6 +96,18 @@ public sealed class OhMyPoshThemeStore
         {
             return null;
         }
+    }
+
+    private static OhMyPoshTheme ReadTheme(string key, Stream stream)
+    {
+        if (stream.Length is <= 0 or > MaximumThemeBytes)
+        {
+            throw new InvalidDataException("The Oh My Posh theme size is invalid.");
+        }
+
+        var bytes = new byte[checked((int)stream.Length)];
+        stream.ReadExactly(bytes);
+        return OhMyPoshTheme.Parse(key, bytes);
     }
 
     public IReadOnlyList<string> ListDownloaded()

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using CommunityToolkit.Mvvm.Input;
 using Remote.Core.AI;
 using Remote.Core.Events;
@@ -1132,28 +1133,31 @@ public sealed partial class AiAssistantViewModel
     private static string CreateSshSessionPermissionHash(
         SshActionApproval approval)
     {
-        var permission = new SshSessionPermissionFingerprint(
-            approval.Conversation.Id,
-            approval.Session.SessionId,
-            approval.Target.Generation,
-            approval.Target.PaneId,
-            approval.Session.Host.Id,
-            approval.Session.Host.Name,
-            approval.Session.Host.Address,
-            approval.Session.Host.Port,
-            approval.Session.Host.Username ?? string.Empty,
-            approval.Target.Identity,
-            approval.Activity.WorkingDirectory,
-            approval.Call.Kind,
-            approval.Call.Name ?? string.Empty,
-            ShellCommandPolicy.NormalizeForFingerprint(
-                approval.Call.Command ?? string.Empty),
-            approval.Call.TimeoutSeconds ?? 0,
-            approval.Call.Purpose ?? string.Empty);
+        using var permission = new MemoryStream();
+        using var writer = new Utf8JsonWriter(permission);
+        // Property order and default JSON escaping are part of persisted permission hashes.
+        writer.WriteStartObject();
+        writer.WriteString("ConversationId", approval.Conversation.Id);
+        writer.WriteString("SessionId", approval.Session.SessionId);
+        writer.WriteNumber("Generation", approval.Target.Generation);
+        writer.WriteString("PaneId", approval.Target.PaneId);
+        writer.WriteString("HostId", approval.Session.Host.Id);
+        writer.WriteString("HostName", approval.Session.Host.Name);
+        writer.WriteString("HostAddress", approval.Session.Host.Address);
+        writer.WriteNumber("HostPort", approval.Session.Host.Port);
+        writer.WriteString("Account", approval.Session.Host.Username ?? string.Empty);
+        writer.WriteString("TargetIdentity", approval.Target.Identity);
+        writer.WriteString("WorkingDirectory", approval.Activity.WorkingDirectory);
+        writer.WriteNumber("Kind", (int)approval.Call.Kind);
+        writer.WriteString("Name", approval.Call.Name ?? string.Empty);
+        writer.WriteString("Command", ShellCommandPolicy.NormalizeForFingerprint(
+            approval.Call.Command ?? string.Empty));
+        writer.WriteNumber("TimeoutSeconds", approval.Call.TimeoutSeconds ?? 0);
+        writer.WriteString("Purpose", approval.Call.Purpose ?? string.Empty);
+        writer.WriteEndObject();
+        writer.Flush();
         return Convert.ToHexString(
-                System.Security.Cryptography.SHA256.HashData(
-                    System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
-                        permission)))
+                System.Security.Cryptography.SHA256.HashData(permission.ToArray()))
             .ToLowerInvariant();
     }
 
@@ -1342,24 +1346,6 @@ public sealed partial class AiAssistantViewModel
         AiOperation OriginalOperation);
 
     private sealed record AiSshActionLookup(Guid Id);
-
-    private sealed record SshSessionPermissionFingerprint(
-        Guid ConversationId,
-        Guid SessionId,
-        long Generation,
-        Guid PaneId,
-        Guid HostId,
-        string HostName,
-        string HostAddress,
-        int HostPort,
-        string Account,
-        string TargetIdentity,
-        string WorkingDirectory,
-        AiSshActionKind Kind,
-        string Name,
-        string Command,
-        int TimeoutSeconds,
-        string Purpose);
 
     private sealed record SshActionFingerprint(
         Guid ConversationId,

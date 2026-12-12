@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Remote.Core.AI;
 using Remote.Core.Files;
@@ -71,12 +72,23 @@ public sealed partial class SshTerminalPaneViewModel
             return null;
         }
 
-        return JsonSerializer.Serialize(new
+        using var payload = new MemoryStream();
+        using var writer = new Utf8JsonWriter(payload);
+        writer.WriteStartObject();
+        writer.WriteString("shell", "posix");
+        writer.WriteString("lastCommand", command);
+        if (_lastCommandExitCode is { } exitCode)
         {
-            shell = "posix",
-            lastCommand = command,
-            exitCode = _lastCommandExitCode,
-        });
+            writer.WriteNumber("exitCode", exitCode);
+        }
+        else
+        {
+            writer.WriteNull("exitCode");
+        }
+
+        writer.WriteEndObject();
+        writer.Flush();
+        return Encoding.UTF8.GetString(payload.ToArray());
     }
 
     internal IReadOnlyList<PosixCompletionCandidate> GetCompletions()

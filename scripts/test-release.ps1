@@ -1,0 +1,69 @@
+$ErrorActionPreference = 'Stop'
+$repository = Split-Path $PSScriptRoot -Parent
+$testDirectory = Join-Path $repository "artifacts/release-tests/$([Guid]::NewGuid().ToString('N'))"
+New-Item -ItemType Directory -Path $testDirectory -Force | Out-Null
+$originalOutput = $env:GITHUB_OUTPUT
+$originalRepository = $env:GITHUB_REPOSITORY
+
+function Run-Git {
+    param([Parameter(ValueFromRemainingArguments)][string[]] $Arguments)
+    git @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "Git test setup failed $Arguments" }
+}
+
+function Assert-Rejected {
+    param([string] $Tag)
+    $rejected = $false
+    try { & "$PSScriptRoot/prepare-release.ps1" -Tag $Tag -OutputDirectory output }
+    catch { $rejected = $true }
+    if (-not $rejected) { throw "Tag $Tag was unexpectedly accepted." }
+}
+
+Push-Location $testDirectory
+try {
+    $env:GITHUB_OUTPUT = Join-Path $testDirectory 'github-output.txt'
+    $env:GITHUB_REPOSITORY = 'NNNNolan/Remote'
+    Run-Git init --initial-branch=master
+    Run-Git config user.name 'Release tests'
+    Run-Git config user.email 'release-tests@localhost'
+    Run-Git commit --allow-empty -m 'feat: first release feature'
+    Run-Git update-ref refs/remotes/origin/master HEAD
+    Run-Git tag v1.0.0
+    Run-Git tag v1.0.0-beta.1
+    & "$PSScriptRoot/prepare-release.ps1" -Tag v1.0.0 -OutputDirectory output
+    $notes = Get-Content -LiteralPath output/release-notes.md -Raw
+    if ($notes -notmatch 'first release feature' -or $notes -notmatch '新增与改进') {
+        throw 'The first release did not include its actual changes.'
+    }
+    if ((Get-Content -LiteralPath $env:GITHUB_OUTPUT -Raw) -notmatch 'version=1.0.0') {
+        throw 'The tag prefix was not removed from the version.'
+    }
+
+    Run-Git commit --allow-empty -m 'fix: corrected native startup'
+    Run-Git update-ref refs/remotes/origin/master HEAD
+    Run-Git tag v1.1.0
+    & "$PSScriptRoot/prepare-release.ps1" -Tag v1.1.0 -OutputDirectory output
+    $notes = Get-Content -LiteralPath output/release-notes.md -Raw
+    if ($notes -notmatch 'corrected native startup' -or $notes -match 'first release feature' -or
+        $notes -notmatch 'v1.0.0\.\.\.v1.1.0') {
+        throw 'The incremental release notes used the wrong commit range.'
+    }
+    New-Item -ItemType Directory -Path changelogs -Force | Out-Null
+    Set-Content -LiteralPath changelogs/release-notes-1.1.0.md -Value '人工整理的更新内容' -Encoding utf8
+    & "$PSScriptRoot/prepare-release.ps1" -Tag v1.1.0 -OutputDirectory output
+    if ((Get-Content -LiteralPath output/release-notes.md -Raw) -notmatch '人工整理的更新内容') {
+        throw 'Curated release notes were not used.'
+    }
+    Assert-Rejected v1.1
+    Assert-Rejected 'v1.1.0;Write-Output unsafe'
+    Assert-Rejected v1.0.0
+    Run-Git switch -c feature
+    Run-Git commit --allow-empty -m 'feat: unreleased branch change'
+    Run-Git tag v1.2.0
+    Assert-Rejected v1.2.0
+    Write-Output 'Release version, changelog and master tag checks passed.'
+} finally {
+    Pop-Location
+    $env:GITHUB_OUTPUT = $originalOutput
+    $env:GITHUB_REPOSITORY = $originalRepository
+}

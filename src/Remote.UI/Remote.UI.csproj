@@ -5,6 +5,9 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>
+    <TrimmerRootDescriptor Include="TrimmerRoots.xml" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Remote.Core\Remote.Core.csproj" />
     <ProjectReference Include="..\Remote.Services\Remote.Services.csproj" />
     <PackageReference Include="Avalonia.Desktop" />
@@ -31,4 +34,5 @@
     <None Include="Assets/MaterialSymbols/LICENSE.txt"
           CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <Import Project="NativeLibraries.targets" />
 </Project>

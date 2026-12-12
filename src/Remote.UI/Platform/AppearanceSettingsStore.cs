@@ -22,11 +22,12 @@ public sealed class AppearanceSettingsStore : IAppearanceSettingsStore
         WriteIndented = true,
         Converters =
         {
-            new JsonStringEnumConverter(
+            new JsonStringEnumConverter<AppearanceTheme>(
                 JsonNamingPolicy.CamelCase,
                 allowIntegerValues: false)
         }
     };
+    private static readonly PlatformJsonContext JsonContext = new(JsonOptions);
 
     public AppearanceSettingsStore(string filePath)
     {
@@ -52,9 +53,9 @@ public sealed class AppearanceSettingsStore : IAppearanceSettingsStore
                 FileAccess.Read,
                 FileShare.Read);
             var preferences =
-                JsonSerializer.Deserialize<AppearancePreferences>(
+                JsonSerializer.Deserialize(
                     stream,
-                    JsonOptions)
+                    JsonContext.AppearancePreferences)
                 ?? throw new InvalidDataException(
                     "The appearance settings file is empty.");
             return preferences.Validate();
@@ -101,7 +102,7 @@ public sealed class AppearanceSettingsStore : IAppearanceSettingsStore
                 await JsonSerializer.SerializeAsync(
                     stream,
                     preferences,
-                    JsonOptions,
+                    JsonContext.AppearancePreferences,
                     cancellationToken);
                 await stream.FlushAsync(cancellationToken);
                 stream.Flush(flushToDisk: true);

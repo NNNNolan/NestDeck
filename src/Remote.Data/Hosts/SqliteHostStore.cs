@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.Data.Sqlite;
 using Remote.Core.Hosts;
 using Remote.Core.Security;
@@ -17,9 +18,12 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         Converters =
         {
-            new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false)
+            new JsonStringEnumConverter<SshAuthenticationMethod>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+            new JsonStringEnumConverter<SshDefaultEntry>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+            new JsonStringEnumConverter<RdpGatewayMode>(JsonNamingPolicy.CamelCase, allowIntegerValues: false)
         }
     };
+    private static readonly HostJsonContext HostJson = new(HostOptionsJson);
 
     private readonly string _connectionString;
     private readonly SemaphoreSlim _initializationLock = new(1, 1);
@@ -992,8 +996,8 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
         }
 
         var credentialOrdinal = reader.GetOrdinal("CredentialReference");
-        var sshOptions = ReadOptions<SshOptions>(reader, "SshOptions");
-        var rdpOptions = ReadOptions<RdpOptions>(reader, "RdpOptions");
+        var sshOptions = ReadOptions(reader, "SshOptions", HostJson.SshOptions);
+        var rdpOptions = ReadOptions(reader, "RdpOptions", HostJson.RdpOptions);
         return GetHostSecretReferences(
             Guid.Parse(reader.GetString(reader.GetOrdinal("Id"))),
             (ConnectionProtocol)reader.GetInt32(reader.GetOrdinal("Protocol")),
@@ -1019,8 +1023,8 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             var credentialOrdinal = reader.GetOrdinal("CredentialReference");
-            var sshOptions = ReadOptions<SshOptions>(reader, "SshOptions");
-            var rdpOptions = ReadOptions<RdpOptions>(reader, "RdpOptions");
+            var sshOptions = ReadOptions(reader, "SshOptions", HostJson.SshOptions);
+            var rdpOptions = ReadOptions(reader, "RdpOptions", HostJson.RdpOptions);
             AddReferencedHostSecrets(
                 references,
                 reader.IsDBNull(credentialOrdinal) ? null : reader.GetString(credentialOrdinal),
@@ -1114,7 +1118,7 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
         command.Parameters.AddWithValue("$username", host.Username);
         command.Parameters.AddWithValue("$protocol", (int)host.Protocol);
         command.Parameters.AddWithValue("$groupPath", host.GroupPath);
-        command.Parameters.AddWithValue("$tags", JsonSerializer.Serialize(host.Tags));
+        command.Parameters.AddWithValue("$tags", JsonSerializer.Serialize(host.Tags, HostJson.IReadOnlyListString));
         command.Parameters.AddWithValue("$notes", host.Notes);
         command.Parameters.AddWithValue("$isPinned", host.IsPinned ? 1 : 0);
         command.Parameters.AddWithValue(
@@ -1132,16 +1136,16 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
         command.Parameters.AddWithValue("$credentialStrategy", (int)host.CredentialStrategy);
         command.Parameters.AddWithValue(
             "$sshOptions",
-            JsonSerializer.Serialize(host.SshOptions, HostOptionsJson));
+            JsonSerializer.Serialize(host.SshOptions, HostJson.SshOptions));
         command.Parameters.AddWithValue(
             "$rdpOptions",
-            JsonSerializer.Serialize(host.RdpOptions, HostOptionsJson));
+            JsonSerializer.Serialize(host.RdpOptions, HostJson.RdpOptions));
     }
 
     private static HostProfile ReadHost(DbDataReader reader)
     {
         var tagsJson = reader.GetString(reader.GetOrdinal("Tags"));
-        var tags = JsonSerializer.Deserialize<List<string>>(tagsJson)
+        var tags = JsonSerializer.Deserialize(tagsJson, HostJson.ListString)
             ?? throw new JsonException("Host tags cannot be null.");
         var lastConnectedOrdinal = reader.GetOrdinal("LastConnectedUtc");
         var lastConnected = reader.IsDBNull(lastConnectedOrdinal)
@@ -1152,8 +1156,8 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                 DateTimeStyles.RoundtripKind);
         var credentialOrdinal = reader.GetOrdinal("CredentialReference");
         var privateKeyOrdinal = reader.GetOrdinal("PrivateKeyReference");
-        var sshOptions = ReadOptions<SshOptions>(reader, "SshOptions");
-        var rdpOptions = ReadOptions<RdpOptions>(reader, "RdpOptions");
+        var sshOptions = ReadOptions(reader, "SshOptions", HostJson.SshOptions);
+        var rdpOptions = ReadOptions(reader, "RdpOptions", HostJson.RdpOptions);
 
         return new HostProfile
         {
@@ -1181,11 +1185,11 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
         };
     }
 
-    private static T ReadOptions<T>(DbDataReader reader, string column)
+    private static T ReadOptions<T>(DbDataReader reader, string column, JsonTypeInfo<T> typeInfo)
         where T : class
     {
         var json = reader.GetString(reader.GetOrdinal(column));
-        return JsonSerializer.Deserialize<T>(json, HostOptionsJson)
+        return JsonSerializer.Deserialize(json, typeInfo)
             ?? throw new JsonException($"Host option column '{column}' cannot be null.");
     }
 

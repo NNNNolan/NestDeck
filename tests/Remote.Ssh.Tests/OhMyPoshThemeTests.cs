@@ -361,6 +361,42 @@ public sealed class OhMyPoshThemeTests
     }
 
     [TestMethod]
+    public void Store_DefaultUsesEmbeddedThemesAndExplicitDirectoryRemainsFileOnly()
+    {
+        using var temp = new TempDirectory();
+        var cache = Path.Combine(temp.Path, "cache");
+        var store = OhMyPoshThemeStore.CreateDefault(cache);
+
+        Assert.IsNull(store.BuiltInDirectory);
+        foreach (var key in new[] { "simple", "powerline" })
+        {
+            var theme = store.TryLoad(key);
+            Assert.IsNotNull(theme);
+            var rendered = Encoding.UTF8.GetString(theme.Render(
+                new OhMyPoshPromptContext("embedded-host", "alice", "/work", 1)));
+            StringAssert.Contains(rendered, "embedded-host");
+            Assert.ThrowsExactly<InvalidOperationException>(() => store.ResolveThemeFile(key));
+        }
+
+        Assert.IsFalse(Directory.Exists(cache));
+        Assert.AreEqual(Path.Combine(cache, "aurora.omp.json"), store.ResolveThemeFile("download:aurora"));
+
+        var builtIn = Path.Combine(temp.Path, "built-in");
+        var fileStore = new OhMyPoshThemeStore(builtIn, cache);
+        Assert.IsNull(fileStore.TryLoad("simple"));
+        Directory.CreateDirectory(builtIn);
+        var themePath = Path.Combine(builtIn, "simple.omp.json");
+        File.WriteAllText(themePath,
+            """{"blocks":[{"segments":[{"type":"text","template":"custom-file-theme"}]}]}""");
+
+        var customTheme = fileStore.TryLoad("simple");
+        Assert.IsNotNull(customTheme);
+        Assert.AreEqual(themePath, fileStore.ResolveThemeFile("simple"));
+        StringAssert.Contains(Encoding.UTF8.GetString(customTheme.Render(
+            new OhMyPoshPromptContext("embedded-host", "alice", "/work", 1))), "custom-file-theme");
+    }
+
+    [TestMethod]
     public async Task Store_DownloadsOnlyValidatedOfficialThemeToCache()
     {
         using var temp = new TempDirectory();

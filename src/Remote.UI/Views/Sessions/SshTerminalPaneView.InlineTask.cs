@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
@@ -320,19 +321,30 @@ public partial class SshTerminalPaneView
         SshTerminalPaneViewModel pane,
         InlineTaskCommandResult? observation)
     {
-        return JsonSerializer.Serialize(new
+        using var payload = new MemoryStream();
+        using var writer = new Utf8JsonWriter(payload);
+        writer.WriteStartObject();
+        writer.WriteString("request", _inlineTaskRequestText);
+        writer.WriteNumber("completedSteps", _inlineTaskCompletedSteps);
+        writer.WriteString("shell", "posix");
+        writer.WriteString("workingDirectory", pane.GetShellWorkingDirectory());
+        writer.WriteString("lastCommand", observation?.CommandLine is { Length: > 0 } commandLine
+            ? commandLine
+            : _inlineTaskLastCommand);
+        if (observation?.ExitCode is { } exitCode)
         {
-            request = _inlineTaskRequestText,
-            completedSteps = _inlineTaskCompletedSteps,
-            shell = "posix",
-            workingDirectory = pane.GetShellWorkingDirectory(),
-            lastCommand = observation?.CommandLine is { Length: > 0 } commandLine
-                ? commandLine
-                : _inlineTaskLastCommand,
-            exitCode = observation?.ExitCode,
-            lastOutput = observation?.Output ?? string.Empty,
-            resultUnknown = observation?.Abandoned == true,
-        });
+            writer.WriteNumber("exitCode", exitCode);
+        }
+        else
+        {
+            writer.WriteNull("exitCode");
+        }
+
+        writer.WriteString("lastOutput", observation?.Output ?? string.Empty);
+        writer.WriteBoolean("resultUnknown", observation?.Abandoned == true);
+        writer.WriteEndObject();
+        writer.Flush();
+        return Encoding.UTF8.GetString(payload.ToArray());
     }
 
     private async Task FillInlineTaskCommandAsync(

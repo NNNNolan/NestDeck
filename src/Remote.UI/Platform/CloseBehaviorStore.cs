@@ -41,7 +41,7 @@ public sealed class CloseBehaviorStore : ICloseBehaviorStore
             return null;
         }
 
-        return JsonSerializer.Deserialize<bool?>(json)
+        return JsonSerializer.Deserialize(json, PlatformJsonContext.Default.NullableBoolean)
             ?? throw new InvalidDataException(
                 "The close behavior must be true or false.");
     }
@@ -59,7 +59,7 @@ public sealed class CloseBehaviorStore : ICloseBehaviorStore
         {
             File.WriteAllText(
                 temporaryPath,
-                JsonSerializer.Serialize(hideToTray));
+                JsonSerializer.Serialize(hideToTray, PlatformJsonContext.Default.Boolean));
             File.Move(
                 temporaryPath,
                 FilePath,

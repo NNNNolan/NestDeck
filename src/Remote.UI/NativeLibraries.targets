@@ -1,0 +1,45 @@
+<Project>
+  <PropertyGroup Condition="'$(EmbedNativeLibraries)' == 'true'">
+    <DefineConstants>$(DefineConstants);REMOTE_EMBEDDED_NATIVE_LIBRARIES</DefineConstants>
+  </PropertyGroup>
+
+  <Target Name="EmbedRemoteNativeLibraries"
+          BeforeTargets="_GenerateCompileInputs"
+          DependsOnTargets="ResolvePackageAssets;GetCopyToPublishDirectoryItems"
+          Condition="'$(EmbedNativeLibraries)' == 'true'">
+    <Error Condition="'$(PublishAot)' != 'true' or '$(RuntimeIdentifier)' == ''"
+           Text="EmbedNativeLibraries requires PublishAot and a RuntimeIdentifier." />
+    <ItemGroup>
+      <_RemoteNativeAsset Include="@(NativeCopyLocalItems)"
+                          Condition="'%(NativeCopyLocalItems.CopyToPublishDirectory)' != 'false' and
+                                     $([System.Text.RegularExpressions.Regex]::IsMatch('%(NativeCopyLocalItems.Filename)%(NativeCopyLocalItems.Extension)', '(?i)\.(dll|dylib|so(\.\d+)*)$')) and
+                                     '%(NativeCopyLocalItems.Filename)' != 'apphost' and
+                                     '%(NativeCopyLocalItems.Filename)' != 'singlefilehost'" />
+    </ItemGroup>
+    <Error Condition="'@(_RemoteNativeAsset)' == ''"
+           Text="No native libraries were resolved for $(RuntimeIdentifier)." />
+    <ItemGroup>
+      <_RemoteTerminalLibrary Include="@(_RemoteNativeAsset)"
+                              Condition="'%(_RemoteNativeAsset.Filename)' == 'ghostty-vt' or '%(_RemoteNativeAsset.Filename)' == 'libghostty-vt'" />
+    </ItemGroup>
+    <Error Condition="'@(_RemoteTerminalLibrary)' == ''"
+           Text="TKCode.Arc.Terminal does not provide a Ghostty native library for $(RuntimeIdentifier); a complete AOT release cannot be produced." />
+    <ItemGroup>
+      <EmbeddedResource Include="@(_RemoteNativeAsset)">
+        <Type>Non-Resx</Type>
+        <WithCulture>false</WithCulture>
+        <LogicalName>Remote.Native.%(_RemoteNativeAsset.Filename)%(_RemoteNativeAsset.Extension)</LogicalName>
+        <ManifestResourceName>Remote.Native.%(_RemoteNativeAsset.Filename)%(_RemoteNativeAsset.Extension)</ManifestResourceName>
+      </EmbeddedResource>
+      <_RemoteLicense Include="@(AllPublishItemsFullPathWithTargetPath)"
+                      Condition="$([System.String]::Copy('%(AllPublishItemsFullPathWithTargetPath.Filename)').ToUpperInvariant().Contains('LICENSE')) or
+                                 $([System.String]::Copy('%(AllPublishItemsFullPathWithTargetPath.Filename)').ToUpperInvariant().Contains('NOTICE'))" />
+      <EmbeddedResource Include="@(_RemoteLicense)">
+        <Type>Non-Resx</Type>
+        <WithCulture>false</WithCulture>
+        <LogicalName>Remote.Licenses.%(_RemoteLicense.TargetPath)</LogicalName>
+        <ManifestResourceName>Remote.Licenses.%(_RemoteLicense.TargetPath)</ManifestResourceName>
+      </EmbeddedResource>
+    </ItemGroup>
+  </Target>
+</Project>
