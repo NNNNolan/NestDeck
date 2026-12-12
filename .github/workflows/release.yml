@@ -36,7 +36,7 @@ jobs:
 
   build:
     needs: prepare
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -63,7 +63,18 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang zlib1g-dev libx11-6 libice6 libsm6 libfontconfig1 libsecret-tools xvfb
+          sudo apt-get install -y clang zlib1g-dev libx11-6 libice6 libsm6 libfontconfig1 libsecret-tools xvfb rpm rpm2cpio cpio dpkg-dev desktop-file-utils file libfuse2t64
+      - name: Prepare licenses for every package
+        shell: pwsh
+        run: ./scripts/write-licenses.ps1
+      - name: Export the application icon for desktop packages
+        if: runner.os != 'Windows'
+        run: python3 scripts/export-icon.py src/Remote.UI/Assets/Remote.ico artifacts/package-assets/Remote.png
+      - name: Install pinned Inno Setup compiler
+        if: runner.os == 'Windows'
+        id: inno
+        shell: pwsh
+        run: ./scripts/install-inno.ps1
       - name: Publish and smoke test Native AOT single file
         if: runner.os != 'Linux'
         shell: pwsh
@@ -77,14 +88,68 @@ jobs:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           RELEASE_RID: ${{ matrix.rid }}
         run: xvfb-run -a pwsh -NoProfile -File scripts/publish.ps1 -RuntimeIdentifier "$RELEASE_RID" -Version "$RELEASE_VERSION"
+      - name: Build Windows portable archive and offline installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_RID: ${{ matrix.rid }}
+          ISCC_PATH: ${{ steps.inno.outputs.compiler }}
+        run: ./scripts/package-windows.ps1 -Version $env:RELEASE_VERSION -RuntimeIdentifier $env:RELEASE_RID -BinaryPath "artifacts/release/Remote-$env:RELEASE_RID.exe" -OutputDirectory artifacts/release -IsccPath $env:ISCC_PATH
+      - name: Build Linux installation and portable packages
+        if: runner.os == 'Linux'
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_RID: ${{ matrix.rid }}
+        run: xvfb-run -a bash build/linux-packages/build.sh "$RELEASE_VERSION" "$RELEASE_RID" "artifacts/release/Remote-$RELEASE_RID" artifacts/release
+      - name: Build macOS application bundle and disk image
+        if: runner.os == 'macOS'
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_RID: ${{ matrix.rid }}
+        run: bash scripts/package-macos.sh "$RELEASE_VERSION" "$RELEASE_RID" "artifacts/release/Remote-$RELEASE_RID" artifacts/release
       - uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.rid }}
-          path: artifacts/release/Remote-${{ matrix.rid }}*
+          path: |
+            artifacts/release/Remote-${{ needs.prepare.outputs.version }}-*
+            artifacts/release/remote-${{ needs.prepare.outputs.version }}-*.rpm
+            artifacts/release/remote_${{ needs.prepare.outputs.version }}_*.deb
+          if-no-files-found: error
+
+  windows-online:
+    needs: [prepare, build]
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prepare installer licenses
+        shell: pwsh
+        run: ./scripts/write-licenses.ps1
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-win-*
+          merge-multiple: true
+          path: artifacts/windows-packages
+      - name: Install pinned Inno Setup compiler
+        id: inno
+        shell: pwsh
+        run: ./scripts/install-inno.ps1
+      - name: Build online installer with architecture-specific payload checksums
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_REPOSITORY: ${{ github.repository }}
+          ISCC_PATH: ${{ steps.inno.outputs.compiler }}
+        run: ./scripts/package-windows.ps1 -Online -Version $env:RELEASE_VERSION -PackageDirectory artifacts/windows-packages -OutputDirectory artifacts/release -GitHubRepo $env:RELEASE_REPOSITORY -IsccPath $env:ISCC_PATH
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-windows-online
+          path: artifacts/release/Remote-${{ needs.prepare.outputs.version }}-online-setup.exe
           if-no-files-found: error
 
   release:
-    needs: [prepare, build]
+    needs: [prepare, build, windows-online]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -105,14 +170,8 @@ jobs:
           RELEASE_PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $files = @(Get-ChildItem -LiteralPath dist -File -Filter 'Remote-*' | Sort-Object Name)
-          if ($files.Count -ne 6) { throw 'All six AOT single files are required before release.' }
-          $licensePaths = @('vendor/velashell/ssh/LICENSE', 'vendor/velashell/ssh/NOTICE.md', 'vendor/velashell/rdp/LICENSE', 'vendor/velashell/rdp/THIRD-PARTY-NOTICES.txt', 'src/Remote.UI/Assets/Import/LICENSE.1Remote.txt', 'src/Remote.UI/Assets/Import/NOTICE.1Remote.txt', 'src/Remote.UI/Assets/MaterialSymbols/LICENSE.txt')
-          $licenses = $licensePaths | ForEach-Object { "===== $_ =====`n$(Get-Content -LiteralPath $_ -Raw)" }
-          [IO.File]::WriteAllText('dist/LICENSES.txt', ($licenses -join "`n"), [Text.UTF8Encoding]::new($false))
-          $assets = @($files) + @(Get-Item -LiteralPath dist/LICENSES.txt)
-          $checksums = $assets | ForEach-Object { "$( (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() )  $($_.Name)" }
-          [IO.File]::WriteAllLines('dist/SHA256SUMS.txt', $checksums, [Text.UTF8Encoding]::new($false))
+          ./scripts/finalize-release.ps1 -Version $env:RELEASE_VERSION -Directory dist
+          $assets = @(Get-ChildItem -LiteralPath dist -File | Where-Object { $_.Name -ne 'release-notes.md' } | Sort-Object Name)
           $existing = $null
           try {
             $existing = Invoke-RestMethod -Uri "https://api.github.com/repos/$env:GH_REPO/releases/tags/$env:RELEASE_TAG" -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
@@ -123,15 +182,17 @@ jobs:
           if ($existing) {
             gh release edit $env:RELEASE_TAG --title "Remote $env:RELEASE_VERSION" --notes-file dist/release-notes.md "--prerelease=$env:RELEASE_PRERELEASE"
             if ($LASTEXITCODE -ne 0) { throw 'Could not update the existing draft release.' }
-            gh release upload $env:RELEASE_TAG @($assets.FullName) dist/SHA256SUMS.txt --clobber
+            gh release upload $env:RELEASE_TAG @($assets.FullName) --clobber
             if ($LASTEXITCODE -ne 0) { throw 'Could not upload the complete assets to the draft release.' }
           } else {
             $arguments = @('release', 'create', $env:RELEASE_TAG, '--verify-tag', '--draft', '--title', "Remote $env:RELEASE_VERSION", '--notes-file', 'dist/release-notes.md')
             if ($env:RELEASE_PRERELEASE -eq 'true') { $arguments += '--prerelease' }
             $arguments += $assets.FullName
-            $arguments += 'dist/SHA256SUMS.txt'
             gh @arguments
             if ($LASTEXITCODE -ne 0) { throw 'Could not create the release and upload its assets.' }
           }
+          $uploaded = gh release view $env:RELEASE_TAG --json assets --jq '.assets[].name'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not verify the uploaded draft assets.' }
+          if (@(Compare-Object $assets.Name @($uploaded) -CaseSensitive).Count -ne 0) { throw 'The draft release does not contain exactly the verified package set.' }
           gh release edit $env:RELEASE_TAG --draft=false
           if ($LASTEXITCODE -ne 0) { throw 'Could not publish the completed release.' }

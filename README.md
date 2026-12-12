@@ -82,7 +82,7 @@ dotnet run --project src/Remote.UI/Remote.UI.csproj
 
 发布使用 Native AOT 单文件，无需安装 .NET。第三方原生库嵌入可执行文件，启动时校验并释放到用户缓存。每个平台必须在对应系统的原生工具链上编译。
 
-| 系统 | RID | Release 文件 |
+| 系统 | RID | 包内单文件主程序 |
 | --- | --- | --- |
 | Windows x64 | `win-x64` | `Remote-win-x64.exe` |
 | Windows ARM64 | `win-arm64` | `Remote-win-arm64.exe` |
@@ -97,13 +97,33 @@ dotnet run --project src/Remote.UI/Remote.UI.csproj
 ./scripts/publish.ps1 -RuntimeIdentifier win-x64 -Version 1.2.3
 ```
 
-脚本将单个可执行文件复制到 `artifacts/release`，从该位置运行 `--smoke-test`，验证主机配置、外观设置和真实窗口初始化。Linux 构建需要 clang 和 zlib 开发包，运行桌面需要 X11 和 Fontconfig；无显示环境的打包验证使用 `xvfb-run -a pwsh -NoProfile -File scripts/publish.ps1 -RuntimeIdentifier linux-x64 -Version 1.2.3`。Windows 需要 Visual Studio C++ 桌面开发工具，macOS 需要 Xcode 命令行工具。
+脚本将单个可执行文件复制到 `artifacts/release`，从该位置运行 `--smoke-test`，验证主机配置、原生终端、外观设置和真实窗口初始化。Linux 构建需要 clang 和 zlib 开发包，运行桌面需要 X11 和 Fontconfig；无显示环境的打包验证使用 `xvfb-run -a pwsh -NoProfile -File scripts/publish.ps1 -RuntimeIdentifier linux-x64 -Version 1.2.3`。Windows 需要 Visual Studio C++ 桌面开发工具，macOS 需要 Xcode 命令行工具。
+
+单文件通过验证后，工作流生成以下安装包与便携包，示例版本 `1.2.3`。
+
+| 平台 | Release 附件 |
+| --- | --- |
+| Windows | `Remote-1.2.3-online-setup.exe`，`Remote-1.2.3-win-{x64,arm64}-setup.exe`，`Remote-1.2.3-win-{x64,arm64}.zip` |
+| Linux | `remote-1.2.3-1.{x86_64,aarch64}.rpm`，`remote_1.2.3_{amd64,arm64}.deb`，`Remote-1.2.3-{x86_64,aarch64}.AppImage`，`Remote-1.2.3-linux-{x64,arm64}.tar.gz` |
+| macOS | `Remote-1.2.3-osx-{x64,arm64}.dmg`，`Remote-1.2.3-osx-{x64,arm64}.tar.gz` |
+
+Windows 安装器使用 Inno Setup，按用户安装并创建快捷方式与卸载入口。在线安装器按系统架构下载同版本 ZIP，并验证编译时记录的 SHA256；离线安装器内置主程序。卸载保留 `%LOCALAPPDATA%\Remote` 中的数据。Linux 系统包提供 `remote` 命令和桌面入口；AppImage 添加执行权限后运行，tar.gz 解压后进入目录执行 `./remote`。macOS 的 DMG 包含 `Remote.app` 与 Applications 拖放入口，使用 ad hoc 签名，未进行 Apple 公证。
+
+本机生成 Windows 安装包
+
+```powershell
+./scripts/write-licenses.ps1
+$iscc = ./scripts/install-inno.ps1
+./scripts/package-windows.ps1 -Version 1.2.3 -RuntimeIdentifier win-x64 -BinaryPath artifacts/release/Remote-win-x64.exe -OutputDirectory artifacts/release -IsccPath $iscc
+```
+
+Linux 运行 `bash build/linux-packages/build.sh 1.2.3 linux-x64 artifacts/release/Remote-linux-x64 artifacts/release`，macOS 运行 `bash scripts/package-macos.sh 1.2.3 osx-arm64 artifacts/release/Remote-osx-arm64 artifacts/release`。两者均需先生成 `artifacts/release/LICENSES.txt`。Linux 打包额外需要 rpm、desktop-file-utils、curl、python3 和 dpkg-deb；AppImage 工具由脚本下载固定版本并验证校验和。
 
 当前 `TKCode.Arc.Terminal` 没有提供 `win-x86` 原生终端库，因此 Release 不包含 x86；尝试该 RID 会明确报出缺少原生库。
 
 ## GitHub Release
 
-[发布工作流](.github/workflows/release.yml) 监听 `v*` 标签推送，校验标签提交属于 `master` 历史，并去掉 `v` 作为应用版本号。所有平台的 AOT 打包和独立单文件 smoke 验证成功后，创建 Release，上传六个可执行文件和 `SHA256SUMS.txt`。
+[发布工作流](.github/workflows/release.yml) 监听 `v*` 标签推送，校验标签提交属于 `master` 历史，并去掉 `v` 作为应用版本号。六个平台的 AOT 编译、独立单文件 smoke 验证和安装包构建全部成功后，汇总 17 个安装包与便携包，生成 `LICENSES.txt` 与 `SHA256SUMS.txt`。所有附件上传并核对完整后，才公开带更新日志的 Release。
 
 ```powershell
 git tag v1.2.3

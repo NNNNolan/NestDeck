@@ -13,6 +13,12 @@
 - 所有平台打包与 smoke 验证成功后，发布带更新日志、SHA256 校验和和许可证的 Release。
 - 支持按版本维护人工更新日志；未提供时，从真实 Git 提交生成日志，并正确处理稳定版与预发布标签的顺序。
 - 支持恢复中断的草稿发布，完整上传产物后再公开 Release。
+- 参考 VelaShell 的发布形式，新增 Windows 在线安装器、x64/ARM64 离线安装器和 ZIP 便携包。
+- Windows 在线安装器按系统架构下载同版本包并校验 SHA256，离线安装器内置 AOT 主程序；按用户安装，卸载保留用户数据。
+- 新增 Linux x64/ARM64 的 RPM、DEB、AppImage 和 tar.gz，提供应用图标、桌面入口及 `remote` 命令。
+- 新增 macOS Intel/Apple 芯片的 DMG 和 tar.gz，包含 `Remote.app`，使用 ad hoc 签名。
+- Release 附件统一采用版本化名称，如 `Remote-1.2.3-win-x64-setup.exe`，包内仍使用 `Remote-win-x64.exe`，不暴露 `Remote.UI` 工程名。
+- 发布前校验完整的 17 个安装与便携包，随每个包携带许可证，并对所有 Release 附件生成 SHA256 校验和。
 
 ### AOT 兼容性修复
 
@@ -34,7 +40,9 @@
 
 - 130 项定向回归测试通过。
 - Windows x64 Native AOT 单文件已从独立发布目录完成 smoke 验证。
+- Windows x64 ZIP 与离线安装器已实际生成，ZIP 解压后通过 AOT smoke，主程序与许可证哈希保持一致。
+- Windows 在线安装器通过编译验证；本机 ARM64 输入仅用于安装器编译测试，正式 ARM64 产物由原生 CI 构建。
 - GitHub Actions 配置检查，以及版本提取、更新日志和主分支标签门禁测试通过。
-- Linux、macOS 和 Windows ARM64 已配置原生 CI 验证，尚未实际执行首轮 GitHub 构建。
+- Linux、macOS 和 Windows ARM64 已配置原生 CI 编译及打包验证，尚未实际执行首轮 GitHub 构建。
 - 当前终端依赖缺少 `win-x86` 原生库，因此不发布 x86；尝试该 RID 会明确报告缺失依赖。
 - 编译仍有部分依赖的 AOT/裁剪警告；Linux 桌面运行仍需要系统的 X11 和 Fontconfig 等依赖。

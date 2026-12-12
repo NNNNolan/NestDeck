@@ -61,7 +61,38 @@ try {
     Run-Git commit --allow-empty -m 'feat: unreleased branch change'
     Run-Git tag v1.2.0
     Assert-Rejected v1.2.0
-    Write-Output 'Release version, changelog and master tag checks passed.'
+
+    New-Item -ItemType Directory -Path packages -Force | Out-Null
+    Set-Content -LiteralPath packages/release-notes.md -Value 'Installation package test notes'
+    $packageNames = @(
+        'Remote-1.2.3-online-setup.exe'
+        'Remote-1.2.3-win-x64.zip', 'Remote-1.2.3-win-x64-setup.exe'
+        'Remote-1.2.3-win-arm64.zip', 'Remote-1.2.3-win-arm64-setup.exe'
+        'Remote-1.2.3-linux-x64.tar.gz', 'Remote-1.2.3-linux-arm64.tar.gz'
+        'remote-1.2.3-1.x86_64.rpm', 'remote-1.2.3-1.aarch64.rpm'
+        'remote_1.2.3_amd64.deb', 'remote_1.2.3_arm64.deb'
+        'Remote-1.2.3-x86_64.AppImage', 'Remote-1.2.3-aarch64.AppImage'
+        'Remote-1.2.3-osx-x64.tar.gz', 'Remote-1.2.3-osx-arm64.tar.gz'
+        'Remote-1.2.3-osx-x64.dmg', 'Remote-1.2.3-osx-arm64.dmg'
+    )
+    foreach ($name in $packageNames) { Set-Content -LiteralPath (Join-Path packages $name) -Value $name }
+    & "$PSScriptRoot/finalize-release.ps1" -Version 1.2.3 -Directory packages
+    $checksums = Get-Content -LiteralPath packages/SHA256SUMS.txt
+    if ($checksums.Count -ne 18) { throw 'Checksums must cover all packages and licenses.' }
+    $zipHash = (Get-FileHash -LiteralPath packages/Remote-1.2.3-win-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($checksums -notcontains "$zipHash  Remote-1.2.3-win-x64.zip") { throw 'The package checksum is incorrect.' }
+    foreach ($failure in @('missing', 'empty', 'unexpected')) {
+        $zipPath = Join-Path packages 'Remote-1.2.3-win-x64.zip'
+        if ($failure -eq 'missing') { Remove-Item -LiteralPath $zipPath }
+        elseif ($failure -eq 'empty') { [IO.File]::WriteAllBytes((Join-Path $testDirectory $zipPath), [byte[]] @()) }
+        else { Set-Content -LiteralPath packages/Remote.UI-win-x64.exe -Value 'unexpected' }
+        $rejected = $false
+        try { & "$PSScriptRoot/finalize-release.ps1" -Version 1.2.3 -Directory packages }
+        catch { $rejected = $true }
+        if (-not $rejected) { throw "Release packages with $failure asset were unexpectedly accepted." }
+        Set-Content -LiteralPath $zipPath -Value 'Remote-1.2.3-win-x64.zip'
+    }
+    Write-Output 'Release version, changelog, master tag and complete package checks passed.'
 } finally {
     Pop-Location
     $env:GITHUB_OUTPUT = $originalOutput
