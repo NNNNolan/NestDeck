@@ -20,7 +20,7 @@ esac
 [[ -f "$binary" && -s "$binary" && ! -L "$binary" ]] || { echo 'The AOT binary must be a nonempty regular file.' >&2; exit 2; }
 architecture=x86_64
 if [[ "$rid" == osx-arm64 ]]; then architecture=arm64; fi
-lipo -verify_arch "$architecture" "$binary"
+lipo "$binary" -verify_arch "$architecture"
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 icon="$repo_root/artifacts/package-assets/Remote.png"

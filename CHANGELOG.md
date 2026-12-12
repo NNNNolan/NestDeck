@@ -17,6 +17,7 @@
 - Windows 在线安装器按系统架构下载同版本包并校验 SHA256，离线安装器内置 AOT 主程序；按用户安装，卸载保留用户数据。
 - 新增 Linux x64/ARM64 的 RPM、DEB、AppImage 和 tar.gz，提供应用图标、桌面入口及 `remote` 命令。
 - 新增 macOS Intel/Apple 芯片的 DMG 和 tar.gz，包含 `Remote.app`，使用 ad hoc 签名。
+- 修复 macOS 打包时 `lipo -verify_arch` 的参数顺序，避免将 AOT 文件路径误识别为架构名。
 - Release 附件统一采用版本化名称，如 `Remote-1.2.3-win-x64-setup.exe`，包内仍使用 `Remote-win-x64.exe`，不暴露 `Remote.UI` 工程名。
 - 发布前校验完整的 17 个安装与便携包，随每个包携带许可证，并对所有 Release 附件生成 SHA256 校验和。
 
