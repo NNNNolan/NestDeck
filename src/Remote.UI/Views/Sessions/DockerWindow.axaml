@@ -22,7 +22,7 @@
         <PathIcon x:Name="DockerTitleIcon"
                   Width="21"
                   Height="17"
-                  Foreground="{DynamicResource Blue}" />
+                  Foreground="{DynamicResource Accent}" />
       </arc:TitleBar.Icon>
     </arc:TitleBar>
   </arc:ArcWindow.TitleBar>
@@ -37,7 +37,7 @@
                   Spacing="8"
                   VerticalAlignment="Center">
         <TextBlock Text="{res:Loc Key=DockerHeading}"
-                   FontSize="{DynamicResource UiFontSize22}"
+                   FontSize="{DynamicResource UiFontSize20}"
                    FontWeight="SemiBold"
                    Foreground="{DynamicResource Ink}"
                    VerticalAlignment="Center" />
@@ -86,6 +86,7 @@
                      SelectedKeys="{Binding SelectedKeys, Mode=TwoWay}"
                      Caption="{Binding TableCaption}"
                      EmptyMessage="{Binding EmptyMessage}"
+                     Background="{DynamicResource Panel}"
                      VerticalAlignment="Top" />
     </arc:ScrollArea>
 

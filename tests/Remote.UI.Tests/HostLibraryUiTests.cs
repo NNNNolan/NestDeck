@@ -126,6 +126,426 @@ public sealed class HostLibraryUiTests
     }
 
     [TestMethod]
+    public async Task HostSelection_UsesVisibleHostsAndBatchMovesWithLatestLayout()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var older = await _service.CreateAsync(
+            CreateHost("Older unpinned", "[REDACTED]", "Ops", "old"));
+        older = await _service.RecordSuccessfulConnectionAsync(
+            older,
+            now.AddHours(-2)) ?? older;
+        var newer = await _service.CreateAsync(
+            CreateHost("Newer unpinned", "[REDACTED]", "Source", "new"));
+        newer = await _service.RecordSuccessfulConnectionAsync(
+            newer,
+            now.AddMinutes(-5)) ?? newer;
+        var pinned = await _service.CreateAsync(
+            CreateHost("Pinned older", "[REDACTED]", "Pinned", "pin") with
+            {
+                IsPinned = true
+            });
+        pinned = await _service.RecordSuccessfulConnectionAsync(
+            pinned,
+            now.AddDays(-1)) ?? pinned;
+
+        await RunUiAsync(async () =>
+        {
+            Strings.UseCulture(CultureInfo.GetCultureInfo("en"));
+            Palette.Apply(dark: false);
+            var viewModel = new WorkspaceViewModel(_service, new UiSshConnectionFactory());
+            var window = new WorkspaceWindow(viewModel);
+            try
+            {
+                window.Show();
+                await WaitUntilAsync(
+                    () => viewModel.HostLibrary.Hosts.Count == 3,
+                    "The host library did not load for selection.");
+
+                var library = viewModel.HostLibrary;
+                Assert.IsTrue(library.IsRecentSort);
+                CollectionAssert.AreEqual(
+                    new[] { pinned.Id, newer.Id, older.Id },
+                    library.Hosts.Select(card => card.Profile.Id).ToArray());
+                var selectNames = library.Hosts
+                    .Select(card => Strings.Format("SelectHost", card.Name))
+                    .ToHashSet(StringComparer.Ordinal);
+
+                var selectButton = window.GetVisualDescendants()
+                    .OfType<TKCode.Arc.Button>()
+                    .Single(button =>
+                        button.IsEffectivelyVisible &&
+                        AutomationProperties.GetName(button) == Strings.Get("SelectHosts"));
+                selectButton.Command!.Execute(null);
+                await WaitUntilAsync(
+                    () => library.IsSelectionMode &&
+                          !selectButton.IsEffectivelyVisible &&
+                          window.GetVisualDescendants()
+                              .OfType<TKCode.Arc.Checkbox>()
+                              .Count(checkbox =>
+                                  checkbox.IsEffectivelyVisible &&
+                                  selectNames.Contains(
+                                      AutomationProperties.GetName(checkbox) ?? string.Empty)) == 3,
+                    "Selection mode did not open.");
+
+                var visibleCheckboxes = window.GetVisualDescendants()
+                    .OfType<TKCode.Arc.Checkbox>()
+                    .Where(checkbox =>
+                        checkbox.IsEffectivelyVisible &&
+                        selectNames.Contains(
+                            AutomationProperties.GetName(checkbox) ?? string.Empty))
+                    .ToArray();
+                Assert.AreEqual(3, visibleCheckboxes.Length);
+                Assert.IsFalse(selectButton.IsEffectivelyVisible);
+                Assert.IsFalse(window.GetVisualDescendants()
+                    .OfType<TKCode.Arc.Button>()
+                    .Any(button =>
+                        button.IsEffectivelyVisible &&
+                        AutomationProperties.GetName(button) ==
+                        Strings.Format("ConnectHost", newer.Name)));
+
+                var selectAll = window.GetVisualDescendants()
+                    .OfType<TKCode.Arc.Button>()
+                    .Single(button =>
+                        button.IsEffectivelyVisible &&
+                        AutomationProperties.GetName(button) == Strings.Get("SelectAllHosts"));
+                selectAll.Command!.Execute(null);
+                Assert.AreEqual(3, library.SelectionCount);
+
+                library.SearchText = "Newer";
+                await WaitUntilAsync(
+                    () => library.Hosts.Count == 1 && library.SelectionCount == 1,
+                    "Filtering did not limit the selected hosts to the visible result.");
+
+                var moveMenu = FindNamed<DropdownMenu>(window, "MoveGroupMenu");
+                moveMenu.IsOpen = true;
+                await WaitUntilAsync(
+                    () => moveMenu.Menu.IsOpen &&
+                          library.MoveGroupMenuItems
+                              .OfType<MenuEntry>()
+                              .Any(entry =>
+                                  string.Equals(
+                                      entry.Header?.ToString(),
+                                      "Ops",
+                                      StringComparison.Ordinal)),
+                    "The move target menu did not expose the persisted group.");
+                library.MoveGroupMenuItems
+                    .Single(entry => entry.Header?.ToString() == "Ops")
+                    .PerformClick();
+
+                await WaitUntilAsync(
+                    () => !library.IsSelectionMode &&
+                          library.Hosts.Single().Profile.GroupPath == "Ops",
+                    "The selected visible host was not moved.");
+                var movedHost = await _service.GetAsync(newer.Id);
+                Assert.IsNotNull(movedHost);
+                Assert.AreEqual("Ops", movedHost.GroupPath);
+                Assert.AreEqual(newer.Revision + 1, movedHost.Revision);
+                Assert.AreEqual(
+                    "Ops",
+                    (await _service.GetAsync(older.Id))!.GroupPath);
+                Assert.AreEqual(
+                    "Pinned",
+                    (await _service.GetAsync(pinned.Id))!.GroupPath);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task GroupMenu_CreatesEmptyGroupAndDeletesSubtreeAfterConfirmation()
+    {
+        var host = await _service.CreateAsync(
+            CreateHost("Grouped host", "[REDACTED]", "Ops/Prod", "api"));
+        var originalRevision = host.Revision;
+
+        await RunUiAsync(async () =>
+        {
+            Strings.UseCulture(CultureInfo.GetCultureInfo("en"));
+            Palette.Apply(dark: false);
+            var viewModel = new WorkspaceViewModel(_service, new UiSshConnectionFactory());
+            var window = new WorkspaceWindow(viewModel);
+            try
+            {
+                window.Show();
+                await WaitUntilAsync(
+                    () => viewModel.HostLibrary.Groups.Any(group => group.Path == "Ops/Prod"),
+                    "The group tabs did not load.");
+
+                var groupMenu = FindNamed<DropdownMenu>(window, "HostGroupMenu");
+                groupMenu.IsOpen = true;
+                await WaitUntilAsync(
+                    () => groupMenu.Menu.IsOpen &&
+                          viewModel.HostLibrary.GroupMenuItems
+                              .Any(entry =>
+                                  entry.Header?.ToString() == Strings.Get("CreateGroup")),
+                    "The group menu did not expose the create action.");
+                viewModel.HostLibrary.GroupMenuItems
+                    .Single(entry => entry.Header?.ToString() == Strings.Get("CreateGroup"))
+                    .PerformClick();
+                await WaitUntilAsync(
+                    () => viewModel.HostLibrary.IsCreateGroupDialogOpen &&
+                          FindNamedOrDefault<TKCode.Arc.Dialog>(
+                              window,
+                              "CreateGroupDialog") is { IsOpen: true },
+                    "The create group dialog did not open.");
+
+                viewModel.HostLibrary.NewGroupPath = "Ops/Empty";
+                await viewModel.HostLibrary.ConfirmCreateGroupCommand.ExecuteAsync(null);
+                await WaitUntilAsync(
+                    () => viewModel.HostLibrary.Groups.Any(group => group.Path == "Ops/Empty"),
+                    "The empty group was not created.");
+
+                viewModel.HostLibrary.SearchText = "Grouped host";
+                viewModel.HostLibrary.SelectedGroup = viewModel.HostLibrary.Groups
+                    .Single(group => group.Path == "Ops/Prod");
+                await WaitUntilAsync(
+                    () => viewModel.HostLibrary.Hosts.Count == 1 &&
+                          viewModel.HostLibrary.Hosts[0].Profile.Id == host.Id,
+                    "The current group filter did not load its host.");
+
+                groupMenu.IsOpen = true;
+                await WaitUntilAsync(
+                    () => groupMenu.Menu.IsOpen &&
+                          viewModel.HostLibrary.GroupMenuItems
+                              .Any(entry =>
+                                  entry.Header?.ToString() ==
+                                  Strings.Format("DeleteGroupNamed", "Ops")),
+                    "The group menu did not expose the delete action.");
+                viewModel.HostLibrary.GroupMenuItems
+                    .Single(entry =>
+                        entry.Header?.ToString() ==
+                        Strings.Format("DeleteGroupNamed", "Ops"))
+                    .PerformClick();
+                await WaitUntilAsync(
+                    () => viewModel.HostLibrary.IsDeleteGroupDialogOpen &&
+                          FindNamedOrDefault<TKCode.Arc.Dialog>(
+                              window,
+                              "DeleteGroupDialog") is { IsOpen: true },
+                    "The delete group confirmation did not open.");
+                Assert.AreEqual(
+                    Strings.Format("DeleteGroupTitle", "Ops"),
+                    viewModel.HostLibrary.DeleteGroupTitle);
+
+                await viewModel.HostLibrary.ConfirmDeleteGroupCommand.ExecuteAsync(null);
+                await WaitUntilAsync(
+                    () => viewModel.HostLibrary.Groups.All(group =>
+                              !group.Path.Equals("Ops", StringComparison.OrdinalIgnoreCase) &&
+                              !group.Path.StartsWith("Ops/", StringComparison.OrdinalIgnoreCase)) &&
+                          viewModel.HostLibrary.SelectedGroup?.Path == string.Empty &&
+                          viewModel.HostLibrary.SearchText == "Grouped host" &&
+                          viewModel.HostLibrary.Hosts.Count == 1 &&
+                          viewModel.HostLibrary.Hosts[0].Profile.Id == host.Id,
+                    "Deleting the current group filter did not return its host in the search results.");
+
+                var stored = await _service.GetAsync(host.Id);
+                Assert.IsNotNull(stored);
+                Assert.AreEqual(string.Empty, stored.GroupPath);
+                Assert.AreEqual(originalRevision + 1, stored.Revision);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task MoveToDeletedGroup_ReportsMissingTargetAndRefreshesMenu()
+    {
+        var host = await _service.CreateAsync(
+            CreateHost("Stale group host", "[REDACTED]", "Source", "stale"));
+        await _service.CreateGroupAsync("Stale group");
+
+        await RunUiAsync(async () =>
+        {
+            Strings.UseCulture(CultureInfo.GetCultureInfo("en"));
+            var viewModel = new HostLibraryViewModel(_service);
+            try
+            {
+                await viewModel.InitializeAsync();
+                await _service.DeleteGroupAsync("Stale group");
+
+                Assert.IsTrue(viewModel.MoveGroupMenuItems.Any(entry =>
+                    entry.Header?.ToString() == "Stale group"));
+                viewModel.ToggleSelectionModeCommand.Execute(null);
+                var card = viewModel.Hosts.Single();
+                card.IsSelected = true;
+                Assert.AreEqual(1, viewModel.SelectionCount);
+
+                viewModel.MoveGroupMenuItems
+                    .Single(entry => entry.Header?.ToString() == "Stale group")
+                    .PerformClick();
+
+                await WaitUntilAsync(
+                    () => viewModel.ErrorMessage == Strings.Get("GroupNotFound") &&
+                          viewModel.MoveGroupMenuItems.All(entry =>
+                              entry.Header?.ToString() != "Stale group") &&
+                          viewModel.SelectionCount == 1 &&
+                          viewModel.Hosts.Single().IsSelected,
+                    "A deleted move target did not refresh the group menu and preserve the failed selection.");
+                Assert.AreEqual(host.Id, viewModel.Hosts.Single().Profile.Id);
+            }
+            finally
+            {
+                viewModel.Dispose();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task BatchDelete_ClosesAvailableSessionsAndKeepsOnlyConflictSelected()
+    {
+        var first = await _service.CreateAsync(
+            CreateHost("Batch active", "[REDACTED]", "Ops", "active"));
+        var second = await _service.CreateAsync(
+            CreateHost("Batch conflict", "[REDACTED]", "Ops", "conflict"));
+        var activeHosts = new HashSet<Guid> { first.Id };
+
+        await RunUiAsync(async () =>
+        {
+            Strings.UseCulture(CultureInfo.GetCultureInfo("en"));
+            Palette.Apply(dark: false);
+            var viewModel = new HostLibraryViewModel(
+                _service,
+                countHostSessions: id => activeHosts.Contains(id) ? 1 : 0,
+                closeHostSessions: id =>
+                {
+                    activeHosts.Remove(id);
+                    return Task.CompletedTask;
+                });
+            try
+            {
+                await viewModel.InitializeAsync();
+                viewModel.ToggleSelectionModeCommand.Execute(null);
+                viewModel.ToggleSelectAllVisibleCommand.Execute(null);
+                Assert.AreEqual(2, viewModel.SelectionCount);
+
+                var staleSecond = await _service.GetAsync(second.Id);
+                Assert.IsNotNull(staleSecond);
+                await _service.UpdateAsync(staleSecond with { Name = "Batch changed" });
+
+                viewModel.RequestBatchDeleteCommand.Execute(null);
+                Assert.IsTrue(viewModel.IsBatchDeleteDialogOpen);
+                Assert.AreEqual(1, viewModel.BatchActiveSessionCount);
+                Assert.AreEqual(
+                    Strings.Format("DeleteSelectedHostsTitle", 2),
+                    viewModel.DeleteSelectedHostsTitle);
+
+                await viewModel.ConfirmBatchDeleteCommand.ExecuteAsync(null);
+                await WaitUntilAsync(
+                    () => viewModel.Hosts.Count == 1 &&
+                          viewModel.SelectionCount == 1,
+                    "Batch delete did not refresh the host list and selection.");
+
+                Assert.IsFalse(viewModel.IsBatchDeleteDialogOpen);
+                Assert.IsTrue(viewModel.IsSelectionMode);
+                Assert.IsNull(await _service.GetAsync(first.Id));
+                Assert.IsNotNull(await _service.GetAsync(second.Id));
+                Assert.IsTrue(viewModel.Hosts.Single().IsSelected);
+                Assert.AreEqual(second.Id, viewModel.Hosts.Single().Profile.Id);
+                Assert.AreEqual(
+                    Strings.Format("DeleteSelectedConflict", 1, 1),
+                    viewModel.ErrorMessage);
+                Assert.AreEqual(0, activeHosts.Count);
+            }
+            finally
+            {
+                viewModel.Dispose();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task HostEditor_LoadsStoredPasswordAndKeepsTargetBoundReuseRules()
+    {
+        var storedPassword = new string('p', 24);
+        var replacementPassword = new string('q', 24);
+        HostProfile host;
+        using (var secret = SecretMaterial.FromString(storedPassword))
+        {
+            host = await _service.CreateAsync(
+                CreateHost("Stored password", "[REDACTED]", "Production") with
+                {
+                    CredentialStrategy = CredentialStrategy.StoredReference
+                },
+                secret);
+        }
+
+        var writesAfterCreate = _secretStore.SaveCount;
+
+        await RunUiAsync(async () =>
+        {
+            Strings.UseCulture(CultureInfo.GetCultureInfo("en"));
+            var editor = new HostEditorViewModel(
+                _service,
+                Array.Empty<string>(),
+                host,
+                static () => Task.CompletedTask);
+
+            Assert.AreEqual(string.Empty, editor.LoginPassword);
+            await editor.LoadStoredLoginPasswordAsync();
+
+            Assert.AreEqual(storedPassword, editor.LoginPassword);
+            Assert.IsFalse(editor.IsLoginPasswordRevealed);
+            Assert.IsNull(editor.SaveError);
+
+            editor.Name = "Stored password renamed";
+            await editor.SaveCommand.ExecuteAsync(null);
+
+            var unchanged = await _service.GetAsync(host.Id);
+            Assert.IsNotNull(unchanged);
+            Assert.AreEqual(host.CredentialReference, unchanged.CredentialReference);
+            Assert.AreEqual(writesAfterCreate, _secretStore.SaveCount);
+
+            editor = new HostEditorViewModel(
+                _service,
+                Array.Empty<string>(),
+                unchanged,
+                static () => Task.CompletedTask);
+            await editor.LoadStoredLoginPasswordAsync();
+            Assert.AreEqual(storedPassword, editor.LoginPassword);
+
+            editor.Address = "editor-new-target.example";
+            Assert.AreEqual(string.Empty, editor.LoginPassword);
+            Assert.AreEqual(string.Empty, editor.LoginPasswordPlaceholder);
+            await editor.SaveCommand.ExecuteAsync(null);
+
+            Assert.IsTrue(editor.IsOpen);
+            Assert.AreEqual(
+                Strings.Get("LoginPasswordRequired"),
+                editor.LoginPasswordError);
+            var rejected = await _service.GetAsync(host.Id);
+            Assert.IsNotNull(rejected);
+            Assert.AreEqual(unchanged.Address, rejected.Address);
+            Assert.AreEqual(unchanged.CredentialReference, rejected.CredentialReference);
+            Assert.AreEqual(writesAfterCreate, _secretStore.SaveCount);
+
+            editor.LoginPassword = replacementPassword;
+            await editor.SaveCommand.ExecuteAsync(null);
+
+            Assert.IsFalse(editor.IsOpen);
+            Assert.IsNull(editor.LoginPasswordError);
+            var changedTarget = await _service.GetAsync(host.Id);
+            Assert.IsNotNull(changedTarget);
+            Assert.AreEqual("editor-new-target.example", changedTarget.Address);
+            Assert.AreNotEqual(unchanged.CredentialReference, changedTarget.CredentialReference);
+            Assert.AreEqual(writesAfterCreate + 1, _secretStore.SaveCount);
+            Assert.IsTrue(HostSecretReferences.TryGetSshLogin(
+                changedTarget.Id,
+                changedTarget.CredentialReference,
+                out var changedReference));
+            using var changedSecret = await _secretStore.ResolveAsync(
+                changedReference,
+                CancellationToken.None);
+            Assert.IsNotNull(changedSecret);
+            Assert.AreEqual(replacementPassword, changedSecret.CopyAsString());
+        });
+    }
+
+    [TestMethod]
     public async Task Workspace_RendersBoundHostCardsAndAccessibleActions()
     {
         var host = await _service.CreateAsync(CreateHost("Atlas production", "192.0.2.24", "Production", "api"));
@@ -464,10 +884,16 @@ public sealed class HostLibraryUiTests
                 var reopenedPassword = FindNamed<TKCode.Arc.PasswordField>(
                     window,
                     "LoginPasswordField");
+                await WaitUntilAsync(
+                    () => reopenedPassword.Text == secretValue,
+                    "The reopened editor did not load the saved login password.");
                 Assert.AreEqual(
                     Strings.Get("LoginPasswordKeep"),
                     reopenedPassword.Placeholder);
-                Assert.AreEqual(string.Empty, reopenedPassword.Text);
+                Assert.IsFalse(reopenedPassword.IsRevealed);
+                reopenedPassword.IsRevealed = true;
+                Dispatcher.UIThread.RunJobs();
+                Assert.IsTrue(reopenedPassword.IsRevealed);
                 Assert.IsNotNull(hostPage.Effect as BlurEffect);
 
                 var cancel = window.GetVisualDescendants()

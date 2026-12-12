@@ -1072,6 +1072,19 @@ public sealed class SftpPaneReuseUiTests
             return Task.FromResult<HostProfile?>(null);
         }
 
+        public Task<IReadOnlyList<string>> ListGroupsAsync(
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<IReadOnlyList<string>>([]);
+        }
+
+        public Task CreateGroupAsync(
+            string groupPath,
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
+
         public Task<HostProfile> SaveAsync(
             HostProfile host,
             CancellationToken cancellationToken = default)
@@ -1090,6 +1103,21 @@ public sealed class SftpPaneReuseUiTests
         public Task DeleteAsync(
             Guid id,
             long expectedRevision,
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
+
+        public Task DeleteGroupAsync(
+            string groupPath,
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
+
+        public Task<IReadOnlyList<HostProfile>> MoveHostsToGroupAsync(
+            IReadOnlyList<HostRevision> hosts,
+            string? groupPath,
             CancellationToken cancellationToken = default)
         {
             throw new NotSupportedException();

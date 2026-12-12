@@ -2830,8 +2830,8 @@ public sealed class SshMonitorUiTests
                         window,
                         "SessionMonitorButton");
                     Assert.IsInstanceOfType<Arc.Button>(button);
-                    Assert.AreEqual(28d, button.Bounds.Width, 0.01);
-                    Assert.AreEqual(28d, button.Bounds.Height, 0.01);
+                    Assert.AreEqual(32d, button.Bounds.Width, 0.01);
+                    Assert.AreEqual(32d, button.Bounds.Height, 0.01);
                     Assert.IsTrue(button.IsEnabled);
                     Assert.IsTrue(button.Classes.Contains("expanded"));
 
@@ -2926,18 +2926,23 @@ public sealed class SshMonitorUiTests
         var monitorControl = FindNamed<Border>(view, "MonitorDockHost");
         var filesControl = FindNamed<Border>(view, "FileDockHost");
         var scrollControl = FindNamed<Control>(view, "LayoutScroll");
+        var statusControl = FindNamed<Border>(view, "SessionStatusRail");
         var monitor = BoundsIn(monitorControl, view);
         var files = BoundsIn(filesControl, view);
         var scroll = BoundsIn(scrollControl, view);
+        var status = BoundsIn(statusControl, view);
 
         Assert.AreEqual(expectedMonitorWidth, monitor.Width, 1);
         Assert.AreEqual(expectedMonitorWidth, scroll.X, 1);
         Assert.AreEqual(expectedMonitorWidth, files.X, 1);
-        Assert.AreEqual(root.Height, monitor.Height, 1);
+        Assert.AreEqual(root.Height - status.Height, monitor.Height, 1);
         Assert.AreEqual(expectedFileDockHeight, files.Height, 1);
         Assert.AreEqual(root.Width - expectedMonitorWidth, files.Width, 1);
-        Assert.AreEqual(root.Height, files.Bottom, 1);
+        Assert.AreEqual(status.Top, files.Bottom, 1);
         Assert.AreEqual(root.Width - monitor.Width, scroll.Width, 1);
+        Assert.AreEqual(28d, status.Height, 1);
+        Assert.AreEqual(root.Width, status.Width, 1);
+        Assert.AreEqual(root.Height, status.Bottom, 1);
     }
 
     private static Rect BoundsIn(Control control, Visual ancestor)

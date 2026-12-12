@@ -676,7 +676,7 @@ public sealed class AiSettingsUiTests
                     throw new InvalidOperationException(
                         "The settings glass card was not found.");
                 Assert.AreEqual(
-                    16d,
+                    24d,
                     settingsGlass.Resources[
                         DesignTokens.GlassPaneTokens.Key(
                             DesignTokens.GlassPaneTokenKind.BlurRadius)]);

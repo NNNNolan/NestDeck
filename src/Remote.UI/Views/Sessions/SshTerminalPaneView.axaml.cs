@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -6,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -58,6 +60,13 @@ public partial class SshTerminalPaneView : UserControl
         Terminal.PropertyChanged += OnTerminalPropertyChanged;
         Terminal.Layers.Add(new TerminalGlass(Terminal));
         Terminal.Layers.Add(new InlineCompletionLayer(this));
+        InlineTaskPopover.Closed += (_, args) =>
+        {
+            if (args.Reason != Arc.Primitives.DismissReason.PressOutside)
+            {
+                QueueInlineTaskCloseFocus();
+            }
+        };
         AttachTranslationMenu();
     }
 
@@ -258,22 +267,44 @@ public partial class SshTerminalPaneView : UserControl
         }
 
         Dispatcher.UIThread.Post(
+            () => FocusTerminal(pane),
+            DispatcherPriority.Input);
+    }
+
+    private void QueueInlineTaskCloseFocus()
+    {
+        var pane = _pane;
+        if (pane is null)
+        {
+            return;
+        }
+
+        Dispatcher.UIThread.Post(
             () =>
             {
-                if (!_attached ||
-                    !ReferenceEquals(pane, _pane) ||
-                    !ReferenceEquals(pane, DataContext) ||
-                    !pane.IsActive ||
-                    !pane.IsConnected ||
-                    !Terminal.IsEffectivelyVisible ||
-                    Terminal.IsFocused)
+                var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+                if (focused is null || ReferenceEquals(focused, InlineTaskButton))
                 {
-                    return;
+                    FocusTerminal(pane);
                 }
-
-                Terminal.Focus();
             },
             DispatcherPriority.Input);
+    }
+
+    private void FocusTerminal(SshTerminalPaneViewModel pane)
+    {
+        if (!_attached ||
+            !ReferenceEquals(pane, _pane) ||
+            !ReferenceEquals(pane, DataContext) ||
+            !pane.IsActive ||
+            !pane.IsConnected ||
+            !Terminal.IsEffectivelyVisible ||
+            Terminal.IsFocused)
+        {
+            return;
+        }
+
+        Terminal.Focus();
     }
 
     private void Fit()
@@ -619,17 +650,20 @@ public partial class SshTerminalPaneView : UserControl
                 Focusable = false,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                MinHeight = 36,
-                Padding = new Thickness(8, 5),
+                MinHeight = 37,
+                Padding = new Thickness(8, 0),
             };
+            row.Classes.Add("completion-row");
             var description = new TextBlock
             {
                 Text = GetInlineDescription(completion),
-                Foreground = Application.Current?.Resources["Muted"] as IBrush ?? Brushes.Gray,
                 FontSize = (double)(Application.Current?.Resources["UiFontSize11"] ?? 11d),
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
             };
+            description.Bind(
+                TextBlock.ForegroundProperty,
+                new DynamicResourceExtension("TerminalMuted"));
             var content = new Grid
             {
                 ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
@@ -647,13 +681,20 @@ public partial class SshTerminalPaneView : UserControl
                 ColumnDefinitions = new ColumnDefinitions("Auto,*"),
                 ColumnSpacing = 10,
             };
-            labels.Children.Add(new TextBlock
+            var label = new TextBlock
             {
                 Text = completion.DisplayText,
                 FontWeight = FontWeight.SemiBold,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
-            });
+            };
+            label.Bind(
+                TextBlock.FontFamilyProperty,
+                new DynamicResourceExtension("TerminalFontFamily"));
+            label.Bind(
+                TextBlock.ForegroundProperty,
+                new DynamicResourceExtension("TerminalInk"));
+            labels.Children.Add(label);
             Grid.SetColumn(description, 1);
             labels.Children.Add(description);
             Grid.SetColumn(labels, 1);
@@ -686,6 +727,8 @@ public partial class SshTerminalPaneView : UserControl
             CompletionRows.Children.Add(row);
         }
 
+        CompletionCount.Text = _completions.Count.ToString(
+            CultureInfo.InvariantCulture);
         CompletionPanel.IsVisible = _completions.Count > 0;
         if (CompletionPanel.IsVisible)
         {
@@ -714,7 +757,7 @@ public partial class SshTerminalPaneView : UserControl
         for (var index = 0; index < CompletionRows.Children.Count; index++)
         {
             var row = (Arc.Button)CompletionRows.Children[index];
-            row.Variant = index == _selectedCompletion ? Arc.ButtonVariant.Secondary : Arc.ButtonVariant.Ghost;
+            row.Classes.Set("active", index == _selectedCompletion);
         }
 
         CompletionRows.Children[_selectedCompletion].BringIntoView();
@@ -736,6 +779,7 @@ public partial class SshTerminalPaneView : UserControl
 
         CompletionBackButton.IsVisible = false;
         CompletionBranchLabel.Text = null;
+        CompletionCount.Text = null;
         CompletionScrollViewer.Offset = default;
         CancelCompletionTranslations();
         var request = _pathCompletion;

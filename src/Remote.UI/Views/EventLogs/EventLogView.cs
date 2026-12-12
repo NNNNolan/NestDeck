@@ -119,8 +119,11 @@ public sealed class EventLogView : UserControl, IDisposable
         };
         _table.Bind(
             TemplatedControl.BackgroundProperty,
-            new DynamicResourceExtension("Surface"));
+            new DynamicResourceExtension("Panel"));
         _table.Resources[TableToken.CompactBreakpoint] = 0d;
+        _table.Resources[TableToken.HeaderHeight] = 32d;
+        _table.Resources[TableToken.RowHeight] = 34d;
+        _table.Resources[TableToken.CellInlinePadding] = 14d;
         AddColumn(
             Strings.Get("EventLogColumnTime"),
             row => row.Timestamp,
@@ -180,9 +183,9 @@ public sealed class EventLogView : UserControl, IDisposable
 
         var root = new Grid
         {
-            Margin = new Thickness(26, 22, 26, 18),
+            Margin = new Thickness(20, 16, 20, 14),
             RowDefinitions = new RowDefinitions("Auto,*"),
-            RowSpacing = 16,
+            RowSpacing = 12,
             Children = { _header, _body },
         };
         Grid.SetRow(_body, 1);

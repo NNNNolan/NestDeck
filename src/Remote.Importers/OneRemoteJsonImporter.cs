@@ -100,27 +100,23 @@ internal static class OneRemoteJsonImporter
         return ParseRecord(element, location);
     }
 
-    internal static ImportCandidate ParseRecord(
+    private static ImportCandidate ParseRecord(
         JsonElement element,
-        ImportSourceLocation location,
-        string? protocolOverride = null,
-        string? classVersionOverride = null,
-        bool encryptedSecrets = false)
+        ImportSourceLocation location)
     {
         if (element.ValueKind != JsonValueKind.Object)
         {
             return Blocked(location, "unsupported-record", "1Remote 记录不是对象");
         }
 
-        var protocolName = protocolOverride ?? GetString(element, "Protocol");
-        var classVersion = classVersionOverride ?? GetString(element, "ClassVersion");
+        var protocolName = GetString(element, "Protocol");
+        var classVersion = GetString(element, "ClassVersion");
         var supported = GetImportKind(protocolName, classVersion);
 
         if (supported == ImportKind.Unsupported)
         {
-            var message = encryptedSecrets
-                ? "不支持的 1Remote 类型或版本"
-                : $"不支持的 1Remote 类型 {ProtocolForReport(protocolName)} {ProtocolForReport(classVersion)}";
+            var message =
+                $"不支持的 1Remote 类型 {ProtocolForReport(protocolName)} {ProtocolForReport(classVersion)}";
             return Blocked(
                 location,
                 "unsupported-type",
@@ -155,11 +151,7 @@ internal static class OneRemoteJsonImporter
         var tags = GetStringArray(element, "Tags");
         var notes = GetString(element, "Note");
 
-        var privateKey = encryptedSecrets
-            ? string.Empty
-            : GetString(element, "PrivateKey").Trim();
-        var privateKeyMarker =
-            encryptedSecrets && GetString(element, "PrivateKeyPresent").Length > 0;
+        var privateKey = GetString(element, "PrivateKey").Trim();
         var usePrivateKey = ReadOptionalBoolean(
             element,
             "UsePrivateKeyForConnect",
@@ -186,9 +178,7 @@ internal static class OneRemoteJsonImporter
 
         var useKeyPath = supported switch
         {
-            ImportKind.Sftp => privateKey.Length > 0 ||
-                               privateKeyMarker ||
-                               (encryptedSecrets && usePrivateKey == true),
+            ImportKind.Sftp => privateKey.Length > 0,
             ImportKind.Ssh => usePrivateKey == true,
             _ => false
         };
@@ -752,26 +742,6 @@ internal static class OneRemoteJsonImporter
         }
 
         return new string(value.Where(character => !char.IsControl(character)).Take(48).ToArray());
-    }
-
-    internal static bool IsSupported(string? protocol, string? classVersion)
-    {
-        return GetImportKind(protocol, classVersion) != ImportKind.Unsupported;
-    }
-
-    internal static bool HasDatabaseSecretMarker(JsonElement element)
-    {
-        var usePrivateKey =
-            TryGet(element, "UsePrivateKeyForConnect", out var usePrivateKeyValue) &&
-            usePrivateKeyValue.ValueKind == JsonValueKind.True;
-        return GetString(element, "Password").Length > 0 ||
-               GetString(element, "GatewayPassword").Length > 0 ||
-               GetString(element, "InheritedCredentialName").Length > 0 ||
-               GetString(element, "PrivateKeyPresent").Length > 0 ||
-               usePrivateKey ||
-               (TryGet(element, "AlternateCredentials", out var alternatives) &&
-                alternatives.ValueKind == JsonValueKind.Array &&
-                alternatives.GetArrayLength() > 0);
     }
 
     private static ImportKind GetImportKind(string? protocol, string? classVersion)

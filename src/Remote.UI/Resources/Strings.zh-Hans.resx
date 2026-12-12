@@ -263,6 +263,29 @@
   <data name="ImportHosts" xml:space="preserve"><value>导入主机</value></data>
   <data name="ImportUnavailable" xml:space="preserve"><value>当前版本暂不提供导入</value></data>
   <data name="NewHost" xml:space="preserve"><value>新建主机</value></data>
+  <data name="ManageGroups" xml:space="preserve"><value>管理分组</value></data>
+  <data name="SelectHosts" xml:space="preserve"><value>多选主机</value></data>
+  <data name="SelectHost" xml:space="preserve"><value>选择 {0}</value></data>
+  <data name="SelectedHostCount" xml:space="preserve"><value>已选择 {0} 台</value></data>
+  <data name="SelectAllHosts" xml:space="preserve"><value>全选</value></data>
+  <data name="ClearSelection" xml:space="preserve"><value>取消全选</value></data>
+  <data name="MoveToGroup" xml:space="preserve"><value>移动分组</value></data>
+  <data name="MoveHostsError" xml:space="preserve"><value>无法移动所选主机。</value></data>
+  <data name="DeleteSelectedHosts" xml:space="preserve"><value>删除所选主机</value></data>
+  <data name="CancelSelection" xml:space="preserve"><value>取消多选</value></data>
+  <data name="CreateGroup" xml:space="preserve"><value>新建分组</value></data>
+  <data name="CreateGroupTitle" xml:space="preserve"><value>新建分组</value></data>
+  <data name="DeleteGroupNamed" xml:space="preserve"><value>删除分组 {0}</value></data>
+  <data name="DeleteGroupTitle" xml:space="preserve"><value>删除 {0}？</value></data>
+  <data name="DeleteGroupDescription" xml:space="preserve"><value>将移除该分组及其子分组，其中的主机会保留并移到未分组。</value></data>
+  <data name="GroupCreateFailed" xml:space="preserve"><value>无法创建分组。</value></data>
+  <data name="GroupDeleteFailed" xml:space="preserve"><value>无法删除分组。</value></data>
+  <data name="GroupNotFound" xml:space="preserve"><value>所选分组已删除或不存在，分组列表已刷新</value></data>
+  <data name="DeleteSelectedHostsTitle" xml:space="preserve"><value>删除 {0} 台主机？</value></data>
+  <data name="DeleteSelectedHostsDescription" xml:space="preserve"><value>将移除所选主机配置，且无法撤销。</value></data>
+  <data name="DeleteSelectedHostsSessionsImpact" xml:space="preserve"><value>删除前将关闭所选主机的活动会话。</value></data>
+  <data name="DeleteSelectedConflict" xml:space="preserve"><value>已删除 {0} 台主机。{1} 台主机已在窗口外更改，未执行删除。列表和选择已刷新，请确认后重试。</value></data>
+  <data name="DeleteSelectedPartial" xml:space="preserve"><value>已删除 {0} 台主机。{1} 台存在版本冲突，{2} 台未能删除。列表和选择已刷新。</value></data>
   <data name="HostGroups" xml:space="preserve"><value>主机分组</value></data>
   <data name="AllHosts" xml:space="preserve"><value>全部</value></data>
   <data name="GroupWithCount" xml:space="preserve"><value>{0} {1}</value></data>
@@ -309,6 +332,7 @@
   <data name="DeleteSessionsError" xml:space="preserve"><value>主机未删除。部分会话无法关闭。{0}</value></data>
   <data name="DeleteSessionsRemaining" xml:space="preserve"><value>主机未删除。仍有会话处于打开状态。</value></data>
   <data name="Cancel" xml:space="preserve"><value>取消</value></data>
+  <data name="Create" xml:space="preserve"><value>创建</value></data>
   <data name="Reload" xml:space="preserve"><value>重新加载</value></data>
   <data name="Save" xml:space="preserve"><value>保存</value></data>
   <data name="CreateHostTitle" xml:space="preserve"><value>新建主机</value></data>
@@ -750,13 +774,6 @@
   <data name="ImportReasonFormatUnknown" xml:space="preserve"><value>无法识别来源格式</value></data>
   <data name="ImportReasonInvalidRecord" xml:space="preserve"><value>书签记录格式无效</value></data>
   <data name="ImportReasonNeedsReview" xml:space="preserve"><value>此记录需要检查</value></data>
-  <data name="ImportReasonDatabaseLocked" xml:space="preserve"><value>1Remote 数据库被占用，关闭后重试；若仍为 WAL 数据库，请使用一致的非 WAL 备份或官方 JSON 导出</value></data>
-  <data name="ImportReasonDatabaseSidecar" xml:space="preserve"><value>检测到 WAL、共享内存或回滚日志，请使用一致的非 WAL 备份或官方 JSON 导出</value></data>
-  <data name="ImportReasonDatabaseNotPlain" xml:space="preserve"><value>文件不是可识别的明文 SQLite，请使用一致的非 WAL 备份或官方 JSON 导出</value></data>
-  <data name="ImportReasonDatabaseSchema" xml:space="preserve"><value>1Remote 数据库结构不受支持</value></data>
-  <data name="ImportReasonDatabaseLegacySchema" xml:space="preserve"><value>这是旧版 1Remote 数据库结构，请使用官方 JSON 导出</value></data>
-  <data name="ImportReasonDatabaseChanged" xml:space="preserve"><value>导入期间源数据库发生变化，请重新选择</value></data>
-  <data name="ImportReasonDatabaseSecret" xml:space="preserve"><value>数据库中的凭据或密钥字段已加密，需要在目标重新绑定</value></data>
   <data name="ImportReasonSystemEncoding" xml:space="preserve"><value>已按系统文本编码读取，请核对名称和分组</value></data>
   <data name="ImportReasonUnsupportedEncoding" xml:space="preserve"><value>文件编码不受支持或文本已损坏</value></data>
   <data name="ImportReasonSourceGroup" xml:space="preserve"><value>来源分组缺失、无效、重复或循环，请选择完整来源目录并核对分组</value></data>

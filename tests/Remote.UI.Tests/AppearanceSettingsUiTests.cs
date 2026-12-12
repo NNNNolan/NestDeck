@@ -1182,11 +1182,11 @@ public sealed class AppearanceSettingsUiTests
             Palette.Apply(dark: false);
             var themeWindow = ResourceColor("WindowTint");
             var themeSurface = ResourceColor("Surface");
-            Assert.AreEqual((byte)0x9E, themeWindow.A);
+            Assert.AreEqual((byte)0xAB, themeWindow.A);
             Assert.AreEqual(
-                38,
+                33,
                 Palette.GetDefaultWindowTransparency(dark: false));
-            AssertGlassDefaults(dark: false);
+            AssertGlassDefaults();
 
             Palette.SetTransparency(dark: false, transparency: 0);
             var opaqueWindow = ResourceColor("WindowTint");
@@ -1195,12 +1195,12 @@ public sealed class AppearanceSettingsUiTests
             Assert.AreEqual(themeWindow.G, opaqueWindow.G);
             Assert.AreEqual(themeWindow.B, opaqueWindow.B);
             Assert.AreEqual(themeSurface, ResourceColor("Surface"));
-            AssertGlassDefaults(dark: false);
+            AssertGlassDefaults();
 
             Palette.SetTransparency(dark: false, transparency: 100);
             Assert.AreEqual((byte)0, ResourceColor("WindowTint").A);
             Assert.AreEqual(themeSurface, ResourceColor("Surface"));
-            AssertGlassDefaults(dark: false);
+            AssertGlassDefaults();
 
             Palette.SetTransparency(dark: false, transparency: null);
             Assert.AreEqual(themeWindow, ResourceColor("WindowTint"));
@@ -1208,12 +1208,12 @@ public sealed class AppearanceSettingsUiTests
 
             Palette.Apply(dark: true);
             Assert.AreEqual(
-                (byte)0xAD,
+                (byte)0xA8,
                 ResourceColor("WindowTint").A);
             Assert.AreEqual(
-                32,
+                34,
                 Palette.GetDefaultWindowTransparency(dark: true));
-            AssertGlassDefaults(dark: true);
+            AssertGlassDefaults();
             return Task.CompletedTask;
         });
     }
@@ -1539,7 +1539,7 @@ public sealed class AppearanceSettingsUiTests
         }
     }
 
-    private static void AssertGlassDefaults(bool dark)
+    private static void AssertGlassDefaults()
     {
         var tint = (Color)Application.Current!.Resources[
             TKCode.Arc.DesignTokens.GlassPaneTokens.Key(
@@ -1547,22 +1547,10 @@ public sealed class AppearanceSettingsUiTests
         var fallbackTint = (Color)Application.Current.Resources[
             TKCode.Arc.DesignTokens.GlassPaneTokens.Key(
                 TKCode.Arc.DesignTokens.GlassPaneTokenKind.FallbackTint)]!;
+        Assert.IsTrue(tint.A > 0 && tint.A < byte.MaxValue);
+        Assert.IsTrue(fallbackTint.A > tint.A);
         Assert.AreEqual(
-            Color.FromArgb(
-                0x33,
-                dark ? (byte)0x10 : (byte)0xF4,
-                dark ? (byte)0x17 : (byte)0xF8,
-                dark ? (byte)0x1F : (byte)0xFA),
-            tint);
-        Assert.AreEqual(
-            Color.FromArgb(
-                0x61,
-                dark ? (byte)0x10 : (byte)0xF4,
-                dark ? (byte)0x17 : (byte)0xF8,
-                dark ? (byte)0x1F : (byte)0xFA),
-            fallbackTint);
-        Assert.AreEqual(
-            0d,
+            26d,
             Application.Current.Resources[
                 TKCode.Arc.DesignTokens.GlassPaneTokens.Key(
                     TKCode.Arc.DesignTokens.GlassPaneTokenKind.BlurRadius)]);

@@ -28,7 +28,7 @@ public sealed class SftpPaneView : UserControl, IDisposable
     {
         ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
         RowDefinitions = new RowDefinitions("Auto,Auto"),
-        Margin = new Thickness(5, 4),
+        Margin = new Thickness(10, 6),
         ColumnSpacing = 3,
     };
     private readonly Grid _navigation = new()
@@ -113,8 +113,10 @@ public sealed class SftpPaneView : UserControl, IDisposable
         _pane = pane ?? throw new ArgumentNullException(nameof(pane));
         _activation = new ViewActivationTracker(this);
         ClipToBounds = true;
-        _frame.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Canvas"));
-        _frame.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Line"));
+        _frame.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Panel"));
+        _frame.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Hairline"));
+        _frame.CornerRadius = new CornerRadius(9);
+        _frame.ClipToBounds = true;
         Content = _frame;
 
         _endpoints.Trigger = _switch;
@@ -176,9 +178,9 @@ public sealed class SftpPaneView : UserControl, IDisposable
         {
             Child = _header,
             BorderThickness = new Thickness(0, 0, 0, 1),
+            Background = Brushes.Transparent,
         };
         strip.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Hairline"));
-        strip.Bind(Border.BackgroundProperty, new DynamicResourceExtension("TitleGlass"));
 
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
         root.Children.Add(strip);
@@ -346,11 +348,7 @@ public sealed class SftpPaneView : UserControl, IDisposable
     {
         _chromeIndex = index;
         _chromeCount = count;
-        _frame.BorderThickness = new Thickness(
-            0,
-            0,
-            index % 2 == 0 && index + 1 < count ? 1 : 0,
-            index < 2 && count > 2 ? 1 : 0);
+        _frame.BorderThickness = new Thickness(1);
         _add.IsVisible = count < 4;
         _close.IsVisible = count > 1;
         AutomationProperties.SetName(this, SftpText.Pane(index + 1));
@@ -483,7 +481,7 @@ public sealed class SftpPaneView : UserControl, IDisposable
             ColumnSpacing = 5,
             Children =
             {
-                Glyph(icon, 14, _pane.Host is null && !pending ? "Blue" : "Muted"),
+                Glyph(icon, 14, _pane.Host is not null && !pending ? "Accent" : "Muted"),
             },
         };
         Grid.SetColumn(text, 1);

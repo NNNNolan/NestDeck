@@ -36,7 +36,7 @@ public partial class SettingsView : UserControl
         InitializeComponent();
         SettingsGlassPane.Resources[
             DesignTokens.GlassPaneTokens.Key(
-                DesignTokens.GlassPaneTokenKind.BlurRadius)] = 16d;
+                DesignTokens.GlassPaneTokenKind.BlurRadius)] = 24d;
         SettingsPageHost.Resources[
             DesignTokens.SettingsPageTokens.Key(
                 DesignTokens.SettingsPageTokenKind.NavBackground)] =

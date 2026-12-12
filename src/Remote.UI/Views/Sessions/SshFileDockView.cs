@@ -28,6 +28,7 @@ namespace Remote.UI.Views.Sessions;
 public partial class SshFileDockView : UserControl, IDisposable
 {
     internal const double TreeWidth = 240;
+    private const double CompactTreeWidth = 230;
     private const double SizeColumnMinWidth = 300;
     private const double ModifiedColumnMinWidth = 380;
     private const double MetadataColumnsMinWidth = 600;
@@ -530,8 +531,11 @@ public partial class SshFileDockView : UserControl, IDisposable
             viewModel?.ShowTree == true &&
             viewModel.Pane.IsReady;
         TreePane.IsVisible = show;
+        var treeWidth = _width < TreeWidth + MetadataColumnsMinWidth + 1
+            ? CompactTreeWidth
+            : TreeWidth;
         PaneLayout.ColumnDefinitions[0].Width =
-            new GridLength(show ? TreeWidth : 0);
+            new GridLength(show ? treeWidth : 0);
     }
 
     private void RebuildTree()
@@ -940,17 +944,7 @@ public partial class SshFileDockView : UserControl, IDisposable
             TextBlock.TextProperty,
             new Binding(nameof(Arc.TreeViewItem.Header)));
 
-        var icon = new PathIcon
-        {
-            Data = SftpFileSymbols.GetGeometry(SftpFileSymbol.Folder),
-            Width = 16,
-            Height = 16,
-            VerticalAlignment = VerticalAlignment.Center,
-            IsHitTestVisible = false,
-        };
-        icon.Bind(
-            PathIcon.ForegroundProperty,
-            new DynamicResourceExtension("Blue"));
+        var icon = SftpFileSymbols.CreateIcon(SftpFileSymbol.Folder);
         icon.Bind(
             Visual.IsVisibleProperty,
             new Binding(nameof(Arc.TreeViewItem.Value))

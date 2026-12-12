@@ -47,14 +47,14 @@
 
     <Border BorderBrush="{DynamicResource Hairline}"
             BorderThickness="0,0,0,1">
-      <Grid Margin="12,8,7,8"
+      <Grid Margin="14,10,8,10"
             ColumnDefinitions="Auto,*,Auto"
             ColumnSpacing="8">
         <StackPanel Orientation="Horizontal"
                     Spacing="6"
                     VerticalAlignment="Center">
           <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Sparkles}"
-                        Size="15"
+                        Size="16"
                         Foreground="{DynamicResource Accent}" />
           <TextBlock Text="{res:Loc Key=AssistantTitle}"
                      FontSize="{DynamicResource UiFontSize14}"
@@ -69,8 +69,8 @@
                     VerticalAlignment="Center">
           <Border IsVisible="{Binding !IsStandalone}"
                   Background="{DynamicResource AccentWash}"
-                  CornerRadius="4"
-                  Padding="5,1">
+                  CornerRadius="5"
+                  Padding="6,2">
             <TextBlock Text="{Binding ProtocolLabel}"
                        FontSize="{DynamicResource UiFontSize10}"
                        FontWeight="Medium"
@@ -84,8 +84,8 @@
                      VerticalAlignment="Center" />
           <Border IsVisible="{Binding IsArchived}"
                   Background="{DynamicResource Raised}"
-                  CornerRadius="4"
-                  Padding="5,1">
+                  CornerRadius="5"
+                  Padding="6,2">
             <TextBlock Text="{res:Loc Key=AssistantArchived}"
                        FontSize="{DynamicResource UiFontSize10}"
                        Foreground="{DynamicResource Muted}" />
@@ -128,7 +128,7 @@
             Background="{DynamicResource AccentWash}"
             BorderBrush="{DynamicResource Hairline}"
             BorderThickness="0,0,0,1"
-            Padding="13,8">
+            Padding="14,8">
       <TextBlock Text="{res:Loc Key=AssistantArchivedNotice}"
                  FontSize="{DynamicResource UiFontSize12}"
                  Foreground="{DynamicResource Muted}"
@@ -278,7 +278,7 @@
       </arc:AiChat.ToolDetailTemplate>
     </arc:AiChat>
 
-    <StackPanel Grid.Row="3" Margin="13,4,13,9" Spacing="6">
+    <StackPanel Grid.Row="3" Margin="14,4,14,9" Spacing="6">
       <TextBlock x:Name="AssistantStatusText"
                  Classes="assistant-status"
                  IsVisible="False" />

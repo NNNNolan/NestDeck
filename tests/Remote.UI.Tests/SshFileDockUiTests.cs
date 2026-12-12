@@ -3,9 +3,12 @@ using System.Reflection;
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -31,6 +34,7 @@ using Remote.UI.ViewModels.Workspace;
 using Remote.UI.Views.Sessions;
 using Remote.UI.Views.Sftp;
 using Remote.UI.Views.Workspace;
+using SkiaSharp;
 using Arc = TKCode.Arc;
 using TableToken = TKCode.Arc.DesignTokens.TableTokenKind;
 
@@ -3018,7 +3022,13 @@ public sealed class SshFileDockUiTests
                         5,
                         FindNamed<TKCode.Arc.Table>(window, "FileTable")
                             .Columns.Count);
-                    AssertTableHeadersFit(window);
+                    AssertFileTableGeometry(
+                        window,
+                        SftpText.Name,
+                        SftpText.Modified,
+                        SftpText.Size,
+                        SftpText.Permissions,
+                        SftpText.Owner);
                     Assert.AreEqual(
                         288,
                         FindNamed<Border>(window, "FileDockHost").Height,
@@ -3044,12 +3054,60 @@ public sealed class SshFileDockUiTests
                         FindNamed<TKCode.Arc.TreeView>(
                             window,
                             "DirectoryTree").IsEffectivelyVisible);
-                    AssertTableHeadersFit(window);
+                    AssertFileTableGeometry(
+                        window,
+                        SftpText.Name,
+                        SftpText.Modified,
+                        SftpText.Size,
+                        SftpText.Permissions,
+                        SftpText.Owner);
                     AssertPathBarShowsPath(window, currentPath);
                     CaptureScreenshot(
                         window,
                         screenshotDirectory,
                         $"ssh-files-900-{theme}.png",
+                        900,
+                        600);
+                    AssertFileDockMaterialTransmitsBackground(window, theme);
+
+                    var contentWidth = FindNamed<Grid>(
+                        window,
+                        "WorkspaceContent").Bounds.Width;
+                    var fileTable = FindNamed<TKCode.Arc.Table>(
+                        window,
+                        "FileTable");
+                    var directoryTree = FindNamed<TKCode.Arc.TreeView>(
+                        window,
+                        "DirectoryTree");
+                    workspace.ToggleAssistantCommand.Execute(null);
+                    await WaitUntilAsync(
+                        () =>
+                        {
+                            Dispatcher.UIThread.RunJobs();
+                            return workspace.IsAssistantOpen &&
+                                   FindNamed<Border>(
+                                       window,
+                                       "AssistantDock").IsEffectivelyVisible &&
+                                   FindNamed<Grid>(
+                                       window,
+                                       "WorkspaceContent").Bounds.Width <
+                                   contentWidth - 300 &&
+                                   !directoryTree.IsEffectivelyVisible &&
+                                   fileTable.Columns.Count == 3;
+                        },
+                        "The assistant dock did not open at 900x600.");
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.IsFalse(directoryTree.IsEffectivelyVisible);
+                    Assert.AreEqual(3, fileTable.Columns.Count);
+                    AssertFileTableGeometry(
+                        window,
+                        SftpText.Name,
+                        SftpText.Modified,
+                        SftpText.Size);
+                    CaptureScreenshot(
+                        window,
+                        screenshotDirectory,
+                        $"ssh-files-900-assistant-{theme}.png",
                         900,
                         600);
                 }
@@ -3337,43 +3395,224 @@ public sealed class SshFileDockUiTests
         return args;
     }
 
-    private static void AssertTableHeadersFit(Visual root)
+    private static readonly Lazy<FileTableReflection> s_fileTableReflection =
+        new(FileTableReflection.Create);
+
+    private sealed class FileTableReflection
+    {
+        private const BindingFlags InstanceMember =
+            BindingFlags.Instance |
+            BindingFlags.Public |
+            BindingFlags.NonPublic;
+
+        public required Type HeaderCellType { get; init; }
+
+        public required PropertyInfo IsSelectAll { get; init; }
+
+        public required PropertyInfo ColumnIndex { get; init; }
+
+        public required PropertyInfo Column { get; init; }
+
+        public required MethodInfo MeasureNaturalWidth { get; init; }
+
+        public required PropertyInfo Layout { get; init; }
+
+        public required PropertyInfo LayoutWidth { get; init; }
+
+        public required MethodInfo ColumnX { get; init; }
+
+        public required MethodInfo ColumnWidth { get; init; }
+
+        public required PropertyInfo ColumnHeader { get; init; }
+
+        public static FileTableReflection Create()
+        {
+            var layout = RequireProperty(typeof(Arc.Table), "Layout");
+            var layoutType = layout.PropertyType;
+            var headerCellType = typeof(Arc.Table).Assembly.GetType(
+                "TKCode.Arc.TableHeaderCell",
+                throwOnError: true)!;
+            return new FileTableReflection
+            {
+                HeaderCellType = headerCellType,
+                IsSelectAll = RequireProperty(headerCellType, "IsSelectAll"),
+                ColumnIndex = RequireProperty(headerCellType, "ColumnIndex"),
+                Column = RequireProperty(headerCellType, "Column"),
+                MeasureNaturalWidth = RequireMethod(
+                    headerCellType,
+                    "MeasureNaturalWidth"),
+                Layout = layout,
+                LayoutWidth = RequireProperty(layoutType, "Width"),
+                ColumnX = RequireMethod(layoutType, "ColumnX"),
+                ColumnWidth = RequireMethod(layoutType, "ColumnWidth"),
+                ColumnHeader = RequireProperty(typeof(Arc.DataTableColumn), "Header"),
+            };
+        }
+
+        private static PropertyInfo RequireProperty(Type type, string name)
+        {
+            return type.GetProperty(name, InstanceMember)
+                ?? throw new AssertFailedException(
+                    $"The expected test member '{type.FullName}.{name}' is missing.");
+        }
+
+        private static MethodInfo RequireMethod(Type type, string name)
+        {
+            return type.GetMethod(name, InstanceMember)
+                ?? throw new AssertFailedException(
+                    $"The expected test method '{type.FullName}.{name}' is missing.");
+        }
+    }
+
+    private static void AssertFileTableGeometry(
+        Visual root,
+        params string[] expectedHeaders)
     {
         var table = FindNamed<TKCode.Arc.Table>(root, "FileTable");
+        var reflection = s_fileTableReflection.Value;
+        var layout = reflection.Layout.GetValue(table);
+        Assert.IsNotNull(layout);
+        var layoutWidth = (double)reflection.LayoutWidth.GetValue(layout)!;
+        double GetColumnX(int index) =>
+            (double)reflection.ColumnX.Invoke(layout, [index])!;
+        double GetColumnWidth(int index) =>
+            (double)reflection.ColumnWidth.Invoke(layout, [index])!;
+        Assert.IsTrue(
+            layoutWidth <= table.Bounds.Width + 0.5,
+            $"The file table layout is {layoutWidth}px wide inside " +
+            $"{table.Bounds.Width}px.");
+        Assert.AreEqual(expectedHeaders.Length, table.Columns.Count);
+        for (var index = 0; index < expectedHeaders.Length; index++)
+        {
+            var dataLeft = GetColumnX(index);
+            var dataWidth = GetColumnWidth(index);
+            Assert.AreEqual(
+                expectedHeaders[index],
+                table.Columns[index].Header);
+            Assert.IsTrue(
+                dataWidth > 0.5,
+                $"Column '{expectedHeaders[index]}' has no data width.");
+        }
+
+        var rows = table.GetVisualDescendants()
+            .OfType<Control>()
+            .Where(control =>
+                control.GetType().Name == "TableRow" &&
+                control.IsEffectivelyVisible &&
+                control.Bounds.Height > 0.5)
+            .ToArray();
+        Assert.IsTrue(rows.Length > 0, "No file data rows were realized.");
+        var firstRowOrigin = rows[0].TranslatePoint(new Point(0, 0), table);
+        var firstRowRight = rows[0].TranslatePoint(
+            new Point(rows[0].Bounds.Width, 0),
+            table);
+        Assert.IsNotNull(firstRowOrigin);
+        Assert.IsNotNull(firstRowRight);
+        var layoutOriginX = firstRowOrigin.Value.X;
+
         var cells = table.GetVisualDescendants()
             .OfType<Control>()
             .Where(control =>
-                control.GetType().Name == "TableHeaderCell" &&
-                !(bool)(control.GetType()
-                    .GetProperty("IsSelectAll")
-                    ?.GetValue(control) ?? false))
+                reflection.HeaderCellType.IsInstanceOfType(control) &&
+                !(bool)reflection.IsSelectAll.GetValue(control)!)
+            .OrderBy(control =>
+                (int)reflection.ColumnIndex.GetValue(control)!)
             .ToArray();
-        (string Header, double MinWidth)[] expected =
-        [
-            (SftpText.Name, 120),
-            (SftpText.Modified, 120),
-            (SftpText.Size, 96),
-            (SftpText.Permissions, 124),
-            (SftpText.Owner, 96),
-        ];
 
-        Assert.AreEqual(expected.Length, cells.Length);
-        for (var index = 0; index < expected.Length; index++)
+        Assert.AreEqual(expectedHeaders.Length, cells.Length);
+        for (var index = 0; index < expectedHeaders.Length; index++)
         {
-            var column = (TKCode.Arc.DataTableColumn?)cells[index]
-                .GetType()
-                .GetProperty("Column")
-                ?.GetValue(cells[index]);
+            var cell = cells[index];
+            Assert.IsTrue(
+                cell.IsEffectivelyVisible,
+                $"The '{expectedHeaders[index]}' header was hidden.");
+            Assert.IsTrue(
+                cell.Bounds.Width > 0.5,
+                $"The '{expectedHeaders[index]}' header has no width.");
+            var column = reflection.Column.GetValue(cell);
+            Assert.IsNotNull(column);
             Assert.AreEqual(
-                expected[index].Header,
-                column?.Header);
+                expectedHeaders[index],
+                reflection.ColumnHeader.GetValue(column),
+                $"The '{expectedHeaders[index]}' header is bound to the wrong column.");
+            Assert.AreEqual(
+                index,
+                (int)reflection.ColumnIndex.GetValue(cell)!,
+                $"The '{expectedHeaders[index]}' header column index differs.");
+
+            var headerOrigin = cell.TranslatePoint(new Point(0, 0), table);
+            var headerRight = cell.TranslatePoint(
+                new Point(cell.Bounds.Width, 0),
+                table);
+            var headerBottom = cell.TranslatePoint(
+                new Point(0, cell.Bounds.Height),
+                table);
+            Assert.IsNotNull(headerOrigin);
+            Assert.IsNotNull(headerRight);
+            Assert.IsNotNull(headerBottom);
+            var dataLeft = layoutOriginX + GetColumnX(index);
+            var dataRight = dataLeft + GetColumnWidth(index);
             Assert.IsTrue(
-                cells[index].IsEffectivelyVisible,
-                $"The '{expected[index].Header}' header was hidden.");
+                headerOrigin.Value.X >= dataLeft - 0.5 &&
+                headerRight.Value.X <= dataRight + 0.5,
+                $"The '{expectedHeaders[index]}' header is misaligned " +
+                $"with its data cells. Header X " +
+                $"{headerOrigin.Value.X:0.###}..{headerRight.Value.X:0.###}, " +
+                $"data X {dataLeft:0.###}..{dataRight:0.###}, " +
+                $"layout origin {layoutOriginX:0.###}, " +
+                $"layout column {GetColumnX(index):0.###}.." +
+                $"{GetColumnX(index) + GetColumnWidth(index):0.###}, " +
+                $"table width {table.Bounds.Width:0.###}.");
+
             Assert.IsTrue(
-                cells[index].Bounds.Width >= expected[index].MinWidth,
-                $"The '{expected[index].Header}' header was narrower than " +
-                $"{expected[index].MinWidth}px.");
+                dataLeft >= -0.5 &&
+                dataRight <= table.Bounds.Width + 0.5,
+                $"The '{expectedHeaders[index]}' data cell extends past " +
+                $"the table edge. Data X {dataLeft:0.###}.." +
+                $"{dataRight:0.###}, table width {table.Bounds.Width:0.###}.");
+            Assert.IsTrue(
+                headerOrigin.Value.X >= -0.5 &&
+                headerRight.Value.X <= table.Bounds.Width + 0.5 &&
+                headerOrigin.Value.Y >= -0.5 &&
+                headerBottom.Value.Y <= table.Bounds.Height + 0.5,
+                $"The '{expectedHeaders[index]}' header extends outside " +
+                "the table container.");
+            Assert.IsTrue(
+                headerOrigin.Value.X >= -0.5 &&
+                headerRight.Value.X <= root.Bounds.Width + 0.5,
+                $"The '{expectedHeaders[index]}' header extends past " +
+                "the visible window.");
+
+            var naturalHeaderWidth =
+                (double)reflection.MeasureNaturalWidth.Invoke(cell, null)!;
+            Assert.IsTrue(
+                naturalHeaderWidth > 0.5,
+                $"The '{expectedHeaders[index]}' header text was not measured.");
+            Assert.IsTrue(
+                naturalHeaderWidth <= cell.Bounds.Width + 0.5,
+                $"The '{expectedHeaders[index]}' header text overflows its cell.");
+        }
+
+        foreach (var row in rows)
+        {
+            var rowOrigin = row.TranslatePoint(new Point(0, 0), table);
+            var rowRight = row.TranslatePoint(
+                new Point(row.Bounds.Width, 0),
+                table);
+            Assert.IsNotNull(rowOrigin);
+            Assert.IsNotNull(rowRight);
+            Assert.IsTrue(
+                rowOrigin.Value.X >= -0.5 &&
+                rowRight.Value.X <= table.Bounds.Width + 0.5,
+                "A file data row extends past the table edge.");
+
+            var rowRightInRoot = row.TranslatePoint(
+                new Point(row.Bounds.Width, 0),
+                root);
+            Assert.IsNotNull(rowRightInRoot);
+            Assert.IsTrue(
+                rowRightInRoot.Value.X <= root.Bounds.Width + 0.5,
+                "A file data row extends past the visible window.");
         }
     }
 
@@ -3471,6 +3710,161 @@ public sealed class SshFileDockUiTests
             $"{fileName} should contain rendered content.");
     }
 
+    private static void AssertFileDockMaterialTransmitsBackground(
+        Window window,
+        string theme)
+    {
+        var host = FindNamed<Border>(window, "FileDockHost");
+        var table = FindNamed<Arc.Table>(window, "FileTable");
+        var header = table.GetVisualDescendants()
+            .OfType<Control>()
+            .Single(control =>
+                control.GetType().Name == "TableHeaderRow" &&
+                control.IsEffectivelyVisible &&
+                control.Bounds.Width > 0.5 &&
+                control.Bounds.Height > 0.5);
+        var row = table.GetVisualDescendants()
+            .OfType<Control>()
+            .First(control =>
+                control.GetType().Name == "TableRow" &&
+                control.IsEffectivelyVisible &&
+                control.Bounds.Width > 0.5 &&
+                control.Bounds.Height > 0.5);
+        var originalBackground = host.Background;
+        var originalTableBackground = table.Background;
+
+        try
+        {
+            host.Background = Brushes.Black;
+            using var materialOnBlack = CaptureWindowBitmap(window);
+            host.Background = Brushes.White;
+            using var materialOnWhite = CaptureWindowBitmap(window);
+            var headerBounds = GetPixelBounds(header, window, materialOnBlack);
+            var rowBounds = GetPixelBounds(row, window, materialOnBlack);
+            var materialHeaderDelta =
+                GetBackgroundDelta(materialOnBlack, materialOnWhite, headerBounds);
+            var materialRowDelta =
+                GetBackgroundDelta(materialOnBlack, materialOnWhite, rowBounds);
+
+            host.Background = Brushes.Black;
+            table.ClearValue(TemplatedControl.BackgroundProperty);
+            using var fallbackOnBlack = CaptureWindowBitmap(window);
+            host.Background = Brushes.White;
+            using var fallbackOnWhite = CaptureWindowBitmap(window);
+            var fallbackHeaderDelta =
+                GetBackgroundDelta(fallbackOnBlack, fallbackOnWhite, headerBounds);
+            var fallbackRowDelta =
+                GetBackgroundDelta(fallbackOnBlack, fallbackOnWhite, rowBounds);
+
+            AssertMaterialAddsBackgroundContrast(
+                materialHeaderDelta,
+                fallbackHeaderDelta,
+                $"The native file table header does not transmit enough " +
+                $"background in {theme} theme.");
+            AssertMaterialAddsBackgroundContrast(
+                materialRowDelta,
+                fallbackRowDelta,
+                $"A loaded native file table row does not transmit enough " +
+                $"background in {theme} theme.");
+        }
+        finally
+        {
+            table.SetCurrentValue(
+                TemplatedControl.BackgroundProperty,
+                originalTableBackground);
+            host.SetCurrentValue(Border.BackgroundProperty, originalBackground);
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    private static SKBitmap CaptureWindowBitmap(Window window)
+    {
+        Dispatcher.UIThread.RunJobs();
+        using var frame = window.CaptureRenderedFrame()
+            ?? throw new AssertFailedException(
+                "No rendered frame was captured for the material check.");
+        var alphaType = frame.AlphaFormat switch
+        {
+            AlphaFormat.Premul => SKAlphaType.Premul,
+            AlphaFormat.Unpremul => SKAlphaType.Unpremul,
+            AlphaFormat.Opaque => SKAlphaType.Opaque,
+            null => throw new AssertFailedException(
+                "The material frame has no rendered alpha format."),
+            _ => throw new AssertFailedException(
+                "The material frame has an unsupported rendered alpha format."),
+        };
+        var bitmap = new SKBitmap(new SKImageInfo(
+            frame.PixelSize.Width,
+            frame.PixelSize.Height,
+            SKColorType.Bgra8888,
+            alphaType));
+        using var framebuffer = new SkiaLockedFramebuffer(bitmap);
+        frame.CopyPixels(framebuffer);
+        return bitmap;
+    }
+
+    private static PixelRect GetPixelBounds(
+        Control control,
+        Window window,
+        SKBitmap frame)
+    {
+        var origin = control.TranslatePoint(default, window)
+            ?? throw new AssertFailedException(
+                "The file material surface is not in the rendered tree.");
+        var scaleX = frame.Width / window.ClientSize.Width;
+        var scaleY = frame.Height / window.ClientSize.Height;
+        var left = Math.Max(1, (int)Math.Ceiling(origin.X * scaleX));
+        var top = Math.Max(1, (int)Math.Ceiling(origin.Y * scaleY));
+        var right = Math.Min(
+            frame.Width - 1,
+            (int)Math.Floor((origin.X + control.Bounds.Width) * scaleX));
+        var bottom = Math.Min(
+            frame.Height - 1,
+            (int)Math.Floor((origin.Y + control.Bounds.Height) * scaleY));
+        Assert.IsTrue(
+            right - left >= 8 && bottom - top >= 8,
+            "The file material surface is too small for a reliable pixel check.");
+        return new PixelRect(left, top, right - left, bottom - top);
+    }
+
+    private static double GetBackgroundDelta(
+        SKBitmap onBlack,
+        SKBitmap onWhite,
+        PixelRect bounds)
+    {
+        long channelDelta = 0;
+        for (var y = bounds.Y; y < bounds.Bottom; y++)
+        {
+            for (var x = bounds.X; x < bounds.Right; x++)
+            {
+                var black = onBlack.GetPixel(x, y);
+                var white = onWhite.GetPixel(x, y);
+                channelDelta +=
+                    Math.Abs(white.Red - black.Red) +
+                    Math.Abs(white.Green - black.Green) +
+                    Math.Abs(white.Blue - black.Blue);
+            }
+        }
+
+        var averageChannelDelta =
+            channelDelta / (double)(bounds.Width * bounds.Height * 3);
+        return averageChannelDelta;
+    }
+
+    private static void AssertMaterialAddsBackgroundContrast(
+        double materialDelta,
+        double fallbackDelta,
+        string message)
+    {
+        Assert.IsTrue(
+            materialDelta - fallbackDelta >= 24,
+            $"{message} The transparent material changed by " +
+            $"{materialDelta:0.##} channels, while the native default " +
+            $"Surface fallback changed by {fallbackDelta:0.##}. The " +
+            "material must add at least 24 channels of black-to-white " +
+            "contrast over that fallback.");
+    }
+
     private static string FindRepositoryRoot()
     {
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory);
@@ -3506,6 +3900,33 @@ public sealed class SshFileDockUiTests
             }
 
             await Task.Delay(25);
+        }
+    }
+
+    private sealed class SkiaLockedFramebuffer(SKBitmap bitmap)
+        : ILockedFramebuffer
+    {
+        public IntPtr Address => bitmap.GetPixels();
+
+        public PixelSize Size => new(bitmap.Width, bitmap.Height);
+
+        public int RowBytes => bitmap.RowBytes;
+
+        public Vector Dpi => new(96, 96);
+
+        public PixelFormat Format => PixelFormat.Bgra8888;
+
+        public AlphaFormat AlphaFormat => bitmap.AlphaType switch
+        {
+            SKAlphaType.Premul => Avalonia.Platform.AlphaFormat.Premul,
+            SKAlphaType.Unpremul => Avalonia.Platform.AlphaFormat.Unpremul,
+            SKAlphaType.Opaque => Avalonia.Platform.AlphaFormat.Opaque,
+            _ => throw new InvalidOperationException(
+                $"Unsupported Skia alpha type '{bitmap.AlphaType}'."),
+        };
+
+        public void Dispose()
+        {
         }
     }
 }

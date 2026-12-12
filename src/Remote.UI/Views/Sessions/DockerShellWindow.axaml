@@ -17,7 +17,7 @@
         <PathIcon x:Name="DockerTitleIcon"
                   Width="21"
                   Height="17"
-                  Foreground="{DynamicResource Blue}" />
+                  Foreground="{DynamicResource Accent}" />
       </arc:TitleBar.Icon>
     </arc:TitleBar>
   </arc:ArcWindow.TitleBar>

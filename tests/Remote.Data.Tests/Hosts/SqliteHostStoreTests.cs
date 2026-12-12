@@ -208,7 +208,7 @@ public sealed class SqliteHostStoreTests : IDisposable
         command.CommandText = "SELECT Version FROM SchemaMetadata WHERE Component = 'hosts';";
         var version = Convert.ToInt32(await command.ExecuteScalarAsync());
 
-        Assert.AreEqual(9, version);
+        Assert.AreEqual(10, version);
 
         using var tableCommand = connection.CreateCommand();
         tableCommand.CommandText = """
@@ -223,9 +223,10 @@ public sealed class SqliteHostStoreTests : IDisposable
                   'AiHistoryMessages',
                   'PublicDescriptionTranslations',
                   'AiHistorySshActions',
-                  'AiHistorySshPermissions');
+                  'AiHistorySshPermissions',
+                  'HostGroups');
             """;
-        Assert.AreEqual(8, Convert.ToInt32(await tableCommand.ExecuteScalarAsync()));
+        Assert.AreEqual(9, Convert.ToInt32(await tableCommand.ExecuteScalarAsync()));
     }
 
     [TestMethod]
@@ -250,7 +251,7 @@ public sealed class SqliteHostStoreTests : IDisposable
         Assert.AreEqual(string.Empty, host.SshOptions.SftpStartupPath);
         Assert.AreEqual(RdpGatewayMode.Direct, host.RdpOptions.GatewayMode);
         Assert.IsTrue(host.RdpOptions.TextClipboardEnabled);
-        Assert.AreEqual(9, await ReadSchemaVersionAsync());
+        Assert.AreEqual(10, await ReadSchemaVersionAsync());
         Assert.IsTrue(await TableExistsAsync("PendingSecretCleanups"));
         Assert.IsTrue(await TableExistsAsync("ImportSourceBindings"));
         Assert.IsTrue(await TableExistsAsync("EventLog"));
@@ -272,7 +273,7 @@ public sealed class SqliteHostStoreTests : IDisposable
 
         Assert.AreEqual(1, hosts.Count);
         Assert.AreEqual(legacyId, hosts[0].Id);
-        Assert.AreEqual(9, await ReadSchemaVersionAsync());
+        Assert.AreEqual(10, await ReadSchemaVersionAsync());
         Assert.IsTrue(await TableExistsAsync("PendingSecretCleanups"));
         Assert.IsTrue(await TableExistsAsync("ImportSourceBindings"));
         Assert.IsTrue(await TableExistsAsync("EventLog"));
@@ -291,7 +292,7 @@ public sealed class SqliteHostStoreTests : IDisposable
         Assert.AreEqual(1, catalog.Hosts.Count);
         Assert.AreEqual(legacyId, catalog.Hosts[0].Id);
         Assert.AreEqual(0, catalog.SourceBindings.Count);
-        Assert.AreEqual(9, await ReadSchemaVersionAsync());
+        Assert.AreEqual(10, await ReadSchemaVersionAsync());
         Assert.IsTrue(await TableExistsAsync("PendingSecretCleanups"));
         Assert.IsTrue(await TableExistsAsync("ImportSourceBindings"));
         Assert.IsTrue(await TableExistsAsync("EventLog"));
@@ -338,7 +339,7 @@ public sealed class SqliteHostStoreTests : IDisposable
         Assert.AreEqual(ImportFormat.OneRemoteJson, catalog.SourceBindings[0].Source.Format);
         Assert.AreEqual("legacy-record", catalog.SourceBindings[0].Source.RecordId);
         Assert.AreEqual(legacyId, catalog.SourceBindings[0].HostId);
-        Assert.AreEqual(9, await ReadSchemaVersionAsync());
+        Assert.AreEqual(10, await ReadSchemaVersionAsync());
         Assert.IsTrue(await TableExistsAsync("EventLog"));
         Assert.IsTrue(await TableExistsAsync("AiHistory"));
         Assert.IsTrue(await TableExistsAsync("AiHistoryMessages"));
@@ -360,7 +361,7 @@ public sealed class SqliteHostStoreTests : IDisposable
         Assert.AreEqual(1, hosts.Count);
         Assert.AreEqual(legacyId, hosts[0].Id);
         Assert.AreEqual("Version five", hosts[0].Name);
-        Assert.AreEqual(9, await ReadSchemaVersionAsync());
+        Assert.AreEqual(10, await ReadSchemaVersionAsync());
         Assert.AreEqual(1, events.Count);
         Assert.AreEqual(EventProtocol.Ssh, events[0].Protocol);
         Assert.AreEqual(EventCategory.Connection, events[0].Category);
@@ -371,6 +372,153 @@ public sealed class SqliteHostStoreTests : IDisposable
 
         var updated = await _store.SaveAsync(hosts[0] with { Name = "Migrated five" });
         Assert.AreEqual(2, updated.Revision);
+    }
+
+    [TestMethod]
+    public async Task Initialization_MigratesVersion9GroupPathsAndAncestors()
+    {
+        var legacyId = Guid.NewGuid();
+        await CreateVersion2DatabaseAsync(legacyId);
+        await using (var connection = new SqliteConnection($"Data Source={_databasePath}"))
+        {
+            await connection.OpenAsync();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE SchemaMetadata SET Version = 9 WHERE Component = 'hosts';
+                UPDATE HostProfiles SET GroupPath = 'Team/Production' WHERE Id = $id;
+                """;
+            command.Parameters.AddWithValue("$id", legacyId.ToString("D"));
+            await command.ExecuteNonQueryAsync();
+        }
+
+        CollectionAssert.AreEqual(
+            new[] { "Team", "Team/Production" },
+            (await _store.ListGroupsAsync()).ToArray());
+        Assert.AreEqual("Team/Production", (await _store.ListAsync()).Single().GroupPath);
+        Assert.AreEqual(10, await ReadSchemaVersionAsync());
+        Assert.IsTrue(await TableExistsAsync("HostGroups"));
+    }
+
+    [TestMethod]
+    public async Task CreateGroup_PersistsEmptyGroupAndAncestors()
+    {
+        await _store.CreateGroupAsync("Ops/Region/East");
+        _store.Dispose();
+
+        using var reopened = new SqliteHostStore(_databasePath);
+        CollectionAssert.AreEqual(
+            new[] { "Ops", "Ops/Region", "Ops/Region/East" },
+            (await reopened.ListGroupsAsync()).ToArray());
+        Assert.AreEqual(0, (await reopened.ListAsync()).Count);
+    }
+
+    [TestMethod]
+    public async Task DeleteGroup_ClearsSubtreeMembershipAndPreservesHosts()
+    {
+        var parent = await _store.SaveAsync(CreateHost() with { GroupPath = "Team" });
+        var child = await _store.SaveAsync(CreateHost() with { GroupPath = "Team/Child" });
+        var outside = await _store.SaveAsync(CreateHost() with { GroupPath = "TeamMate" });
+
+        await _store.DeleteGroupAsync("Team");
+
+        var parentAfter = await _store.GetAsync(parent.Id);
+        var childAfter = await _store.GetAsync(child.Id);
+        var outsideAfter = await _store.GetAsync(outside.Id);
+        Assert.IsNotNull(parentAfter);
+        Assert.IsNotNull(childAfter);
+        Assert.IsNotNull(outsideAfter);
+        Assert.AreEqual(string.Empty, parentAfter.GroupPath);
+        Assert.AreEqual(string.Empty, childAfter.GroupPath);
+        Assert.AreEqual(parent.Revision + 1, parentAfter.Revision);
+        Assert.AreEqual(child.Revision + 1, childAfter.Revision);
+        Assert.AreEqual(parent.CredentialReference, parentAfter.CredentialReference);
+        Assert.AreEqual(child.CredentialReference, childAfter.CredentialReference);
+        Assert.AreEqual("TeamMate", outsideAfter.GroupPath);
+        Assert.AreEqual(outside.Revision, outsideAfter.Revision);
+        CollectionAssert.AreEqual(
+            new[] { "TeamMate" },
+            (await _store.ListGroupsAsync()).ToArray());
+    }
+
+    [TestMethod]
+    public async Task GroupPaths_UseOrdinalIgnoreCaseForNonAsciiDefinitionsAndSubtree()
+    {
+        var host = await _store.SaveAsync(CreateHost() with
+        {
+            GroupPath = "Команда/Регион/Производство"
+        });
+
+        await _store.CreateGroupAsync("команда/РЕГИОН");
+
+        CollectionAssert.AreEqual(
+            new[] { "Команда", "Команда/Регион", "Команда/Регион/Производство" },
+            (await _store.ListGroupsAsync()).ToArray());
+
+        await _store.DeleteGroupAsync("КОМАНДА/регион");
+
+        Assert.AreEqual(string.Empty, (await _store.GetAsync(host.Id))?.GroupPath);
+        CollectionAssert.AreEqual(
+            new[] { "Команда" },
+            (await _store.ListGroupsAsync()).ToArray());
+    }
+
+    [TestMethod]
+    public async Task MoveHostsToGroup_StaleRevisionRollsBackWholeBatch()
+    {
+        var first = await _store.SaveAsync(CreateHost() with { GroupPath = "First" });
+        var stale = await _store.SaveAsync(CreateHost() with { GroupPath = "Second" });
+        var current = await _store.SaveAsync(stale with { Notes = "Changed" });
+        await _store.CreateGroupAsync("Target/Child");
+
+        var exception = await Assert.ThrowsAsync<HostRevisionConflictException>(() =>
+            _store.MoveHostsToGroupAsync(
+                [
+                    new HostRevision(first.Id, first.Revision),
+                    new HostRevision(stale.Id, stale.Revision)
+                ],
+                "Target/Child"));
+
+        Assert.AreEqual(stale.Id, exception.HostId);
+        Assert.AreEqual(stale.Revision, exception.ExpectedRevision);
+        Assert.AreEqual(current.Revision, exception.CurrentRevision);
+
+        var firstAfter = await _store.GetAsync(first.Id);
+        Assert.IsNotNull(firstAfter);
+        Assert.AreEqual("First", firstAfter.GroupPath);
+        Assert.AreEqual(first.Revision, firstAfter.Revision);
+        Assert.IsTrue((await _store.ListGroupsAsync()).Contains("Target/Child"));
+
+        var moved = await _store.MoveHostsToGroupAsync(
+            [
+                new HostRevision(first.Id, first.Revision),
+                new HostRevision(stale.Id, current.Revision)
+            ],
+            "Target/Child");
+        Assert.AreEqual(2, moved.Count);
+        Assert.IsTrue(moved.All(host => host.GroupPath == "Target/Child"));
+        Assert.IsTrue((await _store.ListGroupsAsync()).Contains("Target/Child"));
+    }
+
+    [TestMethod]
+    public async Task MoveHostsToGroup_MissingTargetFailsWithoutCreatingGroup()
+    {
+        var host = await _store.SaveAsync(CreateHost() with { GroupPath = "Source" });
+
+        var exception = await Assert.ThrowsExactlyAsync<HostValidationException>(() =>
+            _store.MoveHostsToGroupAsync(
+                [new HostRevision(host.Id, host.Revision)],
+                "Missing/Child"));
+
+        var error = exception.Errors.Single();
+        Assert.AreEqual("groupPath", error.Field);
+        Assert.AreEqual("not-found", error.Code);
+        var after = await _store.GetAsync(host.Id);
+        Assert.IsNotNull(after);
+        Assert.AreEqual(host.GroupPath, after.GroupPath);
+        Assert.AreEqual(host.Revision, after.Revision);
+        CollectionAssert.DoesNotContain(
+            (await _store.ListGroupsAsync()).ToArray(),
+            "Missing/Child");
     }
 
     [TestMethod]

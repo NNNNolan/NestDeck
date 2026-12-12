@@ -7,6 +7,7 @@ namespace Remote.Services.Tests.Fakes;
 internal sealed class FakeHostStore : IHostStore
 {
     private readonly Dictionary<Guid, HostProfile> _hosts = [];
+    private readonly HashSet<string> _groups = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<ImportSourceKey, Guid> _sourceBindings = [];
 
     public SecretCleanupResult CleanupResult { get; set; } = SecretCleanupResult.Complete;
@@ -26,6 +27,7 @@ internal sealed class FakeHostStore : IHostStore
         foreach (var host in hosts)
         {
             _hosts[host.Id] = host;
+            EnsureGroup(host.GroupPath);
         }
     }
 
@@ -42,6 +44,22 @@ internal sealed class FakeHostStore : IHostStore
         return Task.FromResult(_hosts.GetValueOrDefault(id));
     }
 
+    public Task<IReadOnlyList<string>> ListGroupsAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<IReadOnlyList<string>>(
+            _groups.Order(StringComparer.OrdinalIgnoreCase).ToArray());
+    }
+
+    public Task CreateGroupAsync(
+        string groupPath,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        EnsureGroup(RequireGroupPath(groupPath));
+        return Task.CompletedTask;
+    }
+
     public Task<HostProfile> SaveAsync(HostProfile host, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -55,6 +73,7 @@ internal sealed class FakeHostStore : IHostStore
 
             var created = host with { Revision = 1 };
             _hosts[created.Id] = created;
+            EnsureGroup(created.GroupPath);
             return Task.FromResult(created);
         }
 
@@ -70,6 +89,7 @@ internal sealed class FakeHostStore : IHostStore
 
         var updated = host with { Revision = host.Revision + 1 };
         _hosts[updated.Id] = updated;
+        EnsureGroup(updated.GroupPath);
         return Task.FromResult(updated);
     }
 
@@ -125,6 +145,88 @@ internal sealed class FakeHostStore : IHostStore
         return Task.CompletedTask;
     }
 
+    public Task DeleteGroupAsync(
+        string groupPath,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var normalized = RequireGroupPath(groupPath);
+        var prefix = normalized + "/";
+        foreach (var pair in _hosts
+                     .Where(pair => IsInGroupTree(pair.Value.GroupPath, normalized, prefix))
+                     .ToArray())
+        {
+            _hosts[pair.Key] = pair.Value with
+            {
+                GroupPath = string.Empty,
+                Revision = pair.Value.Revision + 1
+            };
+        }
+
+        _groups.RemoveWhere(path => IsInGroupTree(path, normalized, prefix));
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<HostProfile>> MoveHostsToGroupAsync(
+        IReadOnlyList<HostRevision> hosts,
+        string? groupPath,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(hosts);
+        cancellationToken.ThrowIfCancellationRequested();
+        var normalized = HostProfileRules.NormalizeGroupPath(groupPath);
+        if (hosts.Count == 0)
+        {
+            return Task.FromResult<IReadOnlyList<HostProfile>>([]);
+        }
+
+        if (normalized.Length > 0 && !_groups.Contains(normalized))
+        {
+            throw new HostValidationException(
+                [new HostValidationError("groupPath", "not-found")]);
+        }
+
+        var next = new Dictionary<Guid, HostProfile>(_hosts);
+        var seen = new HashSet<Guid>();
+        foreach (var selection in hosts)
+        {
+            if (selection.Id == Guid.Empty || selection.Revision <= 0 || !seen.Add(selection.Id))
+            {
+                throw new ArgumentException(
+                    "Every selected host requires a unique id and a positive revision.",
+                    nameof(hosts));
+            }
+
+            if (!next.TryGetValue(selection.Id, out var current))
+            {
+                throw new HostNotFoundException(selection.Id);
+            }
+
+            if (current.Revision != selection.Revision)
+            {
+                throw new HostRevisionConflictException(
+                    selection.Id,
+                    selection.Revision,
+                    current.Revision);
+            }
+
+            next[selection.Id] = current with
+            {
+                GroupPath = normalized,
+                Revision = current.Revision + 1
+            };
+        }
+
+        _hosts.Clear();
+        foreach (var pair in next)
+        {
+            _hosts[pair.Key] = pair.Value;
+        }
+
+        return Task.FromResult<IReadOnlyList<HostProfile>>(
+            hosts.Select(selection => _hosts[selection.Id]).ToArray());
+    }
+
     public Task<SecretCleanupResult> CleanupPendingSecretsAsync(
         ISecretStore secretStore,
         CancellationToken cancellationToken = default)
@@ -163,6 +265,7 @@ internal sealed class FakeHostStore : IHostStore
         }
 
         var nextHosts = new Dictionary<Guid, HostProfile>(_hosts);
+        var nextGroups = new HashSet<string>(_groups, StringComparer.OrdinalIgnoreCase);
         foreach (var host in hosts.Select(HostProfileRules.NormalizeOrThrow))
         {
             if (host.Revision == 0)
@@ -173,6 +276,7 @@ internal sealed class FakeHostStore : IHostStore
                 }
 
                 nextHosts.Add(host.Id, host with { Revision = 1 });
+                AddGroupPath(nextGroups, host.GroupPath);
                 continue;
             }
 
@@ -187,6 +291,7 @@ internal sealed class FakeHostStore : IHostStore
             }
 
             nextHosts[host.Id] = host with { Revision = host.Revision + 1 };
+            AddGroupPath(nextGroups, host.GroupPath);
         }
 
         var nextBindings = new Dictionary<ImportSourceKey, Guid>(_sourceBindings);
@@ -218,6 +323,8 @@ internal sealed class FakeHostStore : IHostStore
             _hosts[pair.Key] = pair.Value;
         }
 
+        _groups.Clear();
+        _groups.UnionWith(nextGroups);
         _sourceBindings.Clear();
         foreach (var pair in nextBindings)
         {
@@ -263,4 +370,36 @@ internal sealed class FakeHostStore : IHostStore
             _ => false
         };
     }
+
+    private static string RequireGroupPath(string groupPath)
+    {
+        var normalized = HostProfileRules.NormalizeGroupPath(groupPath);
+        if (normalized.Length == 0)
+        {
+            throw new HostValidationException(
+                [new HostValidationError("groupPath", "required")]);
+        }
+
+        return normalized;
+    }
+
+    private void EnsureGroup(string groupPath) => AddGroupPath(_groups, groupPath);
+
+    private static void AddGroupPath(HashSet<string> groups, string groupPath)
+    {
+        if (groupPath.Length == 0)
+        {
+            return;
+        }
+
+        var segments = groupPath.Split('/');
+        for (var index = 1; index <= segments.Length; index++)
+        {
+            groups.Add(string.Join('/', segments.Take(index)));
+        }
+    }
+
+    private static bool IsInGroupTree(string path, string groupPath, string prefix) =>
+        string.Equals(path, groupPath, StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
 }

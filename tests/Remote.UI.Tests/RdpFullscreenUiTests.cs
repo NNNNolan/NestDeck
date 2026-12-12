@@ -116,6 +116,7 @@ public sealed class RdpFullscreenUiTests
                     factory,
                     connection);
                 AssertFullBleed(window, viewport);
+                AssertStatusRail(window, visible: false);
                 Assert.IsFalse(FindNamed<Control>(
                     window,
                     "WorkspaceTitleBar").IsEffectivelyVisible);
@@ -155,6 +156,7 @@ public sealed class RdpFullscreenUiTests
                     connection);
                 Assert.AreEqual(1, factory.CreateCount);
                 Assert.AreEqual(1, connection.StartCount);
+                AssertStatusRail(window, visible: true);
             }
             finally
             {
@@ -762,6 +764,20 @@ public sealed class RdpFullscreenUiTests
             viewport.Bounds.Height,
             1,
             "The RDP viewport left a vertical gap in fullscreen.");
+    }
+
+    private static void AssertStatusRail(Window window, bool visible)
+    {
+        var sessionView = window.GetVisualDescendants()
+            .OfType<RdpSessionView>()
+            .Single(view => view.IsEffectivelyVisible);
+        var rail = FindNamed<Border>(sessionView, "RdpStatusRail");
+        var layout = FindNamed<Grid>(sessionView, "RdpLayout");
+
+        Assert.AreEqual(visible, rail.IsVisible);
+        Assert.AreEqual(!visible, layout.RowDefinitions[1].Height.IsAbsolute &&
+                                layout.RowDefinitions[1].Height.Value == 0);
+        Assert.AreEqual(visible, layout.RowDefinitions[1].Height.IsAuto);
     }
 
     private static RdpViewportView FindVisibleViewport(Window window)

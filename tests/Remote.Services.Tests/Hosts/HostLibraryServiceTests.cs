@@ -363,6 +363,46 @@ public sealed class HostLibraryServiceTests
     }
 
     [TestMethod]
+    public async Task GroupOperations_CreateEmptyMoveSelectedAndDeleteSubtree()
+    {
+        var database = CreateStoredHost(
+            "Database",
+            "db.example.com",
+            "Prod/DB",
+            ["database"],
+            isPinned: false,
+            lastConnected: null);
+        var app = CreateStoredHost(
+            "App",
+            "app.example.com",
+            "Prod/App",
+            ["web"],
+            isPinned: false,
+            lastConnected: null);
+        var store = new FakeHostStore();
+        store.Seed(database, app);
+        var service = new HostLibraryService(store);
+
+        await service.CreateGroupAsync("Ops/Empty");
+        CollectionAssert.Contains((await service.ListGroupsAsync()).ToArray(), "Ops/Empty");
+
+        var moved = await service.MoveHostsToGroupAsync(
+            [
+                new HostRevision(database.Id, database.Revision),
+                new HostRevision(app.Id, app.Revision)
+            ],
+            "Ops/Empty");
+        Assert.IsTrue(moved.All(host => host.GroupPath == "Ops/Empty"));
+        Assert.IsTrue(moved.All(host =>
+            host.Revision == (host.Id == database.Id ? database.Revision : app.Revision) + 1));
+
+        await service.DeleteGroupAsync("Ops");
+        Assert.AreEqual(string.Empty, (await service.GetAsync(database.Id))?.GroupPath);
+        Assert.AreEqual(string.Empty, (await service.GetAsync(app.Id))?.GroupPath);
+        CollectionAssert.DoesNotContain((await service.ListGroupsAsync()).ToArray(), "Ops/Empty");
+    }
+
+    [TestMethod]
     public async Task FindEquivalentAsync_FindsSameEndpointIgnoringAddressCase()
     {
         var existing = CreateStoredHost(

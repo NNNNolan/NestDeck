@@ -7,6 +7,10 @@ public interface IHostStore
 {
     Task<IReadOnlyList<HostProfile>> ListAsync(CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<string>> ListGroupsAsync(CancellationToken cancellationToken = default);
+
+    Task CreateGroupAsync(string groupPath, CancellationToken cancellationToken = default);
+
     Task<HostProfile?> GetAsync(Guid id, CancellationToken cancellationToken = default);
 
     Task<HostProfile> SaveAsync(HostProfile host, CancellationToken cancellationToken = default);
@@ -17,6 +21,13 @@ public interface IHostStore
         CancellationToken cancellationToken = default);
 
     Task DeleteAsync(Guid id, long expectedRevision, CancellationToken cancellationToken = default);
+
+    Task DeleteGroupAsync(string groupPath, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<HostProfile>> MoveHostsToGroupAsync(
+        IReadOnlyList<HostRevision> hosts,
+        string? groupPath,
+        CancellationToken cancellationToken = default);
 
     Task<SecretCleanupResult> CleanupPendingSecretsAsync(
         ISecretStore secretStore,

@@ -93,10 +93,12 @@ public sealed class SqliteHostStoreImportTests : IDisposable
     }
 
     [TestMethod]
-    public async Task TryCommitImport_DeleteHostCascadesBinding()
+    public async Task LegacyOneRemoteBindingLoadsAndDeleteCascades()
     {
         var host = CreateHost("Imported", "imported.example.com");
-        var binding = CreateBinding("stable-1", host.Id);
+        var binding = new ImportSourceBinding(
+            new ImportSourceKey(ImportFormat.OneRemoteSqlite, "legacy-1"),
+            host.Id);
         var expected = await _store.GetImportCatalogAsync();
 
         Assert.IsTrue(await _store.TryCommitImportAsync(
@@ -104,7 +106,11 @@ public sealed class SqliteHostStoreImportTests : IDisposable
             [host],
             [binding]));
 
-        var imported = (await _store.GetImportCatalogAsync()).Hosts.Single();
+        var importedCatalog = await _store.GetImportCatalogAsync();
+        CollectionAssert.AreEqual(
+            new[] { binding },
+            importedCatalog.SourceBindings.ToArray());
+        var imported = importedCatalog.Hosts.Single();
         await _store.DeleteAsync(imported.Id, imported.Revision);
 
         var catalog = await _store.GetImportCatalogAsync();

@@ -228,7 +228,7 @@ public sealed class SshInlineTaskUiTests
                     var terminal = view.FindControl<TerminalView>("Terminal")!;
                     var actions = view.FindControl<Grid>("InlineTaskActions")!;
                     window.Width = 300;
-                    await WaitUntilAsync(() => terminal.Bounds.Width == 300 &&
+                    await WaitUntilAsync(() => Math.Abs(terminal.Bounds.Width - (window.ClientSize.Width - 2)) <= 0.5 &&
                         terminal.Snapshot!.Columns == terminal.GridSizeFor(terminal.Bounds.Size).Columns,
                         "The narrow terminal did not finish resizing.");
                     Dispatcher.UIThread.RunJobs();
@@ -239,7 +239,7 @@ public sealed class SshInlineTaskUiTests
                     Assert.IsFalse(hint.Intersects(commandRow), $"The hint {hint} covers the command row {commandRow}.");
                     AssertRectInside(hint, new Rect(terminal.Bounds.Size), "narrow terminal hint");
                     window.Width = 1200;
-                    await WaitUntilAsync(() => terminal.Bounds.Width == 1200 &&
+                    await WaitUntilAsync(() => Math.Abs(terminal.Bounds.Width - (window.ClientSize.Width - 2)) <= 0.5 &&
                         terminal.Snapshot!.Columns == terminal.GridSizeFor(terminal.Bounds.Size).Columns,
                         "The terminal did not expand again.");
                     AssertInlineStatusAtLine(view, "$ docker stats --no-stream", "AiSshInlineTaskWaiting", thinking: false);
@@ -746,10 +746,13 @@ public sealed class SshInlineTaskUiTests
         });
     }
 
-    [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task InlineTask_IgnoresImeAndDuplicateSubmitThenCancelsOnEditOrStop(bool clickStop)
+    [DataTestMethod]
+    [DataRow(true, false)]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    public async Task InlineTask_IgnoresImeAndDuplicateSubmitThenCancelsOnEditStopOrDetach(
+        bool clickStop,
+        bool detach)
     {
         var host = await _service.CreateAsync(CreateHost());
         var channel = new FakeSshTerminalChannel(
@@ -903,7 +906,11 @@ public sealed class SshInlineTaskUiTests
                         .Any(static terminal => terminal.IsFocused),
                     "The terminal did not regain focus while planning.");
                 var expectedState = clickStop ? "Stopped" : "Idle";
-                if (clickStop)
+                if (detach)
+                {
+                    window.Close();
+                }
+                else if (clickStop)
                 {
                     var stop = view.FindControl<TKCode.Arc.Button>("InlineTaskStopButton")!;
                     var center = stop.TranslatePoint(new Point(stop.Bounds.Width / 2, stop.Bounds.Height / 2), window);
@@ -918,7 +925,7 @@ public sealed class SshInlineTaskUiTests
 
                 await WaitUntilAsync(
                     () => view.InlineTaskStateName == expectedState,
-                    "The pending inline task did not cancel.");
+                    "The pending inline task did not cancel on edit, stop, or detach.");
                 streamer.ReleaseFirst.TrySetResult();
                 await Task.Delay(150);
 
@@ -931,6 +938,215 @@ public sealed class SshInlineTaskUiTests
             finally
             {
                 streamer.ReleaseFirst.TrySetResult();
+                window?.Close();
+                await workspace.DisposeAsync();
+            }
+        });
+    }
+
+    [DataTestMethod]
+    [DataRow("Escape")]
+    [DataRow("Close")]
+    [DataRow("Cancel")]
+    [DataRow("Outside")]
+    public async Task InlineTask_DismissingInputRestoresOnlyOwnedFocusWithoutSendingRequest(
+        string closeAction)
+    {
+        var host = await _service.CreateAsync(CreateHost());
+        var channel = new FakeSshTerminalChannel(
+            "\u001b]133;A\a$ \u001b]133;B\a");
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(new FakeSshSessionConnection(channel));
+
+        await UiTestRunner.RunAsync(async () =>
+        {
+            UseTestTheme();
+            using var secrets = new UiMemorySecretStore();
+            using var models = new AiModelCatalogClient();
+            var redactor = new SensitiveTextRedactor();
+            var settings = new AiSettingsService(
+                Path.Combine(_testDirectory, "ai.db"),
+                secrets,
+                models,
+                redactor);
+            using var key = SecretMaterial.FromString(
+                string.Join('-', "inline", "task", "close", "key"));
+            await settings.SaveAsync(
+                new AiSettingsEdit(
+                    "https://ai.example.test/v1",
+                    "inline-task-test",
+                    AiProtocol.OpenAiChatCompletions,
+                    enableInlineTask: true),
+                AiKeyChange.Replace,
+                key);
+            var streamer = new InlineTaskStreamer();
+            var chat = new AiChatService(
+                settings,
+                streamer,
+                redactor,
+                new ConversationAliasRegistry());
+            using var aiSettings = new AiSettingsViewModel(settings);
+            var appearance = new AppearanceSettingsViewModel(
+                new AppearanceSettingsStore(
+                    Path.Combine(_testDirectory, "appearance.json")),
+                aiSettings);
+            var workspace = new WorkspaceViewModel(
+                _service,
+                factory,
+                appearanceSettings: appearance,
+                aiChatService: chat)
+            {
+                AiRuntimeSettingsService = settings,
+            };
+            Window? window = null;
+            try
+            {
+                await workspace.ConnectHostAsync(host);
+                var pane = ((SshSessionTabViewModel)workspace.SelectedSession!)
+                    .Panes[0];
+                var view = new SshTerminalPaneView
+                {
+                    DataContext = pane,
+                };
+                var inlinePopover = view.FindControl<TKCode.Arc.Popover>(
+                    "InlineTaskPopover")!;
+                TKCode.Arc.Primitives.DismissReason? closeReason = null;
+                inlinePopover.Closed += (_, args) => closeReason = args.Reason;
+                var otherInput = new TextBox
+                {
+                    Name = "OtherInput",
+                };
+                var content = new Grid
+                {
+                    RowDefinitions = new RowDefinitions("*,Auto"),
+                };
+                Grid.SetRow(view, 0);
+                Grid.SetRow(otherInput, 1);
+                content.Children.Add(view);
+                content.Children.Add(otherInput);
+                window = new Window
+                {
+                    Width = 1200,
+                    Height = 800,
+                    DataContext = workspace,
+                    Content = content,
+                };
+                window.Show();
+                var terminal = view.FindControl<TerminalView>("Terminal")!;
+                await WaitUntilAsync(
+                    () => pane.CanCompleteInput && terminal.IsFocused,
+                    "The terminal did not receive focus at a primary prompt.");
+
+                window.KeyPress(
+                    Key.Enter,
+                    RawInputModifiers.Alt,
+                    PhysicalKey.Enter,
+                    string.Empty);
+                window.KeyRelease(
+                    Key.Enter,
+                    RawInputModifiers.Alt,
+                    PhysicalKey.Enter,
+                    string.Empty);
+                await WaitUntilAsync(
+                    () => view.IsInlineTaskInputOpen &&
+                          view.IsInlineTaskInputFocused,
+                    "Alt+Enter did not open the inline task input.");
+
+                if (closeAction == "Escape")
+                {
+                    window.KeyPress(
+                        Key.Escape,
+                        RawInputModifiers.None,
+                        PhysicalKey.Escape,
+                        string.Empty);
+                    window.KeyRelease(
+                        Key.Escape,
+                        RawInputModifiers.None,
+                        PhysicalKey.Escape,
+                        string.Empty);
+                }
+                else if (closeAction == "Outside")
+                {
+                    var point = otherInput.TranslatePoint(
+                        new Point(
+                            otherInput.Bounds.Width / 2,
+                            otherInput.Bounds.Height / 2),
+                        window);
+                    Assert.IsNotNull(point);
+                    using var pointer = new Pointer(
+                        Pointer.GetNextFreeId(),
+                        PointerType.Mouse,
+                        isPrimary: true);
+                    otherInput.RaiseEvent(
+                        new PointerPressedEventArgs(
+                            otherInput,
+                            pointer,
+                            window,
+                            point.Value,
+                            (ulong)Environment.TickCount64,
+                            new PointerPointProperties(
+                                RawInputModifiers.LeftMouseButton,
+                                PointerUpdateKind.LeftButtonPressed),
+                            KeyModifiers.None));
+                }
+                else
+                {
+                    var button = view.FindControl<TKCode.Arc.Button>(
+                        closeAction == "Close"
+                            ? "InlineTaskCloseButton"
+                            : "InlineTaskCancelButton")!;
+                    button.RaiseEvent(
+                        new RoutedEventArgs(Button.ClickEvent));
+                }
+
+                if (closeAction == "Outside")
+                {
+                    await WaitUntilAsync(
+                        () => !view.IsInlineTaskInputOpen &&
+                              closeReason ==
+                              TKCode.Arc.Primitives.DismissReason.PressOutside,
+                        "Outside press did not dismiss the inline task input.");
+
+                    Assert.IsFalse(terminal.IsFocused);
+                    terminal.Focus();
+                }
+                else
+                {
+                    await WaitUntilAsync(
+                        () => !view.IsInlineTaskInputOpen && terminal.IsFocused,
+                        "Closing the inline task input did not restore terminal focus.");
+                }
+
+                var expectedCloseReason = closeAction switch
+                {
+                    "Escape" => TKCode.Arc.Primitives.DismissReason.Escape,
+                    "Outside" => TKCode.Arc.Primitives.DismissReason.PressOutside,
+                    _ => TKCode.Arc.Primitives.DismissReason.Programmatic,
+                };
+                Assert.AreEqual(expectedCloseReason, closeReason);
+                Assert.AreEqual("Idle", view.InlineTaskStateName);
+                Assert.AreEqual(0, streamer.Requests.Count);
+
+                await WaitUntilAsync(
+                    () => terminal.IsFocused,
+                    "The terminal did not regain focus for reopening the inline task.");
+                window.KeyPress(
+                    Key.Enter,
+                    RawInputModifiers.Alt,
+                    PhysicalKey.Enter,
+                    string.Empty);
+                window.KeyRelease(
+                    Key.Enter,
+                    RawInputModifiers.Alt,
+                    PhysicalKey.Enter,
+                    string.Empty);
+                await WaitUntilAsync(
+                    () => view.IsInlineTaskInputOpen &&
+                          view.IsInlineTaskInputFocused,
+                    "The inline task input did not reopen after closing.");
+            }
+            finally
+            {
                 window?.Close();
                 await workspace.DisposeAsync();
             }

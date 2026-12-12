@@ -45,7 +45,7 @@ public sealed partial class HostImportViewModel : LocalizedObservableObject, IDi
         ("FinalShell", "conn", "finalshell.png", ImportFormat.FinalShell, true),
         ("Tabby", "config.yaml", "tabby.png", ImportFormat.Tabby, false),
         ("Netcatty", ".csv", "netcatty.png", ImportFormat.Netcatty, false),
-        ("1Remote", ".db", "1remote.png", ImportFormat.OneRemoteSqlite, false)
+        ("1Remote", ".json", "1remote.png", ImportFormat.OneRemoteJson, false)
     ];
 
     private readonly HostImportService _service;
@@ -1037,7 +1037,7 @@ public sealed partial class HostImportViewModel : LocalizedObservableObject, IDi
             ImportFormat.Xshell => ["*.xsh"],
             ImportFormat.FinalShell => ["*_connect_config.json"],
             ImportFormat.Tabby => ["*.yaml", "*.yml"],
-            ImportFormat.OneRemoteSqlite => ["*.db", "*.sqlite"],
+            ImportFormat.OneRemoteJson => ["*.json"],
             _ =>
             [
                 "*.csv",
@@ -1048,8 +1048,6 @@ public sealed partial class HostImportViewModel : LocalizedObservableObject, IDi
                 "*.xsh",
                 "*.yaml",
                 "*.yml",
-                "*.db",
-                "*.sqlite",
                 "config"
             ]
         };

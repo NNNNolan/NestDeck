@@ -26,6 +26,7 @@ using Remote.UI.ViewModels.Workspace;
 using Remote.UI.Views.Sftp;
 using Remote.UI.Views.Workspace;
 using Arc = TKCode.Arc;
+using MediaPath = Avalonia.Controls.Shapes.Path;
 
 namespace Remote.UI.Tests;
 
@@ -54,7 +55,7 @@ public sealed class SftpVisualUiTests
         ("release.tar.gz", SftpFileSymbol.Archive),
         ("photo.png", SftpFileSymbol.Image),
         ("README-link.md", SftpFileSymbol.Link),
-        ("Dockerfile", SftpFileSymbol.Draft),
+        ("Dockerfile", SftpFileSymbol.Config),
         ("server.bin", SftpFileSymbol.Draft),
     ];
 
@@ -814,8 +815,10 @@ public sealed class SftpVisualUiTests
 
         Assert.IsTrue(
             window.GetVisualDescendants()
-                .OfType<PathIcon>()
-                .Any(icon => icon.IsEffectivelyVisible),
+                .OfType<MediaPath>()
+                .Any(path =>
+                    path.IsEffectivelyVisible &&
+                    path.Classes.Contains("file-type-primary")),
             "The rendered file list did not contain a visible Material Symbol icon.");
 
         foreach (var (name, _) in RemoteIconCases)

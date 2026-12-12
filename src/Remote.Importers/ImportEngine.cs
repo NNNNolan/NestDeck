@@ -105,7 +105,7 @@ public sealed class ImportEngine
 
                 try
                 {
-                    var format = ResolveFormat(request.Format, file);
+                    var format = request.Format;
                     string? text = null;
                     if (format == ImportFormat.Auto)
                     {
@@ -119,16 +119,14 @@ public sealed class ImportEngine
                         finalShellGroups ??= FinalShellGroupCatalog.Read(workspace, fileDiagnostics, cancellationToken);
                     }
 
-                    var parsed = format == ImportFormat.OneRemoteSqlite
-                        ? OneRemoteSqliteImporter.Parse(workspace, file)
-                        : ParseText(
-                            workspace,
-                            format,
-                            text ?? workspace.ReadText(file),
-                            file,
-                            fileDiagnostics,
-                            cancellationToken,
-                            finalShellGroups);
+                    var parsed = ParseText(
+                        workspace,
+                        format,
+                        text ?? workspace.ReadText(file),
+                        file,
+                        fileDiagnostics,
+                        cancellationToken,
+                        finalShellGroups);
                     AddCandidates(parsed, candidates, budget, format);
                 }
                 catch (ImportFormatException exception)
@@ -291,9 +289,6 @@ public sealed class ImportEngine
                 extension.Equals(".yaml", StringComparison.OrdinalIgnoreCase) ||
                 extension.Equals(".yml", StringComparison.OrdinalIgnoreCase),
             ImportFormat.Netcatty => extension.Equals(".csv", StringComparison.OrdinalIgnoreCase),
-            ImportFormat.OneRemoteSqlite =>
-                extension.Equals(".db", StringComparison.OrdinalIgnoreCase) ||
-                extension.Equals(".sqlite", StringComparison.OrdinalIgnoreCase),
             _ => false
         };
     }
@@ -312,26 +307,7 @@ public sealed class ImportEngine
                extension.Equals(".mxtsessions", StringComparison.OrdinalIgnoreCase) ||
                extension.Equals(".xsh", StringComparison.OrdinalIgnoreCase) ||
                extension.Equals(".yaml", StringComparison.OrdinalIgnoreCase) ||
-               extension.Equals(".yml", StringComparison.OrdinalIgnoreCase) ||
-               extension.Equals(".db", StringComparison.OrdinalIgnoreCase) ||
-               extension.Equals(".sqlite", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static ImportFormat ResolveFormat(ImportFormat requested, string file)
-    {
-        if (requested == ImportFormat.Auto)
-        {
-            return IsSqliteFile(file) ? ImportFormat.OneRemoteSqlite : ImportFormat.Auto;
-        }
-
-        return requested;
-    }
-
-    private static bool IsSqliteFile(string path)
-    {
-        var extension = Path.GetExtension(path);
-        return extension.Equals(".db", StringComparison.OrdinalIgnoreCase) ||
-               extension.Equals(".sqlite", StringComparison.OrdinalIgnoreCase);
+               extension.Equals(".yml", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string SourceName(ImportWorkspace workspace, string file)

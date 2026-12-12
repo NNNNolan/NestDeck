@@ -49,6 +49,24 @@ public sealed class HostCardViewModel : LocalizedObservableObject
 
     public bool CanConnect => _owner.CanConnect;
 
+    public bool IsSelected
+    {
+        get => _owner.IsHostSelected(Profile.Id);
+        set
+        {
+            if (value != IsSelected)
+            {
+                _owner.SetCardSelection(this, value);
+            }
+        }
+    }
+
+    public bool IsSelectionMode => _owner.IsSelectionMode;
+
+    public bool CanChangeSelection => _owner.CanChangeSelection;
+
+    public string SelectAccessibleName => Strings.Format("SelectHost", Name);
+
     public string MoreAccessibleName => Strings.Format("MoreActions", Name);
 
     public string EditAccessibleName => Strings.Format("EditHost", Name);
@@ -77,6 +95,9 @@ public sealed class HostCardViewModel : LocalizedObservableObject
         OnPropertyChanged(nameof(PinnedLabel));
         OnPropertyChanged(nameof(ConnectAccessibleName));
         OnPropertyChanged(nameof(ConnectHelpText));
+        OnPropertyChanged(nameof(IsSelectionMode));
+        OnPropertyChanged(nameof(CanChangeSelection));
+        OnPropertyChanged(nameof(SelectAccessibleName));
         OnPropertyChanged(nameof(MoreAccessibleName));
         OnPropertyChanged(nameof(EditAccessibleName));
         OnPropertyChanged(nameof(DuplicateAccessibleName));
@@ -88,6 +109,17 @@ public sealed class HostCardViewModel : LocalizedObservableObject
     private Task ConnectAsync()
     {
         return _owner.ConnectAsync(this);
+    }
+
+    internal void NotifySelectionModeChanged()
+    {
+        OnPropertyChanged(nameof(IsSelectionMode));
+        OnPropertyChanged(nameof(CanChangeSelection));
+    }
+
+    internal void NotifyIsSelectedChanged()
+    {
+        OnPropertyChanged(nameof(IsSelected));
     }
 
     private static string BuildEndpoint(HostProfile profile)

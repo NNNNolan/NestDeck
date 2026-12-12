@@ -144,9 +144,6 @@ public sealed class AiAssistantUiTests
             Assert.AreEqual(
                 16d,
                 context.AssistantView.Resources[blurRadiusKey]);
-            Assert.AreEqual(
-                0d,
-                Application.Current!.Resources[blurRadiusKey]);
             Assert.AreEqual(4, Grid.GetRowSpan(glassCard));
             var nativeChat = FindNamed<Arc.AiChat>(context.AssistantView, "Chat");
             await WaitUntilAsync(
@@ -765,6 +762,10 @@ public sealed class AiAssistantUiTests
             await WaitUntilAsync(() => chat.GetVisualDescendants().OfType<Arc.AiComposer>()
                 .Any(control => control.IsEffectivelyVisible), "The RDP chat composer did not render.");
             var composer = FindNamed<Arc.AiComposer>(chat, Arc.AiChat.ComposerPart);
+            await WaitUntilAsync(
+                () => session.IsConnected && workspace.Assistant.CanAttachImage &&
+                      chat.IsAttachmentEnabled,
+                "The RDP assistant did not bind image attachments after connecting.");
             Assert.IsTrue(chat.IsAttachmentEnabled);
             var file = await context.Window.StorageProvider.TryGetFileFromPathAsync(path);
             Assert.IsNotNull(file);

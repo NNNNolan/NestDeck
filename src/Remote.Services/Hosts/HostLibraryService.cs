@@ -110,6 +110,47 @@ public sealed class HostLibraryService : IDisposable
         return _store.GetAsync(id, cancellationToken);
     }
 
+    public ValueTask<SecretMaterial?> ResolveStoredLoginPasswordAsync(
+        HostProfile host,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        if (host.CredentialStrategy != CredentialStrategy.StoredReference)
+        {
+            return ValueTask.FromResult<SecretMaterial?>(null);
+        }
+
+        SecretReference reference;
+        if (host.Protocol == ConnectionProtocol.Ssh &&
+            (host.SshOptions ?? new SshOptions()).AuthenticationMethod ==
+            SshAuthenticationMethod.Password)
+        {
+            if (!HostSecretReferences.TryGetSshLogin(
+                    host.Id,
+                    host.CredentialReference,
+                    out reference))
+            {
+                return ValueTask.FromResult<SecretMaterial?>(null);
+            }
+        }
+        else if (host.Protocol == ConnectionProtocol.Rdp)
+        {
+            if (!HostSecretReferences.TryGetRdpLogin(
+                    host.Id,
+                    host.CredentialReference,
+                    out reference))
+            {
+                return ValueTask.FromResult<SecretMaterial?>(null);
+            }
+        }
+        else
+        {
+            return ValueTask.FromResult<SecretMaterial?>(null);
+        }
+
+        return _secretStore.ResolveAsync(reference, cancellationToken);
+    }
+
     public Task<HostProfile> CreateAsync(HostProfile draft, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -234,6 +275,22 @@ public sealed class HostLibraryService : IDisposable
         }
     }
 
+    public Task CreateGroupAsync(
+        string groupPath,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = RequireGroupPath(groupPath);
+        return _store.CreateGroupAsync(normalized, cancellationToken);
+    }
+
+    public Task DeleteGroupAsync(
+        string groupPath,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = RequireGroupPath(groupPath);
+        return _store.DeleteGroupAsync(normalized, cancellationToken);
+    }
+
     public Task<SecretCleanupResult> RecoverSecretCleanupsAsync(
         CancellationToken cancellationToken = default)
     {
@@ -327,22 +384,18 @@ public sealed class HostLibraryService : IDisposable
         return await _store.SaveAsync(normalized, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<string>> ListGroupsAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<HostProfile>> MoveHostsToGroupAsync(
+        IReadOnlyList<HostRevision> hosts,
+        string? groupPath,
+        CancellationToken cancellationToken = default)
     {
-        var hosts = await _store.ListAsync(cancellationToken).ConfigureAwait(false);
-        var groups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var groupPath in hosts.Select(host => host.GroupPath).Where(path => path.Length > 0))
-        {
-            var segments = groupPath.Split('/');
-            for (var index = 1; index <= segments.Length; index++)
-            {
-                groups.Add(string.Join('/', segments.Take(index)));
-            }
-        }
-
-        return groups.Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        ArgumentNullException.ThrowIfNull(hosts);
+        var normalized = HostProfileRules.NormalizeGroupPath(groupPath);
+        return _store.MoveHostsToGroupAsync(hosts, normalized, cancellationToken);
     }
+
+    public Task<IReadOnlyList<string>> ListGroupsAsync(CancellationToken cancellationToken = default) =>
+        _store.ListGroupsAsync(cancellationToken);
 
     public async Task<IReadOnlyList<HostProfile>> FindEquivalentAsync(
         HostProfile candidate,
@@ -478,6 +531,18 @@ public sealed class HostLibraryService : IDisposable
 
         return await _store.GetAsync(id, cancellationToken).ConfigureAwait(false)
             ?? throw new HostNotFoundException(id);
+    }
+
+    private static string RequireGroupPath(string groupPath)
+    {
+        var normalized = HostProfileRules.NormalizeGroupPath(groupPath);
+        if (normalized.Length == 0)
+        {
+            throw new HostValidationException(
+                [new HostValidationError("groupPath", "required")]);
+        }
+
+        return normalized;
     }
 
     private static int CompareHosts(HostProfile left, HostProfile right, HostLibraryQuery query)

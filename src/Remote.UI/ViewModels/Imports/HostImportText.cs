@@ -182,16 +182,6 @@ internal static class HostImportText
             "gateway-credential-source-present" => "ImportReasonGatewayCredentialSourcePresent",
             "credential-migration-failed" => "ImportReasonCredentialMigrationFailed",
             "credential-migration-cleanup-pending" => "ImportReasonCredentialCleanupPending",
-            "one-remote-database-locked" => "ImportReasonDatabaseLocked",
-            "one-remote-database-sidecar" => "ImportReasonDatabaseSidecar",
-            "one-remote-database-not-plain" or
-                "one-remote-database-corrupt" or
-                "one-remote-database-read-failed" => "ImportReasonDatabaseNotPlain",
-            "one-remote-database-schema" or
-                "one-remote-metadata-conflict" => "ImportReasonDatabaseSchema",
-            "one-remote-database-legacy-schema" => "ImportReasonDatabaseLegacySchema",
-            "one-remote-database-changed" => "ImportReasonDatabaseChanged",
-            "one-remote-database-secret-encrypted" => "ImportReasonDatabaseSecret",
             "text-encoding-system" => "ImportReasonSystemEncoding",
             "text-encoding-unsupported" => "ImportReasonUnsupportedEncoding",
             "duplicate-source-record" => "ImportReasonDuplicateSource",

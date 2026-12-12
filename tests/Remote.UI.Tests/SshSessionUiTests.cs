@@ -2176,13 +2176,13 @@ public sealed class SshSessionUiTests
                 var panes = workspace.SelectedSession.Panes;
                 Assert.AreEqual(2, panes.Count);
                 Assert.IsTrue(panes.All(pane =>
-                    pane.Snapshot?.Palette.Background == ReadTerminalColor("OpaqueFallback")));
+                    pane.Snapshot?.Palette.Background == ReadTerminalColor("TerminalSurface")));
 
                 Palette.Apply(dark: true);
 
-                var expectedForeground = ReadTerminalColor("Ink");
-                var expectedBackground = ReadTerminalColor("OpaqueFallback");
-                var expectedCursor = ReadTerminalColor("Accent");
+                var expectedForeground = ReadTerminalColor("TerminalInk");
+                var expectedBackground = ReadTerminalColor("TerminalSurface");
+                var expectedCursor = ReadTerminalColor("TerminalCursor");
                 Assert.IsTrue(panes.All(pane =>
                     pane.Snapshot is { } snapshot &&
                     snapshot.Palette.Foreground == expectedForeground &&

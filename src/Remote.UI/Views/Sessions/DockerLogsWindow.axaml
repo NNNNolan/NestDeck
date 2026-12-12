@@ -22,7 +22,7 @@
         <PathIcon x:Name="DockerTitleIcon"
                   Width="21"
                   Height="17"
-                  Foreground="{DynamicResource Blue}" />
+                  Foreground="{DynamicResource Accent}" />
       </arc:TitleBar.Icon>
     </arc:TitleBar>
   </arc:ArcWindow.TitleBar>
@@ -33,7 +33,8 @@
                     IsVisible="{Binding IsAvailable}">
       <arc:Card x:Name="DockerLogCard"
                 Title="{Binding CardTitle}"
-                Margin="22,18"
+                Margin="18,16"
+                Padding="14"
                 VerticalAlignment="Top">
         <arc:Card.Action>
           <arc:CopyButton x:Name="DockerCopyLogsButton"
@@ -54,8 +55,8 @@
             <SelectableTextBlock x:Name="DockerLogText"
                                  Text="{Binding LogText}"
                                  FontFamily="Cascadia Mono, Consolas, monospace"
-                                 FontSize="{DynamicResource UiFontSize13}"
-                                 LineHeight="24"
+                                 FontSize="{DynamicResource UiFontSize12}"
+                                 LineHeight="22"
                                  TextWrapping="Wrap" />
             <TextBlock x:Name="DockerLogsEmpty"
                        Text="{res:Loc Key=DockerLogsEmpty}"

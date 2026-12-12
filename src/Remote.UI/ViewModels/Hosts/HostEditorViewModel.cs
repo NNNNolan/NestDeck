@@ -12,6 +12,13 @@ namespace Remote.UI.ViewModels.Hosts;
 
 public sealed partial class HostEditorViewModel : LocalizedObservableObject
 {
+    private enum LoginPasswordSource
+    {
+        Empty,
+        Stored,
+        User
+    }
+
     private static readonly CredentialStrategy AskCredentialStrategy =
         CredentialStrategy.AskEveryTime;
     private static readonly CredentialStrategy StoredCredentialStrategy =
@@ -26,6 +33,8 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     private SshAuthenticationMethod _lastSshAuthenticationMethod;
     private bool _applyingProfile;
     private bool _syncingGroupSelection;
+    private LoginPasswordSource _loginPasswordSource;
+    private CancellationTokenSource? _loginPasswordLoadCancellation;
 
     public HostEditorViewModel(
         HostLibraryService service,
@@ -119,6 +128,11 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
 
     [ObservableProperty]
     private bool _isLoginPasswordRevealed;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ReloadCommand))]
+    private bool _isLoadingLoginPassword;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LoginPasswordPlaceholder))]
@@ -275,6 +289,31 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         SetGroupPathError(null);
     }
 
+    partial void OnAddressChanged(string value)
+    {
+        ClearStoredLoginPasswordForChangedTarget();
+    }
+
+    partial void OnPortTextChanged(string value)
+    {
+        ClearStoredLoginPasswordForChangedTarget();
+    }
+
+    partial void OnUsernameChanged(string value)
+    {
+        ClearStoredLoginPasswordForChangedTarget();
+    }
+
+    partial void OnDomainChanged(string value)
+    {
+        ClearStoredLoginPasswordForChangedTarget();
+    }
+
+    partial void OnLoginPasswordChanged(string value)
+    {
+        _loginPasswordSource = LoginPasswordSource.User;
+    }
+
     partial void OnCredentialStrategyChanged(CredentialStrategy value)
     {
         if (!_applyingProfile && value == AskCredentialStrategy)
@@ -333,6 +372,79 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         {
             SetLoginPasswordError(null);
             ClearLoginPasswordState();
+        }
+    }
+
+    public async Task LoadStoredLoginPasswordAsync()
+    {
+        if (!IsOpen || !CanReuseStoredLoginPassword())
+        {
+            return;
+        }
+
+        var original = _original;
+        if (original is null)
+        {
+            return;
+        }
+
+        CancelLoginPasswordLoad();
+        var cancellation = new CancellationTokenSource();
+        _loginPasswordLoadCancellation = cancellation;
+        IsLoadingLoginPassword = true;
+        SetSaveError(null);
+
+        try
+        {
+            using var secret = await _service
+                .ResolveStoredLoginPasswordAsync(original, cancellation.Token);
+            if (!ReferenceEquals(_loginPasswordLoadCancellation, cancellation) ||
+                !CanReuseStoredLoginPassword())
+            {
+                return;
+            }
+
+            if (_loginPasswordSource == LoginPasswordSource.User)
+            {
+                return;
+            }
+
+            if (secret is null)
+            {
+                SetSaveError(new LocalizedMessage("SecretStoreRead"));
+                return;
+            }
+
+            var value = secret.CopyAsString();
+            if (value.Length == 0)
+            {
+                SetSaveError(new LocalizedMessage("SecretStoreRead"));
+                return;
+            }
+
+            LoginPassword = value;
+            _loginPasswordSource = LoginPasswordSource.Stored;
+            IsLoginPasswordRevealed = false;
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+        }
+        catch (SecretStoreException)
+        {
+            if (ReferenceEquals(_loginPasswordLoadCancellation, cancellation))
+            {
+                SetSaveError(new LocalizedMessage("SecretStoreRead"));
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_loginPasswordLoadCancellation, cancellation))
+            {
+                IsLoadingLoginPassword = false;
+                _loginPasswordLoadCancellation = null;
+            }
+
+            cancellation.Dispose();
         }
     }
 
@@ -450,6 +562,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
 
         IsReloading = true;
         ClearErrors();
+        ClearLoginPasswordState();
         try
         {
             var latest = await _service.GetAsync(_original.Id);
@@ -467,6 +580,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
             ApplyProfile(latest);
             IsReloadRequired = false;
             SetSaveError(null);
+            await LoadStoredLoginPasswordAsync();
         }
         catch (Exception exception)
         {
@@ -476,14 +590,17 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         }
         finally
         {
-            ClearLoginPasswordState();
             IsReloading = false;
         }
     }
 
     private bool CanSave()
     {
-        return !IsSaving && !IsReloading && !IsReloadRequired && !IsMissing;
+        return !IsSaving &&
+               !IsReloading &&
+               !IsLoadingLoginPassword &&
+               !IsReloadRequired &&
+               !IsMissing;
     }
 
     private bool CanReload()
@@ -492,6 +609,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
                IsReloadRequired &&
                !IsSaving &&
                !IsReloading &&
+               !IsLoadingLoginPassword &&
                !IsMissing;
     }
 
@@ -531,6 +649,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
 
     private HostProfile? BuildDraft()
     {
+        ClearStoredLoginPasswordForChangedTarget();
         var name = Name.Trim();
         var address = Address.Trim();
         var username = Username.Trim();
@@ -653,6 +772,12 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
 
     private bool ShouldWriteLoginPassword(HostProfile draft)
     {
+        if (_loginPasswordSource != LoginPasswordSource.User ||
+            LoginPassword.Length == 0)
+        {
+            return false;
+        }
+
         return draft.CredentialStrategy == StoredCredentialStrategy &&
                (draft.Protocol == ConnectionProtocol.Rdp ||
                 (draft.Protocol == ConnectionProtocol.Ssh &&
@@ -839,10 +964,36 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         return string.IsNullOrEmpty(normalized) ? null : normalized;
     }
 
+    private void ClearStoredLoginPasswordForChangedTarget()
+    {
+        if (_applyingProfile || CanReuseStoredLoginPassword())
+        {
+            return;
+        }
+
+        if (_loginPasswordSource == LoginPasswordSource.Stored)
+        {
+            ClearLoginPasswordState();
+            return;
+        }
+
+        CancelLoginPasswordLoad();
+    }
+
     private void ClearLoginPasswordState()
     {
+        CancelLoginPasswordLoad();
         LoginPassword = string.Empty;
+        _loginPasswordSource = LoginPasswordSource.Empty;
         IsLoginPasswordRevealed = false;
+    }
+
+    private void CancelLoginPasswordLoad()
+    {
+        var cancellation = _loginPasswordLoadCancellation;
+        _loginPasswordLoadCancellation = null;
+        IsLoadingLoginPassword = false;
+        cancellation?.Cancel();
     }
 
     private void SetSaveError(LocalizedMessage? value)

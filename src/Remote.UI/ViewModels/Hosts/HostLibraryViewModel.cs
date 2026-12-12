@@ -7,6 +7,7 @@ using Remote.Services.Hosts;
 using Remote.UI.Models.Hosts;
 using Remote.UI.Resources;
 using Remote.UI.ViewModels.Imports;
+using TKCode.Arc;
 
 namespace Remote.UI.ViewModels.Hosts;
 
@@ -19,6 +20,8 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
     private readonly object _reloadLock = new();
     private CancellationTokenSource? _reloadCancellation;
     private IReadOnlyList<HostProfile> _allHosts = Array.Empty<HostProfile>();
+    private IReadOnlyList<string> _allGroups = Array.Empty<string>();
+    private readonly HashSet<Guid> _selectedHostIds = [];
     private int _reloadVersion;
     private bool _initialized;
     private bool _syncingGroups;
@@ -26,6 +29,11 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
     private LocalizedMessage? _errorMessage;
     private LocalizedMessage? _deleteTitle;
     private LocalizedMessage? _deleteError;
+    private LocalizedMessage? _createGroupError;
+    private LocalizedMessage? _deleteGroupError;
+    private string? _pendingDeleteGroupPath;
+    private IReadOnlyList<HostCardViewModel> _pendingBatchDelete =
+        Array.Empty<HostCardViewModel>();
     private readonly List<LocalizedMessage> _warnings = [];
 
     public HostLibraryViewModel(
@@ -59,7 +67,11 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
     private string _searchText = string.Empty;
 
     [ObservableProperty]
-    private bool _isRecentSort;
+    private bool _isRecentSort = true;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsNormalMode))]
+    private bool _isSelectionMode;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowLoadingState))]
@@ -71,6 +83,10 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
     private bool _isMutating;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasHosts))]
+    [NotifyPropertyChangedFor(nameof(AllVisibleSelected))]
+    [NotifyPropertyChangedFor(nameof(SelectAllLabel))]
+    [NotifyPropertyChangedFor(nameof(SelectionSummary))]
     [NotifyPropertyChangedFor(nameof(ShowLoadingState))]
     [NotifyPropertyChangedFor(nameof(ShowEmptyLibrary))]
     [NotifyPropertyChangedFor(nameof(ShowEmptyResults))]
@@ -87,10 +103,28 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
     private HostGroupFilter? _selectedGroup;
 
     [ObservableProperty]
+    private IReadOnlyList<MenuEntry> _groupMenuItems = Array.Empty<MenuEntry>();
+
+    [ObservableProperty]
+    private IReadOnlyList<MenuEntry> _moveGroupMenuItems = Array.Empty<MenuEntry>();
+
+    [ObservableProperty]
     private HostEditorViewModel? _editor;
 
     [ObservableProperty]
     private bool _isDeleteDialogOpen;
+
+    [ObservableProperty]
+    private bool _isCreateGroupDialogOpen;
+
+    [ObservableProperty]
+    private string _newGroupPath = string.Empty;
+
+    [ObservableProperty]
+    private bool _isDeleteGroupDialogOpen;
+
+    [ObservableProperty]
+    private bool _isBatchDeleteDialogOpen;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DeleteActionLabel))]
@@ -100,6 +134,9 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
     [NotifyPropertyChangedFor(nameof(DeleteDescription))]
     [NotifyPropertyChangedFor(nameof(DeleteSessionSummary))]
     private int _activeSessionCount;
+
+    [ObservableProperty]
+    private int _batchActiveSessionCount;
 
     private HostCardViewModel? _pendingDelete;
 
@@ -127,11 +164,17 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
 
     public string? DeleteError => _deleteError?.Text;
 
+    public string? CreateGroupError => _createGroupError?.Text;
+
+    public string? DeleteGroupError => _deleteGroupError?.Text;
+
     public bool HasSearch => !string.IsNullOrWhiteSpace(SearchText);
 
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
 
     public bool HasDeleteError => !string.IsNullOrWhiteSpace(DeleteError);
+
+    public bool HasDeleteGroupError => !string.IsNullOrWhiteSpace(DeleteGroupError);
 
     public string DeleteActionLabel => Strings.Get(IsDeleteConflict ? "DeleteLatest" : "Delete");
 
@@ -142,6 +185,46 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
     public string DeleteSessionSummary => ActiveSessionCount == 0
         ? Strings.Get("DeleteNoActiveSessions")
         : Strings.Format("DeleteActiveSessions", ActiveSessionCount);
+
+    public bool IsNormalMode => !IsSelectionMode;
+
+    public bool HasHosts => Hosts.Count > 0;
+
+    public bool HasSelection => _selectedHostIds.Count > 0;
+
+    public int SelectionCount => _selectedHostIds.Count;
+
+    public bool CanModifySelection => IsSelectionMode && HasSelection && !IsMutating;
+
+    public bool CanChangeSelection => IsSelectionMode && !IsMutating;
+
+    public bool CanSelectVisible => IsSelectionMode && Hosts.Count > 0 && !IsMutating;
+
+    public bool AllVisibleSelected =>
+        Hosts.Count > 0 && Hosts.All(card => card.IsSelected);
+
+    public string SelectionSummary => Strings.Format("SelectedHostCount", SelectionCount);
+
+    public string SelectAllLabel => Strings.Get(
+        AllVisibleSelected ? "ClearSelection" : "SelectAllHosts");
+
+    public string DeleteGroupTitle => _pendingDeleteGroupPath is null
+        ? string.Empty
+        : Strings.Format("DeleteGroupTitle", _pendingDeleteGroupPath);
+
+    public string DeleteGroupDescription => Strings.Get("DeleteGroupDescription");
+
+    public string DeleteSelectedHostsTitle => Strings.Format(
+        "DeleteSelectedHostsTitle",
+        _pendingBatchDelete.Count);
+
+    public string BatchDeleteDescription => BatchActiveSessionCount == 0
+        ? Strings.Get("DeleteSelectedHostsDescription")
+        : Strings.Get("DeleteSelectedHostsSessionsImpact");
+
+    public string BatchDeleteSessionSummary => BatchActiveSessionCount == 0
+        ? Strings.Get("DeleteNoActiveSessions")
+        : Strings.Format("DeleteActiveSessions", BatchActiveSessionCount);
 
     public bool ShowLoadingState => IsBusy && Hosts.Count == 0;
 
@@ -185,6 +268,55 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         {
             QuickLauncherRequested?.Invoke(this, EventArgs.Empty);
         }
+    }
+
+    [RelayCommand]
+    private void ToggleSelectionMode()
+    {
+        if (IsMutating)
+        {
+            return;
+        }
+
+        if (IsSelectionMode)
+        {
+            ExitSelectionMode();
+            return;
+        }
+
+        SetError(null);
+        IsSelectionMode = true;
+        NotifySelectionStateChanged();
+        foreach (var card in Hosts)
+        {
+            card.NotifySelectionModeChanged();
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleSelectAllVisible()
+    {
+        if (!CanSelectVisible)
+        {
+            return;
+        }
+
+        var select = !AllVisibleSelected;
+        if (select)
+        {
+            _selectedHostIds.UnionWith(Hosts.Select(card => card.Profile.Id));
+        }
+        else
+        {
+            _selectedHostIds.ExceptWith(Hosts.Select(card => card.Profile.Id));
+        }
+
+        foreach (var card in Hosts)
+        {
+            card.NotifyIsSelectedChanged();
+        }
+
+        NotifySelectionStateChanged();
     }
 
     [RelayCommand]
@@ -237,6 +369,321 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         }
 
         CloseDeleteDialog();
+    }
+
+    [RelayCommand]
+    private void OpenCreateGroup()
+    {
+        if (IsMutating)
+        {
+            return;
+        }
+
+        NewGroupPath = string.Empty;
+        SetCreateGroupError(null);
+        IsCreateGroupDialogOpen = true;
+    }
+
+    [RelayCommand]
+    private void CancelCreateGroup()
+    {
+        if (IsMutating)
+        {
+            return;
+        }
+
+        IsCreateGroupDialogOpen = false;
+        NewGroupPath = string.Empty;
+        SetCreateGroupError(null);
+    }
+
+    [RelayCommand]
+    private async Task ConfirmCreateGroupAsync()
+    {
+        if (IsMutating)
+        {
+            return;
+        }
+
+        string groupPath;
+        try
+        {
+            groupPath = HostProfileRules.NormalizeGroupPath(NewGroupPath);
+            if (groupPath.Length == 0)
+            {
+                SetCreateGroupError(new LocalizedMessage("GroupPathInvalid"));
+                return;
+            }
+        }
+        catch (HostValidationException)
+        {
+            SetCreateGroupError(new LocalizedMessage("GroupPathInvalid"));
+            return;
+        }
+
+        IsMutating = true;
+        SetCreateGroupError(null);
+        try
+        {
+            await _service.CreateGroupAsync(groupPath);
+            IsCreateGroupDialogOpen = false;
+            NewGroupPath = string.Empty;
+            await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+        }
+        catch (Exception)
+        {
+            SetCreateGroupError(new LocalizedMessage("GroupCreateFailed"));
+        }
+        finally
+        {
+            IsMutating = false;
+        }
+    }
+
+    [RelayCommand]
+    private void OpenDeleteGroup(string groupPath)
+    {
+        if (IsMutating || string.IsNullOrWhiteSpace(groupPath))
+        {
+            return;
+        }
+
+        _pendingDeleteGroupPath = groupPath;
+        SetDeleteGroupError(null);
+        OnPropertyChanged(nameof(DeleteGroupTitle));
+        IsDeleteGroupDialogOpen = true;
+    }
+
+    [RelayCommand]
+    private void CancelDeleteGroup()
+    {
+        if (IsMutating)
+        {
+            return;
+        }
+
+        CloseDeleteGroupDialog();
+    }
+
+    [RelayCommand]
+    private async Task ConfirmDeleteGroupAsync()
+    {
+        if (IsMutating || _pendingDeleteGroupPath is null)
+        {
+            return;
+        }
+
+        var groupPath = _pendingDeleteGroupPath;
+        IsMutating = true;
+        SetDeleteGroupError(null);
+        try
+        {
+            await _service.DeleteGroupAsync(groupPath);
+            CloseDeleteGroupDialog();
+            await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+        }
+        catch (Exception)
+        {
+            SetDeleteGroupError(new LocalizedMessage("GroupDeleteFailed"));
+        }
+        finally
+        {
+            IsMutating = false;
+        }
+    }
+
+    [RelayCommand]
+    private void RequestBatchDelete()
+    {
+        if (!CanModifySelection)
+        {
+            return;
+        }
+
+        _pendingBatchDelete = SelectedCards();
+        BatchActiveSessionCount = _pendingBatchDelete.Sum(
+            card => _countHostSessions(card.Profile.Id));
+        OnPropertyChanged(nameof(DeleteSelectedHostsTitle));
+        OnPropertyChanged(nameof(BatchDeleteDescription));
+        OnPropertyChanged(nameof(BatchDeleteSessionSummary));
+        IsBatchDeleteDialogOpen = true;
+    }
+
+    [RelayCommand]
+    private void CancelBatchDelete()
+    {
+        if (IsMutating)
+        {
+            return;
+        }
+
+        CloseBatchDeleteDialog();
+    }
+
+    [RelayCommand]
+    private async Task ConfirmBatchDeleteAsync()
+    {
+        if (IsMutating || _pendingBatchDelete.Count == 0)
+        {
+            return;
+        }
+
+        var targets = _pendingBatchDelete.ToArray();
+        var failedIds = new HashSet<Guid>();
+        var cleanup = new List<SecretCleanupResult>();
+        var deleted = 0;
+        var conflicts = 0;
+        var failed = 0;
+
+        IsMutating = true;
+        SetError(null);
+        try
+        {
+            foreach (var card in targets)
+            {
+                var host = card.Profile;
+                var activeSessions = _countHostSessions(host.Id);
+                if (activeSessions > 0)
+                {
+                    try
+                    {
+                        await _closeHostSessions(host.Id);
+                    }
+                    catch (Exception)
+                    {
+                        failedIds.Add(host.Id);
+                        failed++;
+                        continue;
+                    }
+
+                    if (_countHostSessions(host.Id) > 0)
+                    {
+                        failedIds.Add(host.Id);
+                        failed++;
+                        continue;
+                    }
+                }
+
+                try
+                {
+                    await _service.DeleteAsync(host.Id, host.Revision);
+                    deleted++;
+                }
+                catch (HostRevisionConflictException)
+                {
+                    failedIds.Add(host.Id);
+                    conflicts++;
+                }
+                catch (HostNotFoundException)
+                {
+                    deleted++;
+                }
+                catch (HostSecretCleanupPendingException exception)
+                {
+                    deleted++;
+                    cleanup.Add(exception.Cleanup);
+                }
+                catch (Exception)
+                {
+                    failedIds.Add(host.Id);
+                    failed++;
+                }
+            }
+
+            CloseBatchDeleteDialog();
+            _selectedHostIds.IntersectWith(failedIds);
+            foreach (var card in Hosts)
+            {
+                card.NotifyIsSelectedChanged();
+            }
+
+            await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+
+            if (failedIds.Count == 0)
+            {
+                ExitSelectionMode();
+            }
+            else if (conflicts > 0 && failed == 0)
+            {
+                SetError(new LocalizedMessage(
+                    "DeleteSelectedConflict",
+                    deleted,
+                    conflicts));
+            }
+            else
+            {
+                SetError(new LocalizedMessage(
+                    "DeleteSelectedPartial",
+                    deleted,
+                    conflicts,
+                    failed));
+            }
+
+            foreach (var result in cleanup)
+            {
+                AddWarning(new LocalizedMessage(
+                    "HostDeleteCleanupPending",
+                    (Func<string>)(() => SecretCleanupText.Describe(result))));
+            }
+        }
+        finally
+        {
+            IsMutating = false;
+            NotifySelectionStateChanged();
+        }
+    }
+
+    [RelayCommand]
+    private async Task MoveSelectedToGroupAsync(string? groupPath)
+    {
+        if (!CanModifySelection)
+        {
+            return;
+        }
+
+        var selected = SelectedCards();
+        IsMutating = true;
+        SetError(null);
+        try
+        {
+            await _service.MoveHostsToGroupAsync(
+                selected
+                    .Select(card => new HostRevision(
+                        card.Profile.Id,
+                        card.Profile.Revision))
+                    .ToArray(),
+                groupPath);
+            ExitSelectionMode();
+            await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+        }
+        catch (HostRevisionConflictException)
+        {
+            await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+            SetError(new LocalizedMessage("RevisionConflict"));
+        }
+        catch (HostNotFoundException)
+        {
+            await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+            SetError(new LocalizedMessage("HostDeleted"));
+        }
+        catch (HostValidationException exception) when (IsMissingGroup(exception))
+        {
+            await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+            SetError(new LocalizedMessage("GroupNotFound"));
+        }
+        catch (HostValidationException)
+        {
+            SetError(new LocalizedMessage("GroupPathInvalid"));
+        }
+        catch (Exception)
+        {
+            SetError(new LocalizedMessage("MoveHostsError"));
+        }
+        finally
+        {
+            IsMutating = false;
+            NotifySelectionStateChanged();
+        }
     }
 
     [RelayCommand]
@@ -437,6 +884,30 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         }
     }
 
+    internal bool IsHostSelected(Guid hostId)
+    {
+        return _selectedHostIds.Contains(hostId);
+    }
+
+    internal void SetCardSelection(HostCardViewModel card, bool isSelected)
+    {
+        if (CanChangeSelection)
+        {
+            if (isSelected)
+            {
+                _selectedHostIds.Add(card.Profile.Id);
+            }
+            else
+            {
+                _selectedHostIds.Remove(card.Profile.Id);
+            }
+
+            NotifySelectionStateChanged();
+        }
+
+        card.NotifyIsSelectedChanged();
+    }
+
     internal void RequestDelete(HostCardViewModel card)
     {
         if (IsMutating)
@@ -470,6 +941,15 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
     {
         OnPropertyChanged(nameof(IsNameSort));
         QueueReload(delayMilliseconds: 0, showBusy: false);
+    }
+
+    partial void OnIsMutatingChanged(bool value)
+    {
+        NotifySelectionStateChanged();
+        foreach (var card in Hosts)
+        {
+            card.NotifySelectionModeChanged();
+        }
     }
 
     public void Dispose()
@@ -546,12 +1026,22 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
             }
 
             var allHosts = await _service.ListAsync(cancellationToken: token);
-            var filteredHosts = HasSearch || !string.IsNullOrEmpty(SelectedGroup?.Path)
+            var allGroups = await _service.ListGroupsAsync(token);
+            var requestedGroupPath = SelectedGroup?.Path ?? string.Empty;
+            var selectedGroupPath =
+                requestedGroupPath.Length == 0 ||
+                allGroups.Any(path => string.Equals(
+                    path,
+                    requestedGroupPath,
+                    StringComparison.OrdinalIgnoreCase))
+                    ? requestedGroupPath
+                    : string.Empty;
+            var filteredHosts = HasSearch || selectedGroupPath.Length > 0
                 ? await _service.ListAsync(
                     new HostLibraryQuery
                     {
                         SearchText = SearchText,
-                        GroupPath = SelectedGroup?.Path,
+                        GroupPath = selectedGroupPath,
                         SortBy = IsRecentSort ? HostSortField.LastConnected : HostSortField.Name,
                         Descending = IsRecentSort
                     },
@@ -563,7 +1053,8 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
                 return;
             }
 
-            await Dispatcher.UIThread.InvokeAsync(() => Apply(allHosts, filteredHosts));
+            await Dispatcher.UIThread.InvokeAsync(() =>
+                Apply(allHosts, allGroups, filteredHosts, selectedGroupPath));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -591,12 +1082,14 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
 
     private void Apply(
         IReadOnlyList<HostProfile> allHosts,
-        IReadOnlyList<HostProfile> filteredHosts)
+        IReadOnlyList<string> allGroups,
+        IReadOnlyList<HostProfile> filteredHosts,
+        string selectedGroupPath)
     {
         _allHosts = allHosts;
+        _allGroups = allGroups;
         SetError(null);
 
-        var selectedPath = SelectedGroup?.Path ?? string.Empty;
         var groups = new List<HostGroupFilter>
         {
             new(
@@ -616,16 +1109,22 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         {
             Groups = groups;
             SelectedGroup = groups.FirstOrDefault(group =>
-                string.Equals(group.Path, selectedPath, StringComparison.OrdinalIgnoreCase)) ?? groups[0];
+                string.Equals(group.Path, selectedGroupPath, StringComparison.OrdinalIgnoreCase)) ?? groups[0];
         }
         finally
         {
             _syncingGroups = false;
         }
 
-        Hosts = filteredHosts
+        var visibleIds = filteredHosts.Select(host => host.Id).ToHashSet();
+        _selectedHostIds.IntersectWith(visibleIds);
+
+        var cards = filteredHosts
             .Select(host => new HostCardViewModel(host, this))
             .ToArray();
+        Hosts = cards;
+        RebuildGroupMenus();
+        NotifySelectionStateChanged();
     }
 
     private IReadOnlyList<HostProfile> SortLocally(IReadOnlyList<HostProfile> hosts)
@@ -640,17 +1139,50 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
 
     private IReadOnlyList<string> GetGroupPaths()
     {
-        var groups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var groupPath in _allHosts.Select(host => host.GroupPath).Where(path => path.Length > 0))
-        {
-            var segments = groupPath.Split('/');
-            for (var index = 1; index <= segments.Length; index++)
-            {
-                groups.Add(string.Join('/', segments.Take(index)));
-            }
-        }
+        return _allGroups
+            .Where(path => path.Length > 0)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
 
-        return groups.Order(StringComparer.OrdinalIgnoreCase).ToArray();
+    private void RebuildGroupMenus()
+    {
+        var groups = GetGroupPaths();
+        var management = new List<MenuEntry>
+        {
+            new()
+            {
+                Header = Strings.Get("CreateGroup"),
+                Icon = ArcIcons.Folder,
+                Command = OpenCreateGroupCommand
+            }
+        };
+        management.AddRange(groups.Select(groupPath => new MenuEntry
+        {
+            Header = Strings.Format("DeleteGroupNamed", groupPath),
+            Icon = ArcIcons.Trash2,
+            Command = OpenDeleteGroupCommand,
+            CommandParameter = groupPath,
+            IsDestructive = true
+        }));
+
+        GroupMenuItems = management.ToArray();
+        MoveGroupMenuItems = new[]
+        {
+            new MenuEntry
+            {
+                Header = Strings.Get("GroupNone"),
+                Icon = ArcIcons.Folder,
+                Command = MoveSelectedToGroupCommand,
+                CommandParameter = string.Empty
+            }
+        }.Concat(groups.Select(groupPath => new MenuEntry
+        {
+            Header = groupPath,
+            Icon = ArcIcons.Folder,
+            Command = MoveSelectedToGroupCommand,
+            CommandParameter = groupPath
+        })).ToArray();
     }
 
     private Task AfterEditorSavedAsync()
@@ -711,6 +1243,54 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         OnPropertyChanged(nameof(DeleteTitle));
     }
 
+    private void CloseDeleteGroupDialog()
+    {
+        IsDeleteGroupDialogOpen = false;
+        _pendingDeleteGroupPath = null;
+        SetDeleteGroupError(null);
+        OnPropertyChanged(nameof(DeleteGroupTitle));
+    }
+
+    private void CloseBatchDeleteDialog()
+    {
+        IsBatchDeleteDialogOpen = false;
+        _pendingBatchDelete = Array.Empty<HostCardViewModel>();
+        BatchActiveSessionCount = 0;
+        OnPropertyChanged(nameof(DeleteSelectedHostsTitle));
+        OnPropertyChanged(nameof(BatchDeleteDescription));
+        OnPropertyChanged(nameof(BatchDeleteSessionSummary));
+    }
+
+    private void ExitSelectionMode()
+    {
+        _selectedHostIds.Clear();
+        IsSelectionMode = false;
+        foreach (var card in Hosts)
+        {
+            card.NotifySelectionModeChanged();
+            card.NotifyIsSelectedChanged();
+        }
+
+        NotifySelectionStateChanged();
+    }
+
+    private IReadOnlyList<HostCardViewModel> SelectedCards()
+    {
+        return Hosts.Where(card => card.IsSelected).ToArray();
+    }
+
+    private void NotifySelectionStateChanged()
+    {
+        OnPropertyChanged(nameof(HasSelection));
+        OnPropertyChanged(nameof(SelectionCount));
+        OnPropertyChanged(nameof(CanModifySelection));
+        OnPropertyChanged(nameof(CanChangeSelection));
+        OnPropertyChanged(nameof(CanSelectVisible));
+        OnPropertyChanged(nameof(AllVisibleSelected));
+        OnPropertyChanged(nameof(SelectionSummary));
+        OnPropertyChanged(nameof(SelectAllLabel));
+    }
+
     private string CreateCopyName(string originalName)
     {
         var baseName = Strings.Format("CopyHostName", originalName);
@@ -760,6 +1340,16 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         OnPropertyChanged(nameof(DeleteActionLabel));
         OnPropertyChanged(nameof(DeleteDescription));
         OnPropertyChanged(nameof(DeleteSessionSummary));
+        OnPropertyChanged(nameof(CreateGroupError));
+        OnPropertyChanged(nameof(DeleteGroupError));
+        OnPropertyChanged(nameof(HasDeleteGroupError));
+        OnPropertyChanged(nameof(DeleteGroupTitle));
+        OnPropertyChanged(nameof(DeleteGroupDescription));
+        OnPropertyChanged(nameof(DeleteSelectedHostsTitle));
+        OnPropertyChanged(nameof(BatchDeleteDescription));
+        OnPropertyChanged(nameof(BatchDeleteSessionSummary));
+        RebuildGroupMenus();
+        NotifySelectionStateChanged();
     }
 
     private void SetError(LocalizedMessage? message)
@@ -776,6 +1366,19 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         OnPropertyChanged(nameof(HasDeleteError));
     }
 
+    private void SetCreateGroupError(LocalizedMessage? message)
+    {
+        _createGroupError = message;
+        OnPropertyChanged(nameof(CreateGroupError));
+    }
+
+    private void SetDeleteGroupError(LocalizedMessage? message)
+    {
+        _deleteGroupError = message;
+        OnPropertyChanged(nameof(DeleteGroupError));
+        OnPropertyChanged(nameof(HasDeleteGroupError));
+    }
+
     private void NotifyErrorChanged()
     {
         OnPropertyChanged(nameof(ErrorMessage));
@@ -788,6 +1391,13 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
     {
         return string.Equals(host.GroupPath, groupPath, StringComparison.OrdinalIgnoreCase) ||
                host.GroupPath.StartsWith(groupPath + "/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsMissingGroup(HostValidationException exception)
+    {
+        return exception.Errors.Any(error =>
+            error.Field == "groupPath" &&
+            error.Code == "not-found");
     }
 
     private static bool CanOpenHost(HostProfile host) =>

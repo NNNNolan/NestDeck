@@ -353,9 +353,9 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
 
         var palette = frame.Palette with
         {
-            Foreground = ReadColor("Ink", new TerminalRgb(29, 48, 61)),
-            Background = ReadColor("OpaqueFallback", new TerminalRgb(234, 241, 245)),
-            Cursor = ReadColor("Accent", new TerminalRgb(23, 109, 100))
+            Foreground = ReadColor("TerminalInk", frame.Palette.Foreground),
+            Background = ReadColor("TerminalSurface", frame.Palette.Background),
+            Cursor = ReadColor("TerminalCursor", frame.Palette.Cursor ?? frame.Palette.Foreground)
         };
         _terminal.SetDefaultColors(
             palette,

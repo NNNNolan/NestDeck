@@ -746,9 +746,9 @@ public sealed class StartupSettingsTests
                 var reset = FindNamed<TKCode.Arc.Button>(
                     window,
                     "ShortcutResetButton");
-                var launch = FindNamed<Checkbox>(
+                var launch = FindNamed<Switch>(
                     window,
-                    "LaunchAtLoginCheckbox");
+                    "LaunchAtLoginSwitch");
                 Assert.AreEqual("Alt+M", shortcut.Text);
                 Assert.IsTrue(reset.IsEffectivelyVisible);
                 Assert.IsTrue(launch.IsEffectivelyVisible);

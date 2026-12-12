@@ -19,14 +19,25 @@ internal static class Program
 
     private static AppBuilder BuildAvaloniaApp(SingleInstance? instance)
     {
-        return AppBuilder.Configure(() => new App { Instance = instance })
-            .UsePlatformDetect()
-            .UseArc(arc => arc
-                .UseArcControls()
-                .UseArcMarkdown()
-                .UseArcBlocks(blocks => blocks.UseSettings())
-                .UseArcBlocksAi(ai => ai.UseAiChat())
-                .UseArcSpecial(special => special.UseGlass())
-                .WithTheme(theme => theme.MotionLevel(ArcMotionLevel.Full)));
+        var builder = AppBuilder.Configure(() => new App { Instance = instance })
+            .UsePlatformDetect();
+
+        if (OperatingSystem.IsWindows())
+        {
+            // Avoid the ANGLE/WinUI GPU flush path that can fault natively during rendering.
+            builder = builder.With(new Win32PlatformOptions
+            {
+                RenderingMode = [Win32RenderingMode.Software],
+                CompositionMode = [Win32CompositionMode.RedirectionSurface]
+            });
+        }
+
+        return builder.UseArc(arc => arc
+            .UseArcControls()
+            .UseArcMarkdown()
+            .UseArcBlocks(blocks => blocks.UseSettings())
+            .UseArcBlocksAi(ai => ai.UseAiChat())
+            .UseArcSpecial(special => special.UseGlass())
+            .WithTheme(theme => theme.MotionLevel(ArcMotionLevel.Full)));
     }
 }

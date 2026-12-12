@@ -75,7 +75,7 @@ public sealed class TrayIconService : IDisposable
         _window.Closed += OnWindowClosed;
         try
         {
-            _windowIcon = LoadWindowIcon();
+            _windowIcon = _window.Icon ?? LoadWindowIcon();
             _window.Icon = _windowIcon;
             if (IsTrayPlatformAvailable())
             {

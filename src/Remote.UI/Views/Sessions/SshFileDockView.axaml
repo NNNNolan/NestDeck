@@ -11,7 +11,7 @@
         Background="{DynamicResource FileGlass}">
     <Grid ColumnDefinitions="Auto,*,Auto"
           ColumnSpacing="4"
-          Margin="4">
+          Margin="6,4">
       <StackPanel Orientation="Horizontal"
                   Height="28">
         <arc:Button x:Name="BackButton"
@@ -141,7 +141,7 @@
 
     <Border Grid.Row="1"
             Height="1"
-            Background="{DynamicResource Line}" />
+            Background="{DynamicResource Hairline}" />
 
     <Grid x:Name="PaneLayout"
           Grid.Row="2"
@@ -150,6 +150,7 @@
                       Label="{res:Loc Key=SftpFileBrowser}"
                       Margin="0">
         <arc:TreeView x:Name="DirectoryTree"
+                      Background="Transparent"
                       ShowIcons="False"
                       RowHeight="26"
                       AutomationProperties.Name="{res:Loc Key=SftpFileBrowser}" />
@@ -158,10 +159,11 @@
       <Border Grid.Column="0"
               Width="1"
               HorizontalAlignment="Right"
-              Background="{DynamicResource Line}" />
+              Background="{DynamicResource Hairline}" />
 
       <Grid Grid.Column="1">
         <arc:Table x:Name="FileTable"
+                   Background="Transparent"
                    IsVisible="{Binding Pane.IsReady}"
                    IsSelectable="True"
                    SelectsOnRowClick="True"
@@ -233,8 +235,8 @@
             Padding="12,9"
             HorizontalAlignment="Right"
             VerticalAlignment="Top"
-            Background="{DynamicResource Raised}"
-            BorderBrush="{DynamicResource Line}"
+            Background="{DynamicResource ImportGlass}"
+            BorderBrush="{DynamicResource Hairline}"
             BorderThickness="1"
             CornerRadius="8">
       <Grid ColumnDefinitions="*,Auto"

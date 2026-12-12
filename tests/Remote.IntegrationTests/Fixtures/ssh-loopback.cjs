@@ -123,21 +123,27 @@ function loadExpectedClientKey() {
 }
 
 function createHostKey() {
-  const pair = utils.generateKeyPairSync('ed25519');
-  const publicKey = utils.parseKey(pair.private);
-  if (publicKey instanceof Error || typeof publicKey.getPublicSSH !== 'function') {
-    throw new Error('Unable to parse the generated Ed25519 host key.');
+  // ssh2 1.17 can truncate an Ed25519 public key that starts with a zero byte.
+  const maxAttempts = 8;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const pair = utils.generateKeyPairSync('ed25519');
+    const publicKey = utils.parseKey(pair.private);
+    if (publicKey instanceof Error || typeof publicKey.getPublicSSH !== 'function') {
+      continue;
+    }
+
+    const digest = crypto
+      .createHash('sha256')
+      .update(publicKey.getPublicSSH())
+      .digest('base64')
+      .replace(/=+$/, '');
+    return {
+      privateKey: pair.private,
+      fingerprint: `SHA256:${digest}`,
+    };
   }
 
-  const digest = crypto
-    .createHash('sha256')
-    .update(publicKey.getPublicSSH())
-    .digest('base64')
-    .replace(/=+$/, '');
-  return {
-    privateKey: pair.private,
-    fingerprint: `SHA256:${digest}`,
-  };
+  throw new Error('Unable to generate a valid Ed25519 host key.');
 }
 
 function sameSecret(left, right) {
@@ -1386,4 +1392,7 @@ startServer(0)
       fingerprint: currentHostKey.fingerprint,
     });
   })
-  .catch(() => failStart('SSH fixture could not start.'));
+  .catch((error) => {
+    const detail = error instanceof Error ? ` ${error.message}` : '';
+    failStart(`SSH fixture could not start.${detail}`);
+  });

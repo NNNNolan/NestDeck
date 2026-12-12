@@ -8,15 +8,15 @@
              x:DataType="vm:SshMonitorViewModel"
              ClipToBounds="True">
   <arc:ScrollArea Label="{res:Loc Key=SessionMonitor}">
-    <StackPanel Margin="12,16,12,12"
-                Spacing="9"
+    <StackPanel Margin="14,14,14,12"
+                Spacing="10"
                 Opacity="{Binding ContentOpacity}">
-      <StackPanel Spacing="7"
-                  Margin="4,1,4,3">
+      <StackPanel Spacing="8"
+                  Margin="4,1,4,6">
         <Grid ColumnDefinitions="*,Auto"
               ColumnSpacing="4">
           <TextBlock Text="{Binding HostName}"
-                     FontSize="{DynamicResource UiFontSize21}"
+                     FontSize="{DynamicResource UiFontSize17}"
                      FontWeight="SemiBold"
                      Foreground="{DynamicResource Ink}"
                      TextTrimming="CharacterEllipsis"
@@ -90,8 +90,12 @@
         </Grid>
       </StackPanel>
 
-      <arc:Card>
-        <StackPanel Spacing="10">
+      <arc:Card Background="Transparent"
+                BorderBrush="Transparent"
+                BorderThickness="0"
+                CornerRadius="0"
+                Padding="0">
+        <StackPanel Spacing="8">
           <UniformGrid Columns="3"
                        ColumnSpacing="4">
             <StackPanel Spacing="3"
@@ -244,8 +248,16 @@
         </StackPanel>
       </arc:Card>
 
-      <arc:Card>
-        <StackPanel Spacing="6">
+      <Border Height="1"
+              Margin="2,1"
+              Background="{DynamicResource Hairline}" />
+
+      <arc:Card Background="Transparent"
+                BorderBrush="Transparent"
+                BorderThickness="0"
+                CornerRadius="0"
+                Padding="0">
+        <StackPanel Spacing="5">
           <Grid ColumnDefinitions="*,54,68"
                 ColumnSpacing="4">
             <TextBlock Text="{res:Loc Key=SessionMonitorProcess}"
@@ -269,7 +281,7 @@
               <DataTemplate x:DataType="models:SshMonitorProcessRow">
                 <Grid ColumnDefinitions="*,54,68"
                       ColumnSpacing="4"
-                      Margin="0,0,0,6">
+                      Margin="0,0,0,5">
                   <TextBlock Text="{Binding Name}"
                              FontSize="{DynamicResource UiFontSize12}"
                              Foreground="{DynamicResource Ink}"
@@ -296,8 +308,16 @@
         </StackPanel>
       </arc:Card>
 
-      <arc:Card>
-        <StackPanel Spacing="7">
+      <Border Height="1"
+              Margin="2,1"
+              Background="{DynamicResource Hairline}" />
+
+      <arc:Card Background="Transparent"
+                BorderBrush="Transparent"
+                BorderThickness="0"
+                CornerRadius="0"
+                Padding="0">
+        <StackPanel Spacing="6">
           <Grid ColumnDefinitions="*,Auto"
                 ColumnSpacing="4">
             <TextBlock Text="{res:Loc Key=SessionMonitorNetwork}"
@@ -365,8 +385,16 @@
         </StackPanel>
       </arc:Card>
 
-      <arc:Card>
-        <StackPanel Spacing="9">
+      <Border Height="1"
+              Margin="2,1"
+              Background="{DynamicResource Hairline}" />
+
+      <arc:Card Background="Transparent"
+                BorderBrush="Transparent"
+                BorderThickness="0"
+                CornerRadius="0"
+                Padding="0">
+        <StackPanel Spacing="8">
           <Grid ColumnDefinitions="*,Auto"
                 ColumnSpacing="4">
             <TextBlock Text="{res:Loc Key=SessionMonitorDisk}"
@@ -383,7 +411,7 @@
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="models:SshMonitorDiskRow">
                 <StackPanel Spacing="3"
-                            Margin="0,0,0,6">
+                            Margin="0,0,0,5">
                   <Grid ColumnDefinitions="*,Auto"
                         ColumnSpacing="4">
                     <TextBlock Text="{Binding MountPoint}"

@@ -107,6 +107,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         ArgumentNullException.ThrowIfNull(viewModel);
         ArgumentNullException.ThrowIfNull(keyboardGrab);
         InitializeComponent();
+        Icon = TrayIconService.LoadWindowIcon();
         _viewModel = viewModel;
         _keyboardGrab = keyboardGrab;
         _launcherHotkey = launcherHotkey;
@@ -635,6 +636,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         RdpFullscreenEndpoint.Text = session.Endpoint;
 
         WorkspaceTitleBar.IsVisible = false;
+        RdpSessionHost.SetFullscreen(true);
         WorkspaceRoot.ColumnDefinitions[0].Width = new GridLength(0);
         WorkspaceRoot.ColumnDefinitions[2].Width = new GridLength(0);
         WorkspaceContent.RowDefinitions[0].Height = new GridLength(0);
@@ -662,7 +664,8 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         HideRdpFullscreenToolbar(force: true);
         RdpFullscreenOverlay.IsVisible = false;
         WorkspaceTitleBar.IsVisible = true;
-        WorkspaceRoot.ColumnDefinitions[0].Width = new GridLength(54);
+        RdpSessionHost.SetFullscreen(false);
+        WorkspaceRoot.ColumnDefinitions[0].Width = new GridLength(64);
         WorkspaceRoot.ColumnDefinitions[2].Width = GridLength.Auto;
         WorkspaceContent.RowDefinitions[0].Height = GridLength.Auto;
         AssistantDock.IsHitTestVisible = true;

@@ -6,7 +6,7 @@
              x:Class="Remote.UI.Views.Transfers.TransferListView"
              x:DataType="vm:TransferListViewModel"
              Width="398">
-  <StackPanel Spacing="12">
+  <StackPanel Spacing="8">
     <arc:Button x:Name="ClearFinishedButton"
                 Variant="Text"
                 MinHeight="24"
@@ -36,7 +36,7 @@
                     ItemsSource="{Binding Tasks}">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>
-            <StackPanel Spacing="16"
+            <StackPanel Spacing="10"
                         Margin="0,2,0,3" />
           </ItemsPanelTemplate>
         </ItemsControl.ItemsPanel>
@@ -64,7 +64,7 @@
                               Maximum="{Binding ProgressMaximum}"
                               Value="{Binding ProgressValue}"
                               IsValueVisible="False"
-                              Margin="0,2"
+                              Margin="0,1"
                               AutomationProperties.Name="{Binding ProgressAccessibleName}" />
                 <TextBlock Text="{Binding StatusText}"
                            FontSize="{DynamicResource UiFontSize12}"

@@ -120,6 +120,9 @@ public sealed class TrayIconUiTests
 
         await RunWorkspaceAsync(async window =>
         {
+            Assert.IsNotNull(
+                window.Icon,
+                "The taskbar icon must be set before the window is first shown.");
             window.Show();
             Dispatcher.UIThread.RunJobs();
             using var service = new TrayIconService(window, () => true);

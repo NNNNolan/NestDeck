@@ -1,0 +1,302 @@
+using Microsoft.Data.Sqlite;
+using Remote.Core.Hosts;
+
+namespace Remote.Data.Hosts;
+
+public sealed partial class SqliteHostStore
+{
+    public async Task<IReadOnlyList<string>> ListGroupsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT Path
+            FROM HostGroups
+            ORDER BY Path COLLATE {HostGroupPathCollation};
+            """;
+
+        var groups = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            groups.Add(reader.GetString(0));
+        }
+
+        return Array.AsReadOnly(groups.ToArray());
+    }
+
+    public async Task CreateGroupAsync(
+        string groupPath,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = RequireGroupPath(groupPath);
+        await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        using var transaction = connection.BeginTransaction(deferred: false);
+        await EnsureGroupPathAsync(
+            connection,
+            transaction,
+            normalized,
+            cancellationToken).ConfigureAwait(false);
+        transaction.Commit();
+    }
+
+    public async Task DeleteGroupAsync(
+        string groupPath,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = RequireGroupPath(groupPath);
+        var prefix = normalized + "/";
+        await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        using var transaction = connection.BeginTransaction(deferred: false);
+
+        using (var clearHosts = connection.CreateCommand())
+        {
+            clearHosts.Transaction = transaction;
+            clearHosts.CommandText = $"""
+                UPDATE HostProfiles
+                SET GroupPath = '',
+                    Revision = Revision + 1
+                WHERE GroupPath COLLATE {HostGroupPathCollation} = $groupPath
+                   OR substr(GroupPath, 1, length($prefix))
+                        COLLATE {HostGroupPathCollation} = $prefix;
+                """;
+            clearHosts.Parameters.AddWithValue("$groupPath", normalized);
+            clearHosts.Parameters.AddWithValue("$prefix", prefix);
+            await clearHosts.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        using (var deleteGroups = connection.CreateCommand())
+        {
+            deleteGroups.Transaction = transaction;
+            deleteGroups.CommandText = $"""
+                DELETE FROM HostGroups
+                WHERE Path COLLATE {HostGroupPathCollation} = $groupPath
+                   OR substr(Path, 1, length($prefix))
+                        COLLATE {HostGroupPathCollation} = $prefix;
+                """;
+            deleteGroups.Parameters.AddWithValue("$groupPath", normalized);
+            deleteGroups.Parameters.AddWithValue("$prefix", prefix);
+            await deleteGroups.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        transaction.Commit();
+    }
+
+    public async Task<IReadOnlyList<HostProfile>> MoveHostsToGroupAsync(
+        IReadOnlyList<HostRevision> hosts,
+        string? groupPath,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(hosts);
+        var normalizedGroupPath = HostProfileRules.NormalizeGroupPath(groupPath);
+        var seen = new HashSet<Guid>();
+        foreach (var selection in hosts)
+        {
+            if (selection.Id == Guid.Empty || selection.Revision <= 0)
+            {
+                throw new ArgumentException(
+                    "Every selected host requires an id and a positive revision.",
+                    nameof(hosts));
+            }
+
+            if (!seen.Add(selection.Id))
+            {
+                throw new ArgumentException("Host ids must be unique.", nameof(hosts));
+            }
+        }
+
+        if (hosts.Count == 0)
+        {
+            return [];
+        }
+
+        await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        using var transaction = connection.BeginTransaction(deferred: false);
+        await RequireExistingGroupAsync(
+            connection,
+            transaction,
+            normalizedGroupPath,
+            cancellationToken).ConfigureAwait(false);
+
+        using var update = connection.CreateCommand();
+        update.Transaction = transaction;
+        update.CommandText = """
+            UPDATE HostProfiles
+            SET GroupPath = $groupPath,
+                Revision = Revision + 1
+            WHERE Id = $id AND Revision = $revision;
+            """;
+        var groupPathParameter = update.Parameters.AddWithValue("$groupPath", normalizedGroupPath);
+        var idParameter = update.Parameters.AddWithValue("$id", string.Empty);
+        var revisionParameter = update.Parameters.AddWithValue("$revision", 0L);
+
+        foreach (var selection in hosts)
+        {
+            idParameter.Value = selection.Id.ToString("D");
+            revisionParameter.Value = selection.Revision;
+            var affected = await update.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            if (affected == 1)
+            {
+                continue;
+            }
+
+            var currentRevision = await ReadRevisionAsync(
+                connection,
+                transaction,
+                selection.Id,
+                cancellationToken).ConfigureAwait(false);
+            if (!currentRevision.HasValue)
+            {
+                throw new HostNotFoundException(selection.Id);
+            }
+
+            throw new HostRevisionConflictException(
+                selection.Id,
+                selection.Revision,
+                currentRevision.Value);
+        }
+
+        var saved = new List<HostProfile>(hosts.Count);
+        foreach (var selection in hosts)
+        {
+            saved.Add(await ReadHostAsync(
+                    connection,
+                    transaction,
+                    selection.Id,
+                    cancellationToken)
+                .ConfigureAwait(false));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        transaction.Commit();
+        return Array.AsReadOnly(saved.ToArray());
+    }
+
+    private static async Task EnsureGroupPathAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string groupPath,
+        CancellationToken cancellationToken)
+    {
+        if (groupPath.Length == 0)
+        {
+            return;
+        }
+
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "INSERT OR IGNORE INTO HostGroups (Path) VALUES ($path);";
+        var pathParameter = command.Parameters.Add("$path", SqliteType.Text);
+        var segments = groupPath.Split('/');
+        for (var index = 1; index <= segments.Length; index++)
+        {
+            pathParameter.Value = string.Join('/', segments.Take(index));
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task BackfillHostGroupsAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        var hostPaths = new List<string>();
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = """
+                SELECT DISTINCT GroupPath
+                FROM HostProfiles
+                WHERE GroupPath <> '';
+                """;
+            await using var reader = await command
+                .ExecuteReaderAsync(cancellationToken)
+                .ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                hostPaths.Add(reader.GetString(0));
+            }
+        }
+
+        foreach (var hostPath in hostPaths)
+        {
+            await EnsureGroupPathAsync(
+                    connection,
+                    transaction,
+                    hostPath,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    private static async Task RequireExistingGroupAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string groupPath,
+        CancellationToken cancellationToken)
+    {
+        if (groupPath.Length == 0)
+        {
+            return;
+        }
+
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"""
+            SELECT 1
+            FROM HostGroups
+            WHERE Path COLLATE {HostGroupPathCollation} = $path;
+            """;
+        command.Parameters.AddWithValue("$path", groupPath);
+        if (await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not null)
+        {
+            return;
+        }
+
+        throw new HostValidationException(
+            [new HostValidationError("groupPath", "not-found")]);
+    }
+
+    private static async Task<HostProfile> ReadHostAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT Id, Name, Address, Port, Username, Protocol, GroupPath, Tags,
+                   Notes, IsPinned, LastConnectedUtc, Revision, CredentialReference, PrivateKeyReference,
+                   CredentialStrategy, SshOptions, RdpOptions
+            FROM HostProfiles
+            WHERE Id = $id;
+            """;
+        command.Parameters.AddWithValue("$id", id.ToString("D"));
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            throw new HostNotFoundException(id);
+        }
+
+        return ReadHost(reader);
+    }
+
+    private static string RequireGroupPath(string groupPath)
+    {
+        var normalized = HostProfileRules.NormalizeGroupPath(groupPath);
+        if (normalized.Length == 0)
+        {
+            throw new HostValidationException(
+                [new HostValidationError("groupPath", "required")]);
+        }
+
+        return normalized;
+    }
+}

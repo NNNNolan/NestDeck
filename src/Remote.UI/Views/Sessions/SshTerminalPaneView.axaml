@@ -7,168 +7,365 @@
              x:Class="Remote.UI.Views.Sessions.SshTerminalPaneView"
              x:DataType="vm:SshTerminalPaneViewModel"
              ClipToBounds="True">
-  <Grid RowDefinitions="Auto,*,Auto">
-    <Grid x:Name="PaneHeader"
-          IsVisible="{Binding IsHeaderVisible}"
-          Height="42"
-          RowDefinitions="*,1"
-          Background="{DynamicResource TitleGlass}">
-      <Grid ColumnDefinitions="Auto,Auto,*,Auto"
-            ColumnSpacing="8"
-            Margin="13,0,6,0">
-        <Ellipse Width="7"
-                 Height="7"
-                 Fill="{DynamicResource Accent}"
-                 VerticalAlignment="Center" />
+  <UserControl.Styles>
+    <Style Selector="arc|Button.completion-row">
+      <Setter Property="Padding" Value="8,0" />
+      <Setter Property="MinHeight" Value="37" />
+    </Style>
+    <Style Selector="arc|Button.completion-row.active">
+      <Setter Property="Background" Value="{DynamicResource AccentWash}" />
+      <Setter Property="Foreground" Value="{DynamicResource TerminalInk}" />
+    </Style>
+  </UserControl.Styles>
 
-        <TextBlock Grid.Column="1"
-                   Text="{Binding Name}"
-                   FontSize="{DynamicResource UiFontSize13}"
-                   FontWeight="SemiBold"
-                   Foreground="{DynamicResource Ink}"
-                   TextTrimming="CharacterEllipsis"
-                   VerticalAlignment="Center" />
+  <Border Background="{DynamicResource TerminalSurface}"
+          BorderBrush="{DynamicResource GlassEdge}"
+          BorderThickness="1"
+          CornerRadius="10"
+          ClipToBounds="True">
+    <Grid RowDefinitions="Auto,*,Auto">
+      <Grid x:Name="PaneHeader"
+            IsVisible="{Binding IsHeaderVisible}"
+            Height="35"
+            RowDefinitions="*,1"
+            Background="{DynamicResource TitleGlass}">
+        <Grid ColumnDefinitions="Auto,Auto,*,Auto"
+              ColumnSpacing="7"
+              Margin="11,0,5,0">
+          <Grid Width="8"
+                Height="8"
+                VerticalAlignment="Center"
+                IsHitTestVisible="False">
+            <Ellipse Width="7"
+                     Height="7"
+                     Fill="{DynamicResource Success}"
+                     IsVisible="{Binding IsConnected}" />
+            <Ellipse Width="6"
+                     Height="6"
+                     Fill="{DynamicResource Muted}"
+                     Opacity="0.55"
+                     IsVisible="{Binding !IsConnected}" />
+          </Grid>
 
-        <TextBlock Grid.Column="2"
-                   Text="{Binding Endpoint}"
-                   FontSize="{DynamicResource UiFontSize12}"
-                   Foreground="{DynamicResource Muted}"
-                   TextTrimming="CharacterEllipsis"
-                   VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1"
+                     Text="{Binding Name}"
+                     FontFamily="{DynamicResource TerminalFontFamily}"
+                     FontSize="{DynamicResource UiFontSize10}"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource TerminalInk}"
+                     TextTrimming="CharacterEllipsis"
+                     VerticalAlignment="Center" />
 
-        <arc:Button Grid.Column="3"
+          <TextBlock Grid.Column="2"
+                     Text="{Binding Endpoint}"
+                     FontFamily="{DynamicResource TerminalFontFamily}"
+                     FontSize="{DynamicResource UiFontSize10}"
+                     Foreground="{DynamicResource TerminalMuted}"
+                     TextTrimming="CharacterEllipsis"
+                     VerticalAlignment="Center" />
+
+          <arc:Button Grid.Column="3"
+                      Variant="Ghost"
+                      Size="Small"
+                      Width="24"
+                      Height="24"
+                      MinWidth="0"
+                      MinHeight="0"
+                      Padding="0"
+                      VerticalAlignment="Center"
+                      IsEnabled="{Binding !IsClosing}"
+                      Command="{Binding CloseCommand}"
+                      AutomationProperties.Name="{Binding CloseAccessibleName}"
+                      ToolTip.Tip="{res:Loc Key=CloseTerminalAction}">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.X}" Size="12" />
+          </arc:Button>
+        </Grid>
+        <Border Grid.Row="1" Background="{DynamicResource Hairline}" />
+        <Border x:Name="ActiveIndicator"
+                Grid.Row="1"
+                Background="{DynamicResource Accent}"
+                IsVisible="{Binding IsActive}" />
+      </Grid>
+
+      <Grid Grid.Row="1">
+        <terminal:TerminalView x:Name="Terminal"
+                               Snapshot="{Binding Snapshot}"
+                               FontFamily="{DynamicResource TerminalFontFamily}"
+                               FontSize="{DynamicResource TerminalFontSize}"
+                               LineHeight="1.22"
+                               Padding="16"
+                               OpacityMask="White"
+                               CursorBlink="Never"
+                               TextBlink="False"
+                               UnfocusedCursorStyle="Hollow"
+                               AutomationProperties.Name="{Binding AccessibleName}" />
+        <arc:Button x:Name="InlineTaskButton"
+                    IsVisible="False"
                     Variant="Ghost"
                     Size="Small"
-                    Width="28"
-                    Height="28"
+                    Width="22"
+                    Height="22"
                     MinWidth="0"
                     MinHeight="0"
                     Padding="0"
-                    VerticalAlignment="Center"
-                    IsEnabled="{Binding !IsClosing}"
-                    Command="{Binding CloseCommand}"
-                    AutomationProperties.Name="{Binding CloseAccessibleName}"
-                    ToolTip.Tip="{res:Loc Key=CloseTerminalAction}">
-          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.X}" Size="13" />
-        </arc:Button>
-      </Grid>
-      <Border Grid.Row="1" Background="{DynamicResource Hairline}" />
-      <Border x:Name="ActiveIndicator"
-              Grid.Row="1"
-              Background="{DynamicResource Accent}"
-              IsVisible="{Binding IsActive}" />
-    </Grid>
-
-    <Grid Grid.Row="1">
-      <terminal:TerminalView x:Name="Terminal"
-                             Snapshot="{Binding Snapshot}"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Top"
+                    AutomationProperties.Name="{res:Loc Key=AiSshInlineTaskGenerate}"
+                    ToolTip.Tip="{res:Loc Key=AiSshInlineTaskGenerate}"
+                    Click="OnInlineTaskButtonClick">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Sparkles}" Size="12" />
+          <arc:Popover.Attach>
+            <arc:Popover x:Name="InlineTaskPopover"
+                         Placement="Bottom"
+                         Alignment="Start"
+                         Offset="7"
+                         HasShadow="True">
+              <Grid Width="324"
+                    RowDefinitions="Auto,Auto,Auto">
+                <Grid Height="28"
+                      ColumnDefinitions="Auto,Auto,*,Auto"
+                      ColumnSpacing="7">
+                  <Border Width="26"
+                          Height="26"
+                          CornerRadius="8"
+                          Background="{DynamicResource AccentWash}">
+                    <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Sparkles}"
+                                  Size="13"
+                                  Foreground="{DynamicResource Accent}" />
+                  </Border>
+                  <TextBlock Grid.Column="1"
+                             Text="{res:Loc Key=AiSshInlineTaskGenerate}"
+                             FontSize="{DynamicResource UiFontSize11}"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource TerminalInk}"
+                             VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2"
+                             Text="{Binding Endpoint}"
                              FontFamily="{DynamicResource TerminalFontFamily}"
-                             FontSize="{DynamicResource TerminalFontSize}"
-                             LineHeight="1.22"
-                             Padding="16"
-                             OpacityMask="White"
-                             CursorBlink="Never"
-                             TextBlink="False"
-                             UnfocusedCursorStyle="Hollow"
-                             AutomationProperties.Name="{Binding AccessibleName}" />
-      <arc:Button x:Name="InlineTaskButton"
-                  IsVisible="False"
-                  Variant="Ghost"
-                  Size="Small"
-                  Width="22"
-                  Height="22"
-                  MinWidth="0"
-                  MinHeight="0"
-                  Padding="0"
-                  HorizontalAlignment="Left"
-                  VerticalAlignment="Top"
-                  AutomationProperties.Name="{res:Loc Key=AiSshInlineTaskGenerate}"
-                  ToolTip.Tip="{res:Loc Key=AiSshInlineTaskGenerate}"
-                  Click="OnInlineTaskButtonClick">
-        <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Sparkles}" Size="12" />
-        <arc:Popover.Attach>
-          <arc:Popover x:Name="InlineTaskPopover"
-                       Placement="Top"
-                       Alignment="Start"
-                       Offset="7"
-                       HasShadow="True">
-            <StackPanel Width="324"
-                        Spacing="10">
-              <arc:Input x:Name="InlineTaskInput"
-                         Size="Small"
-                         Placeholder="{res:Loc Key=AiSshInlineTaskPlaceholder}"
-                         AutomationProperties.Name="{res:Loc Key=AiSshInlineTaskPlaceholder}"
-                         KeyDown="OnInlineTaskInputKeyDown" />
-              <StackPanel Orientation="Horizontal"
-                          HorizontalAlignment="Right"
-                          Spacing="8">
-                <arc:Button Variant="Ghost"
-                            Size="Small"
-                            Content="{res:Loc Key=Cancel}"
-                            Click="OnInlineTaskCancelClick" />
-                <arc:Button x:Name="InlineTaskSubmitButton"
-                            Variant="Primary"
-                            Size="Small"
-                            Content="{res:Loc Key=AiSshInlineTaskSubmit}"
-                            Click="OnInlineTaskSubmitClick" />
-              </StackPanel>
-            </StackPanel>
-          </arc:Popover>
-        </arc:Popover.Attach>
-      </arc:Button>
-      <arc:GlassCard x:Name="CompletionPanel"
-                     IsVisible="False"
-                     MaxWidth="360"
-                     MaxHeight="240"
-                     Margin="0"
-                     Padding="4"
-                     HorizontalAlignment="Left"
-                     VerticalAlignment="Top">
-        <Grid RowDefinitions="Auto,*,Auto">
-          <arc:Button x:Name="CompletionBackButton" IsVisible="False" Focusable="False"
-                      Variant="Ghost" Size="Small" HorizontalContentAlignment="Left"
-                      Click="OnCompletionBackClick">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowLeft}" Size="14" />
-              <TextBlock x:Name="CompletionBranchLabel" TextTrimming="CharacterEllipsis" />
-            </StackPanel>
-          </arc:Button>
-          <ScrollViewer x:Name="CompletionScrollViewer" Grid.Row="1">
-            <StackPanel x:Name="CompletionRows" Spacing="2" />
-          </ScrollViewer>
-          <TextBlock x:Name="CompletionTranslationStatus" Grid.Row="2" IsVisible="False"
-                     Margin="4,2" Foreground="{DynamicResource Amber}"
-                     FontSize="{DynamicResource UiFontSize11}" TextWrapping="Wrap" />
-        </Grid>
-      </arc:GlassCard>
-      <TextBlock x:Name="InlineCompletionStatus" IsVisible="False" IsHitTestVisible="False"
-                 VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="16,0,16,3"
-                 Foreground="{DynamicResource Muted}" FontSize="{DynamicResource UiFontSize11}" />
-    </Grid>
-    <Grid x:Name="InlineTaskActions" Grid.Row="2" IsVisible="False"
-          HorizontalAlignment="Left" VerticalAlignment="Top"
-          ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
-      <Grid.RenderTransform>
-        <TranslateTransform X="16" />
-      </Grid.RenderTransform>
-      <Grid VerticalAlignment="Center" IsHitTestVisible="False">
-        <arc:ProgressRing x:Name="InlineTaskProgress" Size="Small" Width="14" Height="14"
-                          IsVisible="False" />
-        <TextBlock x:Name="InlineTaskReturnGlyph" IsVisible="False" Text="↵"
-                   Foreground="{DynamicResource Accent}" />
-        <arc:ArcGlyph x:Name="InlineTaskStatusGlyph" Data="{x:Static arc:ArcIcons.Sparkles}"
-                      Size="13" Foreground="{DynamicResource Accent}" />
+                             FontSize="9"
+                             Foreground="{DynamicResource TerminalMuted}"
+                             TextTrimming="CharacterEllipsis"
+                             VerticalAlignment="Center" />
+                  <arc:Button x:Name="InlineTaskCloseButton"
+                              Grid.Column="3"
+                              Variant="Ghost"
+                              Size="Small"
+                              Width="22"
+                              Height="22"
+                              MinWidth="0"
+                              MinHeight="0"
+                              Padding="0"
+                              AutomationProperties.Name="{res:Loc Key=Close}"
+                              Click="OnInlineTaskCancelClick">
+                    <arc:ArcGlyph Data="{x:Static arc:ArcIcons.X}" Size="11" />
+                  </arc:Button>
+                </Grid>
+                <arc:Input x:Name="InlineTaskInput"
+                           Grid.Row="1"
+                           Margin="0,9,0,0"
+                           Size="Small"
+                           Placeholder="{res:Loc Key=AiSshInlineTaskPlaceholder}"
+                           AutomationProperties.Name="{res:Loc Key=AiSshInlineTaskPlaceholder}"
+                           KeyDown="OnInlineTaskInputKeyDown" />
+                <Border Grid.Row="2"
+                        Margin="0,9,0,0"
+                        Padding="0,9,0,0"
+                        BorderBrush="{DynamicResource Hairline}"
+                        BorderThickness="0,1,0,0">
+                  <StackPanel Orientation="Horizontal"
+                              HorizontalAlignment="Right"
+                              Spacing="8">
+                    <arc:Button x:Name="InlineTaskCancelButton"
+                                Variant="Ghost"
+                                Size="Small"
+                                Content="{res:Loc Key=Cancel}"
+                                Click="OnInlineTaskCancelClick" />
+                    <arc:Button x:Name="InlineTaskSubmitButton"
+                                Variant="Primary"
+                                Size="Small"
+                                Content="{res:Loc Key=AiSshInlineTaskSubmit}"
+                                Click="OnInlineTaskSubmitClick" />
+                  </StackPanel>
+                </Border>
+              </Grid>
+            </arc:Popover>
+          </arc:Popover.Attach>
+        </arc:Button>
+        <arc:GlassCard x:Name="CompletionPanel"
+                       IsVisible="False"
+                       MaxWidth="360"
+                       MaxHeight="300"
+                       Margin="0"
+                       Padding="6"
+                       CornerRadius="14"
+                       BorderBrush="{DynamicResource GlassEdge}"
+                       BorderThickness="1"
+                       HorizontalAlignment="Left"
+                       VerticalAlignment="Top"
+                       arc:GlassBackdrop.Mode="Native">
+          <Grid RowDefinitions="Auto,*,Auto,Auto">
+            <Grid Height="34"
+                  Margin="3,0,2,0"
+                  ColumnDefinitions="Auto,Auto,*,Auto"
+                  ColumnSpacing="6">
+              <arc:Button x:Name="CompletionBackButton"
+                          IsVisible="False"
+                          Focusable="False"
+                          Variant="Ghost"
+                          Size="Small"
+                          Width="20"
+                          Height="20"
+                          MinWidth="0"
+                          MinHeight="0"
+                          Padding="0"
+                          VerticalAlignment="Center"
+                          Click="OnCompletionBackClick">
+                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowLeft}" Size="12" />
+              </arc:Button>
+              <arc:ArcGlyph Grid.Column="1"
+                            Data="{x:Static arc:ArcIcons.Terminal}"
+                            Size="11"
+                            Foreground="{DynamicResource TerminalMuted}"
+                            Opacity="0.62"
+                            VerticalAlignment="Center" />
+              <TextBlock x:Name="CompletionBranchLabel"
+                         Grid.Column="2"
+                         FontFamily="{DynamicResource TerminalFontFamily}"
+                         FontSize="{DynamicResource UiFontSize10}"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource TerminalMuted}"
+                         TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center" />
+              <TextBlock x:Name="CompletionCount"
+                         Grid.Column="3"
+                         FontSize="9"
+                         Foreground="{DynamicResource TerminalMuted}"
+                         Opacity="0.72"
+                         VerticalAlignment="Center" />
+            </Grid>
+            <ScrollViewer x:Name="CompletionScrollViewer"
+                          Grid.Row="1"
+                          Margin="0,2,0,0">
+              <StackPanel x:Name="CompletionRows" Spacing="2" />
+            </ScrollViewer>
+            <TextBlock x:Name="CompletionTranslationStatus"
+                       Grid.Row="2"
+                       IsVisible="False"
+                       Margin="5,4,5,0"
+                       Foreground="{DynamicResource Amber}"
+                       FontSize="{DynamicResource UiFontSize10}"
+                       TextWrapping="Wrap" />
+            <Border Grid.Row="3"
+                    Margin="3,4,3,0"
+                    Padding="5,4,0,0"
+                    BorderBrush="{DynamicResource Hairline}"
+                    BorderThickness="0,1,0,0">
+              <Grid ColumnDefinitions="Auto,*,Auto"
+                    ColumnSpacing="7">
+                <StackPanel Orientation="Horizontal"
+                            Spacing="4">
+                  <TextBlock Text="↑↓"
+                             FontSize="9"
+                             Foreground="{DynamicResource TerminalMuted}" />
+                  <TextBlock Text="Tab"
+                             FontFamily="{DynamicResource TerminalFontFamily}"
+                             FontSize="9"
+                             Foreground="{DynamicResource TerminalMuted}" />
+                </StackPanel>
+                <TextBlock Grid.Column="2"
+                           Text="Esc"
+                           FontFamily="{DynamicResource TerminalFontFamily}"
+                           FontSize="9"
+                           Foreground="{DynamicResource TerminalMuted}" />
+              </Grid>
+            </Border>
+          </Grid>
+        </arc:GlassCard>
+        <TextBlock x:Name="InlineCompletionStatus"
+                   IsVisible="False"
+                   IsHitTestVisible="False"
+                   VerticalAlignment="Bottom"
+                   HorizontalAlignment="Right"
+                   Margin="16,0,16,3"
+                   Foreground="{DynamicResource TerminalMuted}"
+                   FontSize="{DynamicResource UiFontSize10}" />
       </Grid>
-      <TextBlock x:Name="InlineTaskStatus" Grid.Column="1"
-                 Foreground="{DynamicResource Muted}" FontSize="{DynamicResource UiFontSize12}"
-                 VerticalAlignment="Center" TextWrapping="Wrap" IsHitTestVisible="False" />
-      <arc:Button x:Name="InlineTaskContinueButton" Grid.Column="2" IsVisible="False"
-                  Variant="Secondary" Size="Small" Content="{res:Loc Key=AiSshInlineTaskContinue}"
-                  Click="OnInlineTaskContinueClick" />
-      <arc:Button x:Name="InlineTaskStopButton" Grid.Column="3"
-                  Variant="Ghost" Size="Small" Height="20" MinHeight="0" MinWidth="0" Padding="5,0"
-                  Content="{res:Loc Key=AiSshInlineTaskStop}"
-                  Click="OnInlineTaskStopClick" />
+      <Grid x:Name="InlineTaskActions"
+            Grid.Row="2"
+            IsVisible="False"
+            HorizontalAlignment="Left"
+            VerticalAlignment="Top">
+        <Grid.RenderTransform>
+          <TranslateTransform X="16" />
+        </Grid.RenderTransform>
+        <Border Padding="6,0"
+                CornerRadius="8"
+                Background="{DynamicResource Surface}"
+                BorderBrush="{DynamicResource GlassEdge}"
+                BorderThickness="1">
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto"
+                ColumnSpacing="6">
+            <Border Width="18"
+                    Height="18"
+                    CornerRadius="5"
+                    Background="{DynamicResource AccentWash}"
+                    VerticalAlignment="Center"
+                    IsHitTestVisible="False">
+              <Grid>
+                <arc:ProgressRing x:Name="InlineTaskProgress"
+                                  Size="Small"
+                                  Width="12"
+                                  Height="12"
+                                  IsVisible="False" />
+                <TextBlock x:Name="InlineTaskReturnGlyph"
+                           IsVisible="False"
+                           Text="↵"
+                           FontSize="{DynamicResource UiFontSize10}"
+                           Foreground="{DynamicResource Accent}"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center" />
+                <arc:ArcGlyph x:Name="InlineTaskStatusGlyph"
+                              Data="{x:Static arc:ArcIcons.Sparkles}"
+                              Size="11"
+                              Foreground="{DynamicResource Accent}" />
+              </Grid>
+            </Border>
+            <TextBlock x:Name="InlineTaskStatus"
+                       Grid.Column="1"
+                       Foreground="{DynamicResource TerminalMuted}"
+                       FontSize="{DynamicResource UiFontSize11}"
+                       VerticalAlignment="Center"
+                       TextWrapping="Wrap"
+                       IsHitTestVisible="False" />
+            <arc:Button x:Name="InlineTaskContinueButton"
+                        Grid.Column="2"
+                        IsVisible="False"
+                        Variant="Secondary"
+                        Size="Small"
+                        Height="18"
+                        MinHeight="0"
+                        Padding="5,0"
+                        Content="{res:Loc Key=AiSshInlineTaskContinue}"
+                        Click="OnInlineTaskContinueClick" />
+            <arc:Button x:Name="InlineTaskStopButton"
+                        Grid.Column="3"
+                        Variant="Ghost"
+                        Size="Small"
+                        Height="18"
+                        MinHeight="0"
+                        MinWidth="0"
+                        Padding="4,0"
+                        Content="{res:Loc Key=AiSshInlineTaskStop}"
+                        Click="OnInlineTaskStopClick" />
+          </Grid>
+        </Border>
+      </Grid>
+      <Border Grid.RowSpan="3"
+              Margin="1"
+              BorderBrush="{DynamicResource GlassLip}"
+              BorderThickness="1"
+              CornerRadius="9"
+              IsHitTestVisible="False" />
     </Grid>
-  </Grid>
+  </Border>
 </UserControl>

@@ -7,64 +7,100 @@
              x:Class="Remote.UI.Views.Sessions.RdpSessionView"
              x:DataType="vm:RdpSessionTabViewModel"
              ClipToBounds="True"
-             Background="#FF000000">
-  <Grid>
+             Background="Transparent">
+  <Grid x:Name="RdpLayout" RowDefinitions="*,Auto">
     <views:RdpViewportView x:Name="Viewport"
+                           Background="#FF000000"
                            DataContext="{Binding}" />
 
     <Border x:Name="RdpStatusSurface"
             IsVisible="{Binding IsStatusVisible}"
             Background="{DynamicResource OpaqueFallback}">
-      <StackPanel Width="390"
-                  Spacing="12"
-                  HorizontalAlignment="Center"
-                  VerticalAlignment="Center">
-        <Border Width="42"
-                Height="42"
-                CornerRadius="10"
-                Background="{DynamicResource AccentWash}"
-                HorizontalAlignment="Left">
-          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Monitor}"
-                        Size="21"
-                        Foreground="{DynamicResource Accent}" />
-        </Border>
-        <TextBlock x:Name="RdpStatusTitle"
-                   Text="{Binding StatusTitle}"
-                   FontSize="{DynamicResource UiFontSize22}"
-                   FontWeight="SemiBold"
-                   Foreground="{DynamicResource Ink}"
-                   TextWrapping="Wrap" />
-        <TextBlock x:Name="RdpStatusDescription"
-                   Text="{Binding StatusDescription}"
-                   FontSize="{DynamicResource UiFontSize13}"
-                   Foreground="{DynamicResource Muted}"
-                   TextWrapping="Wrap" />
-        <arc:ProgressRing IsIndeterminate="True"
-                          IsVisible="{Binding IsBusy}"
-                          HorizontalAlignment="Left" />
-        <StackPanel Orientation="Horizontal"
-                    Spacing="8">
-          <arc:Button Variant="Secondary"
-                      Content="{res:Loc Key=Cancel}"
-                      IsVisible="{Binding CanCancel}"
-                      Command="{Binding CancelConnectionCommand}" />
-          <arc:Button Content="{res:Loc Key=Reconnect}"
-                      IsVisible="{Binding CanReconnect}"
-                      Command="{Binding ReconnectCommand}" />
+      <arc:GlassCard Width="448"
+                     Padding="24"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Center"
+                     CornerRadius="16"
+                     arc:GlassBackdrop.Mode="Native">
+        <StackPanel Spacing="12">
+          <Border Width="42"
+                  Height="42"
+                  CornerRadius="10"
+                  Background="{DynamicResource AccentWash}"
+                  HorizontalAlignment="Left">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Monitor}"
+                          Size="21"
+                          Foreground="{DynamicResource Accent}" />
+          </Border>
+          <TextBlock x:Name="RdpStatusTitle"
+                     Text="{Binding StatusTitle}"
+                     FontSize="{DynamicResource UiFontSize22}"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource Ink}"
+                     TextWrapping="Wrap" />
+          <TextBlock x:Name="RdpStatusDescription"
+                     Text="{Binding StatusDescription}"
+                     FontSize="{DynamicResource UiFontSize13}"
+                     Foreground="{DynamicResource Muted}"
+                     TextWrapping="Wrap" />
+          <arc:ProgressRing IsIndeterminate="True"
+                            IsVisible="{Binding IsBusy}"
+                            HorizontalAlignment="Left" />
+          <StackPanel Orientation="Horizontal"
+                      Spacing="8">
+            <arc:Button Variant="Secondary"
+                        Content="{res:Loc Key=Cancel}"
+                        IsVisible="{Binding CanCancel}"
+                        Command="{Binding CancelConnectionCommand}" />
+            <arc:Button Content="{res:Loc Key=Reconnect}"
+                        IsVisible="{Binding CanReconnect}"
+                        Command="{Binding ReconnectCommand}" />
+          </StackPanel>
         </StackPanel>
+      </arc:GlassCard>
+    </Border>
+
+    <Border x:Name="RdpFrameHud"
+            IsVisible="{Binding HasRemoteFrame}"
+            IsHitTestVisible="False"
+            Margin="16"
+            Padding="8,5"
+            HorizontalAlignment="Left"
+            VerticalAlignment="Bottom"
+            Background="{DynamicResource TerminalSurface}"
+            BorderBrush="{DynamicResource GlassEdge}"
+            BorderThickness="1"
+            CornerRadius="8">
+      <StackPanel Orientation="Horizontal"
+                  Spacing="6">
+        <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Monitor}"
+                      Size="12"
+                      Foreground="{DynamicResource Accent}" />
+        <TextBlock Text="{Binding FrameWidth}"
+                   FontFamily="{DynamicResource TerminalFontFamily}"
+                   FontSize="{DynamicResource UiFontSize10}"
+                   Foreground="{DynamicResource TerminalInk}" />
+        <TextBlock Text="×"
+                   FontFamily="{DynamicResource TerminalFontFamily}"
+                   FontSize="{DynamicResource UiFontSize10}"
+                   Foreground="{DynamicResource TerminalMuted}" />
+        <TextBlock Text="{Binding FrameHeight}"
+                   FontFamily="{DynamicResource TerminalFontFamily}"
+                   FontSize="{DynamicResource UiFontSize10}"
+                   Foreground="{DynamicResource TerminalInk}" />
       </StackPanel>
     </Border>
 
     <Border IsVisible="{Binding HasNotice}"
             MaxWidth="440"
-            Margin="14"
-            Padding="12,9"
+            Margin="16"
+            Padding="12,10"
             HorizontalAlignment="Right"
             VerticalAlignment="Top"
             Background="{DynamicResource Raised}"
             BorderBrush="{DynamicResource Line}"
             BorderThickness="1"
-            CornerRadius="8">
+            CornerRadius="10">
       <Grid ColumnDefinitions="*,Auto"
             ColumnSpacing="10">
         <TextBlock Text="{Binding Notice}"
@@ -85,6 +121,52 @@
       </Grid>
     </Border>
 
-    <views:RdpConnectionInteractionView DataContext="{Binding Interaction}" />
+    <Border x:Name="RdpStatusRail"
+            Grid.Row="1"
+            Height="28"
+            Padding="12,0"
+            IsHitTestVisible="False"
+            VerticalAlignment="Bottom"
+            Background="{DynamicResource Raised}"
+            BorderBrush="{DynamicResource GlassEdge}"
+            BorderThickness="0,1,0,0">
+      <Grid ColumnDefinitions="Auto,Auto,*,Auto"
+            ColumnSpacing="7">
+        <Grid Width="7"
+              Height="7"
+              VerticalAlignment="Center">
+          <Ellipse Width="6"
+                   Height="6"
+                   Fill="{DynamicResource Success}"
+                   IsVisible="{Binding IsConnected}" />
+          <Ellipse Width="5"
+                   Height="5"
+                   Fill="{DynamicResource Muted}"
+                   Opacity="0.55"
+                   IsVisible="{Binding !IsConnected}" />
+        </Grid>
+        <TextBlock Grid.Column="1"
+                   Text="RDP"
+                   FontSize="9"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource Muted}"
+                   VerticalAlignment="Center" />
+        <TextBlock Grid.Column="2"
+                   Text="{Binding Endpoint}"
+                   FontFamily="{DynamicResource TerminalFontFamily}"
+                   FontSize="{DynamicResource UiFontSize10}"
+                   Foreground="{DynamicResource Ink}"
+                   TextTrimming="CharacterEllipsis"
+                   VerticalAlignment="Center" />
+        <TextBlock Grid.Column="3"
+                   Text="{Binding StateLabel}"
+                   FontSize="9"
+                   Foreground="{DynamicResource Muted}"
+                   VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+
+    <views:RdpConnectionInteractionView Grid.RowSpan="2"
+                                         DataContext="{Binding Interaction}" />
   </Grid>
 </UserControl>

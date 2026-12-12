@@ -263,6 +263,29 @@
   <data name="ImportHosts" xml:space="preserve"><value>Import hosts</value></data>
   <data name="ImportUnavailable" xml:space="preserve"><value>Import is unavailable in this build</value></data>
   <data name="NewHost" xml:space="preserve"><value>New host</value></data>
+  <data name="ManageGroups" xml:space="preserve"><value>Manage groups</value></data>
+  <data name="SelectHosts" xml:space="preserve"><value>Select hosts</value></data>
+  <data name="SelectHost" xml:space="preserve"><value>Select {0}</value></data>
+  <data name="SelectedHostCount" xml:space="preserve"><value>{0} selected</value></data>
+  <data name="SelectAllHosts" xml:space="preserve"><value>Select all</value></data>
+  <data name="ClearSelection" xml:space="preserve"><value>Clear selection</value></data>
+  <data name="MoveToGroup" xml:space="preserve"><value>Move to group</value></data>
+  <data name="MoveHostsError" xml:space="preserve"><value>The selected hosts could not be moved.</value></data>
+  <data name="DeleteSelectedHosts" xml:space="preserve"><value>Delete selected</value></data>
+  <data name="CancelSelection" xml:space="preserve"><value>Cancel selection</value></data>
+  <data name="CreateGroup" xml:space="preserve"><value>Create group</value></data>
+  <data name="CreateGroupTitle" xml:space="preserve"><value>Create group</value></data>
+  <data name="DeleteGroupNamed" xml:space="preserve"><value>Delete group {0}</value></data>
+  <data name="DeleteGroupTitle" xml:space="preserve"><value>Delete {0}?</value></data>
+  <data name="DeleteGroupDescription" xml:space="preserve"><value>The group and its subgroups will be removed. Their hosts stay in the library and move to no group.</value></data>
+  <data name="GroupCreateFailed" xml:space="preserve"><value>The group could not be created.</value></data>
+  <data name="GroupDeleteFailed" xml:space="preserve"><value>The group could not be deleted.</value></data>
+  <data name="GroupNotFound" xml:space="preserve"><value>The selected group was deleted or no longer exists. The group list was refreshed.</value></data>
+  <data name="DeleteSelectedHostsTitle" xml:space="preserve"><value>Delete {0} hosts?</value></data>
+  <data name="DeleteSelectedHostsDescription" xml:space="preserve"><value>The selected host profiles will be removed. This cannot be undone.</value></data>
+  <data name="DeleteSelectedHostsSessionsImpact" xml:space="preserve"><value>Active sessions for the selected hosts will be closed before deletion.</value></data>
+  <data name="DeleteSelectedConflict" xml:space="preserve"><value>Deleted {0} hosts. {1} hosts changed outside this window and were not deleted. The list and selection were refreshed. Confirm and retry.</value></data>
+  <data name="DeleteSelectedPartial" xml:space="preserve"><value>Deleted {0} hosts. {1} had revision conflicts and {2} could not be deleted. The list and selection were refreshed.</value></data>
   <data name="HostGroups" xml:space="preserve"><value>Host groups</value></data>
   <data name="AllHosts" xml:space="preserve"><value>All</value></data>
   <data name="GroupWithCount" xml:space="preserve"><value>{0} {1}</value></data>
@@ -309,6 +332,7 @@
   <data name="DeleteSessionsError" xml:space="preserve"><value>The host was not deleted. Some sessions could not be closed. {0}</value></data>
   <data name="DeleteSessionsRemaining" xml:space="preserve"><value>The host was not deleted. Some sessions are still open.</value></data>
   <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Create" xml:space="preserve"><value>Create</value></data>
   <data name="Reload" xml:space="preserve"><value>Reload</value></data>
   <data name="Save" xml:space="preserve"><value>Save</value></data>
   <data name="CreateHostTitle" xml:space="preserve"><value>New host</value></data>
@@ -750,13 +774,6 @@
   <data name="ImportReasonFormatUnknown" xml:space="preserve"><value>The import format is not recognized</value></data>
   <data name="ImportReasonInvalidRecord" xml:space="preserve"><value>The bookmark record is invalid</value></data>
   <data name="ImportReasonNeedsReview" xml:space="preserve"><value>This record needs review</value></data>
-  <data name="ImportReasonDatabaseLocked" xml:space="preserve"><value>The 1Remote database is in use. Close 1Remote and retry, or use a consistent non-WAL backup or the official JSON export.</value></data>
-  <data name="ImportReasonDatabaseSidecar" xml:space="preserve"><value>WAL, shared-memory, or rollback files were found. Use a consistent non-WAL backup or the official JSON export.</value></data>
-  <data name="ImportReasonDatabaseNotPlain" xml:space="preserve"><value>The file is not a readable unencrypted SQLite database. Use a consistent non-WAL backup or the official JSON export.</value></data>
-  <data name="ImportReasonDatabaseSchema" xml:space="preserve"><value>This 1Remote database schema is not supported.</value></data>
-  <data name="ImportReasonDatabaseLegacySchema" xml:space="preserve"><value>This is a legacy 1Remote database. Use the official JSON export.</value></data>
-  <data name="ImportReasonDatabaseChanged" xml:space="preserve"><value>The source database changed during import. Select it again.</value></data>
-  <data name="ImportReasonDatabaseSecret" xml:space="preserve"><value>Credential or key fields are encrypted in the database. Bind them again on the target.</value></data>
   <data name="ImportReasonSystemEncoding" xml:space="preserve"><value>Read using the system text encoding. Check names and groups.</value></data>
   <data name="ImportReasonUnsupportedEncoding" xml:space="preserve"><value>The file has an unsupported or invalid text encoding.</value></data>
   <data name="ImportReasonSourceGroup" xml:space="preserve"><value>The source group is missing, invalid, duplicated or cyclic. Select the complete source directory and check its groups.</value></data>

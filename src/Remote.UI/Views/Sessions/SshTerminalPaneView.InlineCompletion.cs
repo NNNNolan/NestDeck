@@ -338,8 +338,13 @@ public partial class SshTerminalPaneView
 
             var cursor = frame.Cursor;
             var cells = context.CellBounds(cursor.Column, cursor.Row, suffix.Length);
+            if (Application.Current?.Resources["TerminalMuted"] is not IBrush muted)
+            {
+                return;
+            }
+
             var text = new FormattedText(suffix, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                new Typeface(owner.Terminal.FontFamily), owner.Terminal.FontSize, Brushes.Gray);
+                new Typeface(owner.Terminal.FontFamily), owner.Terminal.FontSize, muted);
             draw.DrawText(text, new Point(cells.X, cells.Y + Math.Max(0, (cells.Height - text.Height) / 2)));
         }
     }

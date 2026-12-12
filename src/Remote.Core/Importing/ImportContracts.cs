@@ -16,7 +16,9 @@ public enum ImportFormat
     FinalShell,
     Tabby,
     Netcatty,
-    OneRemoteSqlite
+    // Existing databases may still contain source bindings with this value.
+    // Keep its numeric value so those hosts can be loaded and deleted normally.
+    OneRemoteSqlite = 12
 }
 
 public enum ImportCandidateState

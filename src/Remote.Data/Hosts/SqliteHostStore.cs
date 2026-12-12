@@ -10,7 +10,8 @@ namespace Remote.Data.Hosts;
 
 public sealed partial class SqliteHostStore : IHostStore, IDisposable
 {
-    private const int SchemaVersion = 9;
+    private const int SchemaVersion = 10;
+    private const string HostGroupPathCollation = "RemoteHostGroupPathOrdinalIgnoreCase";
     private static readonly JsonSerializerOptions HostOptionsJson = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -603,6 +604,23 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                 await migrationCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
 
+            if (version < 10)
+            {
+                using var migrationCommand = connection.CreateCommand();
+                migrationCommand.Transaction = transaction;
+                migrationCommand.CommandText = $"""
+                    CREATE TABLE IF NOT EXISTS HostGroups (
+                        Path TEXT NOT NULL COLLATE {HostGroupPathCollation} PRIMARY KEY
+                    );
+                    """;
+                await migrationCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                await BackfillHostGroupsAsync(
+                        connection,
+                        transaction,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
             if (version < SchemaVersion)
             {
                 using var recordVersionCommand = connection.CreateCommand();
@@ -629,6 +647,9 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
     {
         var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        connection.CreateCollation(
+            HostGroupPathCollation,
+            (left, right) => StringComparer.OrdinalIgnoreCase.Compare(left, right));
 
         using var command = connection.CreateCommand();
         command.CommandText = "PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;";
@@ -774,6 +795,12 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
         HostProfile normalized,
         CancellationToken cancellationToken)
     {
+        await EnsureGroupPathAsync(
+                connection,
+                transaction,
+                normalized.GroupPath,
+                cancellationToken)
+            .ConfigureAwait(false);
         var nextRevision = normalized.Revision + 1;
         HashSet<SecretReference> previousReferences = normalized.Revision == 0
             ? []

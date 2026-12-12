@@ -154,7 +154,7 @@ public partial class HostLibraryView : UserControl
         _groupSelectionMade = false;
     }
 
-    private void OnHostEditorOpened(object? sender, EventArgs e)
+    private async void OnHostEditorOpened(object? sender, EventArgs e)
     {
         RestoreEditorSurface();
         RestorePageBlur();
@@ -163,9 +163,15 @@ public partial class HostLibraryView : UserControl
             new BlurEffect { Radius = 22 },
             BindingPriority.StyleTrigger);
 
+        var passwordLoad = _viewModel?.Editor?.LoadStoredLoginPasswordAsync();
         var surface = HostEditorDialog.Surface;
         if (surface is null)
         {
+            if (passwordLoad is not null)
+            {
+                await passwordLoad;
+            }
+
             return;
         }
 
@@ -184,6 +190,11 @@ public partial class HostLibraryView : UserControl
         _surfaceBorder = surface.Bind(
             TemplatedControl.BorderBrushProperty,
             new DynamicResourceExtension("Line"));
+
+        if (passwordLoad is not null)
+        {
+            await passwordLoad;
+        }
     }
 
     private void OnHostGroupComboboxLoaded(object? sender, RoutedEventArgs e)

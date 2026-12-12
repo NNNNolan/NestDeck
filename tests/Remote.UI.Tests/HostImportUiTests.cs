@@ -934,16 +934,38 @@ public sealed class HostImportUiTests
             HostImportPickRequest? request = null;
             importer.PickRequested += (_, args) => request = args;
             importer.OpenCommand.Execute(null);
-            importer.Sources
-                .Single(source => source.Name == "1Remote")
-                .ChooseCommand
-                .Execute(null);
+            var source = importer.Sources.Single(source => source.Name == "1Remote");
+            Assert.AreEqual(".json", source.Hint);
+            source.ChooseCommand.Execute(null);
 
             Assert.IsNotNull(request);
+            Assert.AreEqual(ImportFormat.OneRemoteJson, request.Format);
+            CollectionAssert.AreEqual(
+                new[] { "*.json" },
+                request.Patterns.ToArray());
             importer.CloseCommand.Execute(null);
             importer.OpenCommand.Execute(null);
             Assert.IsFalse(
                 importer.IsPickerResultCurrent(request!.Generation));
+            return Task.CompletedTask;
+        });
+    }
+
+    [TestMethod]
+    public async Task Picker_AutoDoesNotOfferLegacyOneRemoteDatabases()
+    {
+        await RunUiAsync(() =>
+        {
+            using var importer = new HostImportViewModel(_importService);
+            HostImportPickRequest? request = null;
+            importer.PickRequested += (_, args) => request = args;
+            importer.OpenCommand.Execute(null);
+            importer.ChooseAutoCommand.Execute(null);
+
+            Assert.IsNotNull(request);
+            CollectionAssert.Contains(request.Patterns.ToArray(), "*.json");
+            Assert.IsFalse(request.Patterns.Any(pattern =>
+                pattern is "*.db" or "*.sqlite"));
             return Task.CompletedTask;
         });
     }

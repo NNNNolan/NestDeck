@@ -154,8 +154,13 @@ public partial class SshSessionView : UserControl
         }
 
         var minimum = GetMinimumSize(_builtLayout);
-        LayoutHost.Width = Math.Max(minimum.Width, LayoutScroll.Bounds.Width);
-        LayoutHost.Height = Math.Max(minimum.Height, LayoutScroll.Bounds.Height);
+        var margin = LayoutHost.Margin;
+        LayoutHost.Width = Math.Max(
+            minimum.Width,
+            LayoutScroll.Bounds.Width - margin.Left - margin.Right);
+        LayoutHost.Height = Math.Max(
+            minimum.Height,
+            LayoutScroll.Bounds.Height - margin.Top - margin.Bottom);
     }
 
     private void AttachSession()

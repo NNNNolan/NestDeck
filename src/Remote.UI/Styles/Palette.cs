@@ -14,27 +14,40 @@ public static class Palette
 {
     private static readonly (string Key, string Light, string Dark, string[] Tokens)[] Colors =
     [
-        ("WindowTint", "#9EF4F9FC", "#AD111B26", []),
-        ("Canvas", "#17F4F9FD", "#171C2933", []),
-        ("Surface", "#8FF8FCFD", "#92283542", ["Surface"]),
-        ("Panel", "#4DEDF4F8", "#5B26333E", ["SurfaceMuted"]),
-        ("Raised", "#E8F8FAFC", "#EB293843", ["SurfaceRaised"]),
-        ("ImportGlass", "#90F1F7FC", "#8A405466", []),
-        ("Ink", "#1D303D", "#EDF3F6", ["Foreground"]),
-        ("Muted", "#506575", "#ADBFCA", ["TextMuted", "TextSecondary"]),
-        ("Line", "#738B9FAA", "#667E97A6", ["Border"]),
-        ("Hairline", "#47839CA8", "#477C939F", ["BorderSubtle"]),
-        ("Accent", "#176D64", "#8DE0C1", ["Accent", "Success", "Series1"]),
-        ("AccentWash", "#ABDAECE5", "#9630524F", ["AccentSubtle", "SuccessSubtle"]),
-        ("AccentInk", "#FFFFFF", "#102C29", ["AccentForeground"]),
-        ("Blue", "#386D9B", "#8EC4E6", ["Series2"]),
-        ("Amber", "#8D601F", "#E4BC81", ["Warning", "Series4"]),
-        ("Lavender", "#755791", "#C6B1E1", ["Series3"]),
-        ("RailGlass", "#61DDEEF5", "#66212D38", []),
-        ("HostGlass", "#54EBF3F6", "#6324323C", []),
-        ("FileGlass", "#70F0F6FA", "#6F27333D", []),
-        ("TitleGlass", "#63EAF2F8", "#63202F3A", []),
-        ("OpaqueFallback", "#EAF1F5", "#202C36", [])
+        ("WindowTint", "#ABF8FAFC", "#A8191A1E", []),
+        ("Canvas", "#12FFFFFF", "#12000000", []),
+        ("Surface", "#94FFFFFF", "#B0242529", ["Surface"]),
+        ("Panel", "#57FFFFFF", "#66242529", ["SurfaceMuted"]),
+        ("Raised", "#EDFAFBFD", "#F2242529", ["SurfaceRaised"]),
+        ("ImportGlass", "#94FFFFFF", "#AB242529", []),
+        ("Ink", "#1D1D1F", "#F5F5F7", ["Foreground"]),
+        ("Muted", "#6E6E73", "#A1A1A6", ["TextMuted", "TextSecondary"]),
+        ("Line", "#16323943", "#1BFFFFFF", ["Border"]),
+        ("Hairline", "#10323943", "#11FFFFFF", ["BorderSubtle"]),
+        ("Accent", "#007AFF", "#0A84FF", ["Accent", "ControlOn", "Series1"]),
+        ("AccentStrong", "#0066D6", "#409CFF", ["AccentStrong"]),
+        ("AccentWash", "#16007AFF", "#1F0A84FF", ["AccentSubtle"]),
+        ("AccentInk", "#FFFFFF", "#FFFFFF", ["AccentForeground"]),
+        ("Success", "#248A3D", "#30D158", ["Success"]),
+        ("SuccessWash", "#1434C759", "#1F30D158", ["SuccessSubtle"]),
+        ("Blue", "#007AFF", "#64D2FF", ["Series2"]),
+        ("Folder", "#D18A16", "#E0A327", []),
+        ("FolderHighlight", "#FFD34E", "#FFD86B", []),
+        ("Amber", "#A86400", "#FF9F0A", ["Warning", "Series4"]),
+        ("AmberWash", "#17FF9500", "#1FFF9F0A", ["WarningSubtle"]),
+        ("Danger", "#D92D20", "#FF453A", ["Danger"]),
+        ("DangerWash", "#17FF3B30", "#21FF453A", ["DangerSubtle"]),
+        ("Lavender", "#AF52DE", "#BF5AF2", ["Series3"]),
+        ("RailGlass", "#3DFFFFFF", "#47131417", []),
+        ("HostGlass", "#66FFFFFF", "#8F1C1D21", []),
+        ("FileGlass", "#94FFFFFF", "#AB18191D", []),
+        ("TitleGlass", "#3BFFFFFF", "#47131417", []),
+        ("TerminalSurface", "#52FFFFFF", "#4D08090B", []),
+        ("TerminalInk", "#1D1D1F", "#F5F5F7", []),
+        ("TerminalMuted", "#6E6E73", "#A1A1A6", []),
+        ("TerminalSelection", "#1C007AFF", "#290A84FF", []),
+        ("TerminalCursor", "#007AFF", "#0A84FF", []),
+        ("OpaqueFallback", "#F4F6F9", "#16171B", [])
     ];
     private static readonly int[] FontSizes = [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 25, 26];
     private static readonly Lazy<(string Name, double Size)[]> ArcTypeSizes = new(ReadArcTypeSizes);
@@ -89,7 +102,7 @@ public static class Palette
             app.Resources[FontSizeResource(size)] = size * scale;
         }
 
-        PublishGlassDefaults(dark);
+        GlassMaterial.Apply(app.Resources, dark);
         PublishWindowTint(dark, transparency);
         ThemeChanged?.Invoke(null, EventArgs.Empty);
     }
@@ -116,6 +129,7 @@ public static class Palette
             WindowTransparencyLevel.Blur,
             WindowTransparencyLevel.Transparent
         ];
+        TextOptions.SetTextRenderingMode(window, TextRenderingMode.Antialias);
         window.Bind(TemplatedControl.BackgroundProperty, new DynamicResourceExtension("WindowTint"));
         window.Bind(TemplatedControl.ForegroundProperty, new DynamicResourceExtension("Ink"));
         window.Bind(TemplatedControl.FontFamilyProperty, new DynamicResourceExtension("UiFontFamily"));
@@ -160,23 +174,4 @@ public static class Palette
             color);
     }
 
-    private static void PublishGlassDefaults(bool dark)
-    {
-        var app = Application.Current!;
-        var tint = dark
-            ? Color.FromArgb(0x33, 0x10, 0x17, 0x1F)
-            : Color.FromArgb(0x33, 0xF4, 0xF8, 0xFA);
-        var fallbackTint = dark
-            ? Color.FromArgb(0x61, 0x10, 0x17, 0x1F)
-            : Color.FromArgb(0x61, 0xF4, 0xF8, 0xFA);
-        app.Resources[
-            DesignTokens.GlassPaneTokens.Key(
-                DesignTokens.GlassPaneTokenKind.Tint)] = tint;
-        app.Resources[
-            DesignTokens.GlassPaneTokens.Key(
-                DesignTokens.GlassPaneTokenKind.FallbackTint)] = fallbackTint;
-        app.Resources[
-            DesignTokens.GlassPaneTokens.Key(
-                DesignTokens.GlassPaneTokenKind.BlurRadius)] = 0d;
-    }
 }

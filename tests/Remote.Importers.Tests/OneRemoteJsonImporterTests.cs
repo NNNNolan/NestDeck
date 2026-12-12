@@ -1,3 +1,4 @@
+using System.Text;
 using Remote.Core.Hosts;
 using Remote.Core.Importing;
 
@@ -121,6 +122,47 @@ public sealed class OneRemoteJsonImporterTests
         var unsupported = result.Candidates[4];
         Assert.AreEqual(ImportCandidateState.Blocked, unsupported.State);
         Assert.IsTrue(unsupported.Diagnostics.Any(item => item.Code == "unsupported-type"));
+    }
+
+    [TestMethod]
+    public async Task OfficialExportWithoutIdMapsSupportedRecord()
+    {
+        using var workspace = new TestWorkspace();
+        var path = workspace.Write(
+            "20261211123000.json",
+            """
+            [
+              {
+                "Protocol": "SSH",
+                "ClassVersion": "Putty.SSH.V1",
+                "DisplayName": "Web",
+                "Address": "web.example.com",
+                "Port": "22",
+                "UserName": "alice",
+                "Password": "",
+                "UsePrivateKeyForConnect": false,
+                "AskPasswordWhenConnect": false,
+                "OpenSftpOnConnected": false,
+                "TreeNodes": ["Production", "Web"],
+                "Tags": ["nginx"],
+                "Note": "primary"
+              }
+            ]
+            """);
+
+        var result = await TestWorkspace.ImportAsync(path, ImportFormat.OneRemoteJson);
+
+        Assert.AreEqual(ImportFormat.OneRemoteJson, result.Format);
+        Assert.HasCount(1, result.Candidates);
+        var candidate = result.Candidates[0];
+        Assert.AreEqual(ImportFormat.OneRemoteJson, candidate.SourceFormat);
+        Assert.AreEqual(ImportCandidateState.Ready, candidate.State);
+        Assert.AreEqual("Web", candidate.Host.Name);
+        Assert.AreEqual("Production/Web", candidate.Host.GroupPath);
+        Assert.AreEqual("nginx", candidate.Host.Tags.Single());
+        Assert.AreEqual("primary", candidate.Host.Notes);
+        Assert.AreEqual("[0]", candidate.Location.RecordId);
+        Assert.IsNull(candidate.StableSourceKey);
     }
 
     [TestMethod]
@@ -308,6 +350,23 @@ public sealed class OneRemoteJsonImporterTests
             () => TestWorkspace.ImportAsync(path, ImportFormat.OneRemoteJson));
 
         Assert.AreEqual("one-remote-array-required", exception.Code);
+    }
+
+    [TestMethod]
+    [DataRow(ImportFormat.Auto, "format-unknown")]
+    [DataRow(ImportFormat.OneRemoteSqlite, "format-not-supported")]
+    public async Task LegacySqliteFileHasNoRemainingImportEngine(ImportFormat format, string expectedCode)
+    {
+        using var workspace = new TestWorkspace();
+        var path = workspace.WriteBytes(
+            "legacy.db",
+            Encoding.ASCII.GetBytes("SQLite format 3\0"));
+
+        var exception = await Assert.ThrowsAsync<ImportFormatException>(
+            () => TestWorkspace.ImportAsync(path, format));
+
+        Assert.AreEqual(expectedCode, exception.Code);
+        Assert.IsFalse(exception.Code.StartsWith("one-remote-database-", StringComparison.Ordinal));
     }
 
     [TestMethod]
