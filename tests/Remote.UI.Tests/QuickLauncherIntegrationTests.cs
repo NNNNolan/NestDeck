@@ -91,7 +91,10 @@ public sealed class QuickLauncherIntegrationTests
                 workspace.QuickLauncher.Query = "atlas";
                 workspace.HostLibrary.ShowQuickLauncherCommand.Execute(null);
                 Assert.AreSame(launcher, window.LauncherWindow);
-                Assert.AreEqual("atlas", workspace.QuickLauncher.Query);
+                Assert.AreEqual(string.Empty, workspace.QuickLauncher.Query);
+                await WaitUntilAsync(
+                    () => HasFocusedEmptySearch(launcher),
+                    "The repeated launcher entry did not clear and focus search.");
 
                 window.Close();
                 await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -449,7 +452,7 @@ public sealed class QuickLauncherIntegrationTests
     }
 
     [TestMethod]
-    public async Task AltM_FromFocusedTerminal_OpensSingleLauncherWithoutTerminalInput()
+    public async Task AltM_FromFocusedTerminal_ClearsAndFocusesLauncherSearchWithoutTerminalInput()
     {
         var host = await CreateSshHostAsync("Atlas", "192.0.2.27");
         var channel = new FakeSshTerminalChannel();
@@ -478,6 +481,7 @@ public sealed class QuickLauncherIntegrationTests
                     "The terminal did not receive focus.");
                 var writesBefore = channel.Writes.Count;
 
+                workspace.QuickLauncher.Query = "previous search";
                 PressKey(
                     window,
                     Key.M,
@@ -490,18 +494,50 @@ public sealed class QuickLauncherIntegrationTests
                     "Alt+M did not open the launcher.");
                 var launcher = window.LauncherWindow;
                 Assert.IsNotNull(launcher);
+                Assert.AreEqual(string.Empty, workspace.QuickLauncher.Query);
+                await WaitUntilAsync(
+                    () => HasFocusedEmptySearch(launcher),
+                    "The shortcut did not clear and focus the launcher search.");
                 AssertOnlyFocusReportsSince(channel, writesBefore);
 
-                workspace.QuickLauncher.Query = "atlas";
+                workspace.QuickLauncher.Query = "missing";
+                var content = launcher.Content as Grid;
+                Assert.IsNotNull(content);
+                var otherInput = new TextBox();
+                content.Children.Add(otherInput);
+                Dispatcher.UIThread.RunJobs();
+                Assert.IsTrue(otherInput.Focus());
                 PressKey(
-                    window,
+                    launcher,
                     Key.M,
                     PhysicalKey.M,
                     RawInputModifiers.Alt,
                     string.Empty);
 
                 Assert.AreSame(launcher, window.LauncherWindow);
-                Assert.AreEqual("atlas", workspace.QuickLauncher.Query);
+                Assert.AreEqual(string.Empty, workspace.QuickLauncher.Query);
+                await WaitUntilAsync(
+                    () => HasFocusedEmptySearch(launcher) &&
+                          workspace.QuickLauncher.SelectedResult?.HostId == host.Id,
+                    "The repeated shortcut did not reset the query, results and search focus.");
+                content.Children.Remove(otherInput);
+                workspace.QuickLauncher.Query = "atlas";
+                PressKey(launcher, Key.Escape, PhysicalKey.Escape);
+                await WaitUntilAsync(
+                    () => window.LauncherWindow is null,
+                    "Escape did not close the launcher.");
+                PressKey(
+                    window,
+                    Key.M,
+                    PhysicalKey.M,
+                    RawInputModifiers.Alt,
+                    string.Empty);
+                await WaitUntilAsync(
+                    () => window.LauncherWindow is { IsVisible: true } reopened &&
+                          HasFocusedEmptySearch(reopened),
+                    "The reopened launcher did not clear and focus search.");
+                Assert.AreNotSame(launcher, window.LauncherWindow);
+                Assert.AreEqual(string.Empty, workspace.QuickLauncher.Query);
                 AssertOnlyFocusReportsSince(channel, writesBefore);
             }
             finally
@@ -565,6 +601,28 @@ public sealed class QuickLauncherIntegrationTests
                 await WaitUntilAsync(
                     () => window.LauncherWindow?.IsVisible == true,
                     "The configured foreground shortcut did not open the launcher.");
+                var launcher = window.LauncherWindow;
+                Assert.IsNotNull(launcher);
+                workspace.QuickLauncher.Query = "missing";
+                launcher.FocusSearch();
+                PressKey(
+                    launcher,
+                    Key.M,
+                    PhysicalKey.M,
+                    RawInputModifiers.Alt);
+                Assert.AreEqual("missing", workspace.QuickLauncher.Query);
+
+                PressKey(
+                    launcher,
+                    Key.K,
+                    PhysicalKey.K,
+                    RawInputModifiers.Control);
+                Assert.AreSame(launcher, window.LauncherWindow);
+                Assert.AreEqual(string.Empty, workspace.QuickLauncher.Query);
+                await WaitUntilAsync(
+                    () => HasFocusedEmptySearch(launcher) &&
+                          workspace.QuickLauncher.SelectedResult?.HostId == host.Id,
+                    "The configured shortcut did not reset the open launcher search.");
             }
             finally
             {
@@ -601,6 +659,17 @@ public sealed class QuickLauncherIntegrationTests
     {
         Strings.UseCulture(CultureInfo.GetCultureInfo("en"));
         Palette.Apply(dark: false);
+    }
+
+    private static bool HasFocusedEmptySearch(QuickLauncherWindow window)
+    {
+        var search = window.GetVisualDescendants()
+            .OfType<TKCode.Arc.SearchField>()
+            .Single(control => control.Name == "HostSearch");
+        var focused = window.FocusManager?.GetFocusedElement() as Visual;
+        return string.IsNullOrEmpty(search.Text) && focused is not null &&
+               (ReferenceEquals(focused, search) ||
+                search.GetVisualDescendants().Any(control => ReferenceEquals(control, focused)));
     }
 
     private static void PressKey(

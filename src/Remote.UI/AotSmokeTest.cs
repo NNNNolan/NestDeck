@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -17,6 +18,7 @@ using Remote.UI.Resources;
 using Remote.UI.Styles;
 using Remote.UI.ViewModels.Workspace;
 using Remote.UI.ViewModels.Sftp;
+using Remote.UI.Views.Hosts;
 using Remote.UI.Views.Sftp;
 using Remote.UI.Views.Workspace;
 using TKCode.Terminal.Core;
@@ -38,7 +40,7 @@ internal static class AotSmokeTest
             using var hosts = HostLibraryService.CreateDefault(databasePath);
             VerifyPersistenceAsync(hosts, directory).GetAwaiter().GetResult();
             Program.BuildAvaloniaApp().SetupWithoutStarting();
-            VerifyWindow(hosts, databasePath);
+            VerifyWindow(hosts, databasePath, directory);
             VerifySftp(hosts, databasePath, directory);
             exitCode = 0;
         }
@@ -127,7 +129,7 @@ internal static class AotSmokeTest
             "The embedded terminal themes did not load.");
     }
 
-    private static void VerifyWindow(HostLibraryService hosts, string databasePath)
+    private static void VerifyWindow(HostLibraryService hosts, string databasePath, string directory)
     {
         Palette.Apply(dark: false);
         using var connections = SshConnectionFactory.CreateDefault(databasePath);
@@ -146,6 +148,8 @@ internal static class AotSmokeTest
             Check(!workspace.HostLibrary.HasError && workspace.HostLibrary.Hosts.Count == 2,
                 "The workspace host library did not load both persisted hosts.");
             Check(window.Title == Strings.Get("AppTitle"), "The localized window title did not bind.");
+            VerifyQuickLauncher(window, workspace);
+            VerifyPrivateKeyPicker(window, workspace, hosts, directory);
         }
         finally
         {
@@ -154,6 +158,100 @@ internal static class AotSmokeTest
             PumpUntil(() => disposal.IsCompleted && window?.IsVisible != true,
                 "The workspace did not close and dispose within ten seconds.");
             disposal.GetAwaiter().GetResult();
+        }
+    }
+
+    private static void VerifyQuickLauncher(WorkspaceWindow window, WorkspaceViewModel workspace)
+    {
+        workspace.QuickLauncher.Query = "previous search";
+        window.ShowQuickLauncher();
+        var launcher = window.LauncherWindow
+            ?? throw new InvalidOperationException("The quick launcher did not open.");
+        try
+        {
+            var search = launcher.FindControl<TKCode.Arc.SearchField>("HostSearch")
+                ?? throw new InvalidOperationException("The quick launcher search resource is missing.");
+            bool HasFocusedEmptySearch()
+            {
+                var focused = launcher.FocusManager?.GetFocusedElement() as Visual;
+                return workspace.QuickLauncher.Query.Length == 0 && search.Text == string.Empty &&
+                    focused is not null && (ReferenceEquals(focused, search) ||
+                        search.GetVisualDescendants().Any(control => ReferenceEquals(control, focused)));
+            }
+
+            PumpUntil(() => workspace.QuickLauncher.IsLoaded && HasFocusedEmptySearch(),
+                "Opening the quick launcher did not clear and focus search within ten seconds.");
+            Check(!workspace.QuickLauncher.HasError && workspace.QuickLauncher.Results.Count == 2,
+                "The quick launcher did not load both persisted hosts.");
+            workspace.QuickLauncher.Query = "missing";
+            PumpUntil(() => search.Text == "missing", "The quick launcher query did not bind within ten seconds.");
+            window.ShowQuickLauncher();
+            Check(ReferenceEquals(window.LauncherWindow, launcher), "The repeated launcher entry opened another window.");
+            PumpUntil(HasFocusedEmptySearch, "The repeated launcher entry did not clear and focus search within ten seconds.");
+            using var bitmap = new RenderTargetBitmap(new PixelSize(600, 430), new Vector(96, 96));
+            bitmap.Render(launcher);
+            Console.WriteLine("Quick launcher smoke test passed (query reset, focus and rendering)");
+        }
+        finally
+        {
+            launcher.Close();
+            PumpUntil(() => !launcher.IsVisible && window.LauncherWindow is null,
+                "The quick launcher did not close within ten seconds.");
+        }
+    }
+
+    private static void VerifyPrivateKeyPicker(
+        WorkspaceWindow window, WorkspaceViewModel workspace, HostLibraryService hosts, string directory)
+    {
+        workspace.HostLibrary.NewHostCommand.Execute(null);
+        var editor = workspace.HostLibrary.Editor
+            ?? throw new InvalidOperationException("The SSH host editor did not open.");
+        editor.Name = "AOT private key";
+        editor.Address = "127.0.0.1";
+        editor.Username = "smoke";
+        editor.SshAuthenticationMethod = SshAuthenticationMethod.PrivateKey;
+        PumpUntil(() => window.GetVisualDescendants().OfType<TKCode.Arc.Button>().Any(button =>
+                button.Name == "ChoosePrivateKeyFileButton" && button.IsEffectivelyVisible),
+            "The private-key file picker did not render within ten seconds.");
+        var input = window.GetVisualDescendants().OfType<TKCode.Arc.Input>()
+            .Single(control => control.Name == "PrivateKeyFileInput");
+        var button = window.GetVisualDescendants().OfType<TKCode.Arc.Button>()
+            .Single(control => control.Name == "ChoosePrivateKeyFileButton");
+        var view = window.GetVisualDescendants().OfType<HostLibraryView>().Single();
+        Check(input.IsReadOnly && button.IsEnabled, "The private-key path must be read-only with an enabled file-picker button.");
+        var selectedPath = Path.Combine(directory, "private-key");
+        File.WriteAllText(selectedPath, string.Empty);
+        try
+        {
+            view.ChoosePrivateKeyFile = _ => Task.FromResult<string?>(selectedPath);
+            button.RaiseEvent(new RoutedEventArgs(TKCode.Arc.Button.ClickEvent));
+            PumpUntil(() => input.Text == selectedPath && !editor.IsChoosingPrivateKeyFile,
+                "The selected private-key path did not bind within ten seconds.");
+            Check(editor.PrivateKeyReference == selectedPath && editor.PrivateKeyReferenceError is null,
+                "The private-key picker did not apply the selected local path.");
+            view.ChoosePrivateKeyFile = _ => Task.FromResult<string?>(null);
+            var cancellation = view.PickPrivateKeyFileAsync(button);
+            PumpUntil(() => cancellation.IsCompleted, "Cancelling the private-key picker did not finish within ten seconds.");
+            cancellation.GetAwaiter().GetResult();
+            Check(editor.PrivateKeyReference == selectedPath && input.Text == selectedPath && editor.PrivateKeyReferenceError is null,
+                "Cancelling the private-key picker changed the selected path.");
+            using var bitmap = new RenderTargetBitmap(new PixelSize(900, 600), new Vector(96, 96));
+            bitmap.Render(window);
+            var saving = editor.SaveCommand.ExecuteAsync(null);
+            PumpUntil(() => saving.IsCompleted, "The private-key host did not save within ten seconds.");
+            saving.GetAwaiter().GetResult();
+            var listing = hosts.ListAsync();
+            PumpUntil(() => listing.IsCompleted, "The saved private-key host did not load within ten seconds.");
+            var saved = listing.GetAwaiter().GetResult().Single(host => host.Name == "AOT private key");
+            Check(!editor.IsOpen && saved.PrivateKeyReference == selectedPath &&
+                saved.SshOptions.AuthenticationMethod == SshAuthenticationMethod.PrivateKey,
+                "The selected private-key path and authentication method did not persist.");
+            Console.WriteLine("Private-key picker smoke test passed (read-only input, selection, cancellation, rendering and save)");
+        }
+        finally
+        {
+            view.ChoosePrivateKeyFile = null;
+            editor.CancelCommand.Execute(null);
         }
     }
 

@@ -193,6 +193,8 @@ internal sealed class FakeRdpManagedSession : IRdpSession
 
     public List<uint> SynchronizedToggles { get; } = [];
 
+    public ConcurrentQueue<(int Width, int Height, int ScalePercent)> ResizeRequests { get; } = new();
+
     public List<string> OfferedFormats { get; } = [];
 
     public List<uint> RequestedFormats { get; } = [];
@@ -437,9 +439,17 @@ internal sealed class FakeRdpManagedSession : IRdpSession
     public Task RequestResizeAsync(
         int width,
         int height,
+        CancellationToken ct = default) =>
+        RequestResizeAsync(width, height, 100, ct);
+
+    public Task RequestResizeAsync(
+        int width,
+        int height,
+        int scalePercent,
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+        ResizeRequests.Enqueue((width, height, scalePercent));
         return Task.CompletedTask;
     }
 

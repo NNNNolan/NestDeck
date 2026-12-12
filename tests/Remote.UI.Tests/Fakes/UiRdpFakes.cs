@@ -82,6 +82,7 @@ internal sealed class FakeRdpSessionConnection : IRdpSessionConnection
 {
     private readonly object _gate = new();
     private byte[]? _frameBytes;
+    private readonly List<(int Width, int Height, int ScalePercent)> _resizeRequests = [];
     private int _activeDisposeCount;
     private int _disposeFailuresRemaining;
     private int _disposed;
@@ -98,6 +99,21 @@ internal sealed class FakeRdpSessionConnection : IRdpSessionConnection
     public bool EmitConnectedOnStart { get; set; } = true;
 
     public int StartCount { get; private set; }
+
+    public (int Width, int Height, int ScalePercent)? ViewportAtStart { get; private set; }
+
+    public IReadOnlyList<(int Width, int Height, int ScalePercent)> ResizeRequests
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _resizeRequests.ToArray();
+            }
+        }
+    }
+
+    public Func<int, int, int, CancellationToken, Task>? ResizeHandler { get; set; }
 
     public int CancelCount { get; private set; }
 
@@ -200,6 +216,11 @@ internal sealed class FakeRdpSessionConnection : IRdpSessionConnection
 
     public void Start()
     {
+        lock (_gate)
+        {
+            ViewportAtStart = _resizeRequests.Count > 0 ? _resizeRequests[^1] : null;
+        }
+
         StartCount++;
         if (State == RdpSessionState.Created)
         {
@@ -213,6 +234,22 @@ internal sealed class FakeRdpSessionConnection : IRdpSessionConnection
                 State = RdpSessionState.Connected,
             });
         }
+    }
+
+    public Task RequestResizeAsync(
+        int width,
+        int height,
+        int scalePercent,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_gate)
+        {
+            _resizeRequests.Add((width, height, scalePercent));
+        }
+
+        return ResizeHandler?.Invoke(width, height, scalePercent, cancellationToken)
+            ?? Task.CompletedTask;
     }
 
     public void Cancel(RdpCancelReason reason)

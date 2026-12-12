@@ -30,6 +30,7 @@ public sealed partial class RdpSession : IAsyncDisposable
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private IRdpSession? _managed;
+    private (int Width, int Height, int ScalePercent)? _viewport;
     private RdpCertificateVerifier? _certificateVerifier;
     private CancellationTokenSource? _pendingCertificateCancellation;
     private CancellationTokenSource? _connectCancellation;
@@ -233,6 +234,41 @@ public sealed partial class RdpSession : IAsyncDisposable
                 return _faultNotificationFailures;
             }
         }
+    }
+
+    /// <summary>
+    /// Stores the initial viewport or requests a resize of the connected desktop.
+    /// </summary>
+    public Task RequestResizeAsync(
+        int width,
+        int height,
+        int scalePercent,
+        CancellationToken cancellationToken = default)
+    {
+        RdpPlanRules.ValidateDesktopSize(width, height);
+        if (scalePercent is < 100 or > 500)
+        {
+            throw new ArgumentOutOfRangeException(nameof(scalePercent));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        IRdpSession? managed;
+        lock (_gate)
+        {
+            ThrowIfClosingLocked();
+            if (_terminal is not null)
+            {
+                throw new InvalidOperationException("The session already reached a terminal state.");
+            }
+
+            _viewport = (width, height, scalePercent);
+            managed = _state == RdpSessionState.Connected ? _managed : null;
+        }
+
+        // Before connection, the request supplies the next client-options snapshot.
+        return managed is null
+            ? Task.CompletedTask
+            : managed.RequestResizeAsync(width, height, scalePercent, cancellationToken);
     }
 
     /// <summary>
@@ -541,6 +577,12 @@ public sealed partial class RdpSession : IAsyncDisposable
         byte[]? targetPin,
         byte[]? gatewayPin)
     {
+        (int Width, int Height, int ScalePercent)? viewport;
+        lock (_gate)
+        {
+            viewport = _viewport;
+        }
+
         RdpGatewayOptions? gateway = null;
         if (_plan.Gateway is { } planGateway)
         {
@@ -564,8 +606,9 @@ public sealed partial class RdpSession : IAsyncDisposable
             Username = _plan.Username,
             Password = loginPassword,
             Domain = _plan.Domain,
-            Width = _plan.DesktopWidth,
-            Height = _plan.DesktopHeight,
+            Width = viewport?.Width ?? _plan.DesktopWidth,
+            Height = viewport?.Height ?? _plan.DesktopHeight,
+            DesktopScaleFactor = viewport?.ScalePercent ?? 100,
             ColorDepth = 32,
             CertificateHost = _plan.Host,
             CertificatePin = targetPin?.ToArray(),

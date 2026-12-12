@@ -38,6 +38,8 @@ public partial class QuickLauncherWindow : ArcWindow
 
     public event Action<Guid>? HostCommitted;
 
+    internal void FocusSearch() => HostSearch.Focus();
+
     internal void PlaceIn(PixelRect workingArea, double scaling)
     {
         var height = workingArea.Height / scaling;
@@ -54,7 +56,7 @@ public partial class QuickLauncherWindow : ArcWindow
 
     private async void OnOpened(object? sender, EventArgs e)
     {
-        HostSearch.Focus();
+        FocusSearch();
         await _viewModel.InitializeAsync();
         Dispatcher.UIThread.Post(BringSelectedIntoView, DispatcherPriority.Background);
     }

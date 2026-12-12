@@ -76,6 +76,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanChoosePrivateKeyFile))]
     private bool _isOpen;
 
     [ObservableProperty]
@@ -97,6 +98,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     [NotifyPropertyChangedFor(nameof(ShowPrivateKeyReference))]
     [NotifyPropertyChangedFor(nameof(ShowPrivateKeyPassphraseReference))]
     [NotifyPropertyChangedFor(nameof(LoginPasswordPlaceholder))]
+    [NotifyPropertyChangedFor(nameof(CanChoosePrivateKeyFile))]
     private ConnectionProtocol _protocol;
 
     [ObservableProperty]
@@ -107,6 +109,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     [NotifyPropertyChangedFor(nameof(ShowPrivateKeyReference))]
     [NotifyPropertyChangedFor(nameof(ShowPrivateKeyPassphraseReference))]
     [NotifyPropertyChangedFor(nameof(LoginPasswordPlaceholder))]
+    [NotifyPropertyChangedFor(nameof(CanChoosePrivateKeyFile))]
     private SshAuthenticationMethod _sshAuthenticationMethod;
 
     [ObservableProperty]
@@ -123,6 +126,12 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     private string _privateKeyPassphraseReference;
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ReloadCommand))]
+    [NotifyPropertyChangedFor(nameof(CanChoosePrivateKeyFile))]
+    private bool _isChoosingPrivateKeyFile;
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LoginPasswordPlaceholder))]
     private string _loginPassword = string.Empty;
 
@@ -132,6 +141,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     [NotifyCanExecuteChangedFor(nameof(ReloadCommand))]
+    [NotifyPropertyChangedFor(nameof(CanChoosePrivateKeyFile))]
     private bool _isLoadingLoginPassword;
 
     [ObservableProperty]
@@ -155,22 +165,26 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     [NotifyCanExecuteChangedFor(nameof(ReloadCommand))]
     [NotifyPropertyChangedFor(nameof(CanCancel))]
+    [NotifyPropertyChangedFor(nameof(CanChoosePrivateKeyFile))]
     private bool _isSaving;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     [NotifyCanExecuteChangedFor(nameof(ReloadCommand))]
     [NotifyPropertyChangedFor(nameof(CanCancel))]
+    [NotifyPropertyChangedFor(nameof(CanChoosePrivateKeyFile))]
     private bool _isReloading;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     [NotifyCanExecuteChangedFor(nameof(ReloadCommand))]
+    [NotifyPropertyChangedFor(nameof(CanChoosePrivateKeyFile))]
     private bool _isReloadRequired;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     [NotifyCanExecuteChangedFor(nameof(ReloadCommand))]
+    [NotifyPropertyChangedFor(nameof(CanChoosePrivateKeyFile))]
     private bool _isMissing;
 
     [ObservableProperty]
@@ -235,6 +249,9 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     public bool ShowPrivateKeyReference =>
         IsSsh && UsesPrivateKeyAuthentication;
 
+    public bool CanChoosePrivateKeyFile =>
+        IsOpen && ShowPrivateKeyReference && CanSave();
+
     public bool ShowPrivateKeyPassphraseReference =>
         IsSsh &&
         UsesPrivateKeyAuthentication &&
@@ -257,6 +274,23 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         SetGroupPathError(null);
         GroupPath = path;
         RebuildGroupChoices(path);
+    }
+
+    internal void SetPrivateKeyFile(string path)
+    {
+        if (!Path.IsPathFullyQualified(path))
+        {
+            ReportPrivateKeyPickerError();
+            return;
+        }
+
+        PrivateKeyReference = path;
+        SetPrivateKeyReferenceError(null);
+    }
+
+    internal void ReportPrivateKeyPickerError()
+    {
+        SetPrivateKeyReferenceError(new LocalizedMessage("PrivateKeyFilePickerError"));
     }
 
     protected override void RefreshLocalizedProperties()
@@ -598,6 +632,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     {
         return !IsSaving &&
                !IsReloading &&
+               !IsChoosingPrivateKeyFile &&
                !IsLoadingLoginPassword &&
                !IsReloadRequired &&
                !IsMissing;
@@ -609,6 +644,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
                IsReloadRequired &&
                !IsSaving &&
                !IsReloading &&
+               !IsChoosingPrivateKeyFile &&
                !IsLoadingLoginPassword &&
                !IsMissing;
     }

@@ -577,7 +577,10 @@
   <data name="PrivateKeyPassphraseSaved" xml:space="preserve"><value>A saved passphrase reference is in use</value></data>
   <data name="PrivateKeyPassphraseNotSaved" xml:space="preserve"><value>No saved passphrase reference</value></data>
   <data name="CredentialReferenceRequired" xml:space="preserve"><value>Choose a saved password reference.</value></data>
-  <data name="PrivateKeyReferenceRequired" xml:space="preserve"><value>Enter the private key file path.</value></data>
+  <data name="PrivateKeyReferenceRequired" xml:space="preserve"><value>Choose a private key file.</value></data>
+  <data name="PrivateKeyFilePick" xml:space="preserve"><value>Choose file</value></data>
+  <data name="PrivateKeyFilePickerTitle" xml:space="preserve"><value>Choose SSH private key</value></data>
+  <data name="PrivateKeyFilePickerError" xml:space="preserve"><value>The local private key file could not be selected.</value></data>
   <data name="RdpUnavailable" xml:space="preserve"><value>RDP sessions are not available yet.</value></data>
   <data name="RdpTabAccessible" xml:space="preserve"><value>{0}, {1}, {2} RDP session</value></data>
   <data name="RdpReady" xml:space="preserve"><value>RDP ready</value></data>
@@ -1143,4 +1146,5 @@
   <data name="AiSshInlineTaskStop" xml:space="preserve"><value>Stop</value></data>
   <data name="AiSshInlineTaskExitCode" xml:space="preserve"><value>Exit code {0}</value></data>
   <data name="AiSshInlineTaskStep" xml:space="preserve"><value>Step {0}</value></data>
+  <data name="RdpResizeFailed" xml:space="preserve"><value>Could not adjust the remote desktop resolution</value></data>
 </root>

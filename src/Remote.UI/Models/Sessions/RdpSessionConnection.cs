@@ -44,6 +44,13 @@ public interface IRdpSessionConnection : IAsyncDisposable
 
     void Cancel(RdpCancelReason reason);
 
+    Task RequestResizeAsync(
+        int width,
+        int height,
+        int scalePercent,
+        CancellationToken cancellationToken) =>
+        throw new NotSupportedException("This RDP connection does not support viewport resizing.");
+
     RdpOperationStatus QueueInput(RdpInputEvent input);
 
     Task<RdpClipboardPublicationResult> PublishClipboardTextAsync(
@@ -160,6 +167,13 @@ internal sealed class RdpSessionConnection(
     public void Start() => session.Start();
 
     public void Cancel(RdpCancelReason reason) => session.Cancel(reason);
+
+    public Task RequestResizeAsync(
+        int width,
+        int height,
+        int scalePercent,
+        CancellationToken cancellationToken) =>
+        session.RequestResizeAsync(width, height, scalePercent, cancellationToken);
 
     public RdpOperationStatus QueueInput(RdpInputEvent input) =>
         session.QueueInput(input);

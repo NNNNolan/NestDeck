@@ -1541,7 +1541,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
 
     private void OnWorkspaceKeyDown(object? sender, KeyEventArgs e)
     {
-        var focused = FocusManager?.GetFocusedElement() as Visual;
+        var focused = (sender as Window)?.FocusManager?.GetFocusedElement() as Visual;
         var isComposing = LauncherPreedit.HasPreeditText(focused);
         var matches = _launcherHotkey is { } launcherHotkey
             ? launcherHotkey.MatchesForegroundShortcut(
@@ -1586,14 +1586,17 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
             return;
         }
 
+        _viewModel.QuickLauncher.Query = string.Empty;
         if (_quickLauncher is { } existing)
         {
             existing.Activate();
+            existing.FocusSearch();
             return;
         }
 
         var launcher = new QuickLauncherWindow(_viewModel.QuickLauncher);
         _quickLauncher = launcher;
+        launcher.AddHandler(KeyDownEvent, OnWorkspaceKeyDown, RoutingStrategies.Tunnel);
         launcher.HostCommitted += OnQuickLauncherHostCommitted;
         launcher.Closed += OnQuickLauncherClosed;
         if (GetLauncherScreen() is { } screen)
@@ -1660,6 +1663,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
             return;
         }
 
+        launcher.RemoveHandler(KeyDownEvent, OnWorkspaceKeyDown);
         launcher.HostCommitted -= OnQuickLauncherHostCommitted;
         launcher.Closed -= OnQuickLauncherClosed;
         if (ReferenceEquals(_quickLauncher, launcher))

@@ -5,7 +5,9 @@ using Avalonia.Data;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Remote.UI.Models.Hosts;
+using Remote.UI.Resources;
 using Remote.UI.ViewModels.Hosts;
 using TKCode.Arc;
 using TKCode.Arc.DesignTokens;
@@ -23,6 +25,8 @@ public partial class HostLibraryView : UserControl
     private string _groupSearchDraft = string.Empty;
     private bool _groupSelectionMade;
     private bool _loaded;
+
+    internal Func<TopLevel?, Task<string?>>? ChoosePrivateKeyFile { get; set; }
 
     public HostLibraryView()
     {
@@ -69,6 +73,100 @@ public partial class HostLibraryView : UserControl
     private void OnFocusSearchRequested(object? sender, EventArgs e)
     {
         HostSearch.Focus();
+    }
+
+    private async void OnChoosePrivateKeyFile(object? sender, RoutedEventArgs e)
+    {
+        await PickPrivateKeyFileAsync(sender as Control);
+    }
+
+    internal async Task PickPrivateKeyFileAsync(Control? source = null)
+    {
+        var editor = _viewModel?.Editor;
+        if (editor is null || !editor.CanChoosePrivateKeyFile)
+        {
+            return;
+        }
+
+        var current = true;
+        void OnEditorChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName is nameof(HostEditorViewModel.Protocol) or
+                nameof(HostEditorViewModel.SshAuthenticationMethod) or
+                nameof(HostEditorViewModel.IsOpen))
+            {
+                current = false;
+            }
+        }
+
+        var anchor = source ?? this;
+        var topLevel = TopLevel.GetTopLevel(anchor);
+        bool IsCurrent() => current &&
+            ReferenceEquals(_viewModel?.Editor, editor) &&
+            editor.IsOpen && editor.ShowPrivateKeyReference &&
+            ReferenceEquals(TopLevel.GetTopLevel(anchor), topLevel);
+
+        editor.PropertyChanged += OnEditorChanged;
+        editor.IsChoosingPrivateKeyFile = true;
+        try
+        {
+            var path = ChoosePrivateKeyFile is { } choose
+                ? await choose(topLevel)
+                : await PickPrivateKeyFileAsync(topLevel);
+            if (path is not null && IsCurrent())
+            {
+                editor.SetPrivateKeyFile(path);
+            }
+        }
+        catch (Exception)
+        {
+            if (IsCurrent())
+            {
+                editor.ReportPrivateKeyPickerError();
+            }
+        }
+        finally
+        {
+            editor.PropertyChanged -= OnEditorChanged;
+            editor.IsChoosingPrivateKeyFile = false;
+        }
+    }
+
+    private static async Task<string?> PickPrivateKeyFileAsync(TopLevel? topLevel)
+    {
+        var provider = topLevel?.StorageProvider;
+        if (provider?.CanOpen != true)
+        {
+            throw new InvalidOperationException("The file picker is unavailable.");
+        }
+
+        var files = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = Strings.Get("PrivateKeyFilePickerTitle"),
+            AllowMultiple = false,
+            FileTypeFilter = [FilePickerFileTypes.All]
+        });
+        try
+        {
+            if (files.Count == 0)
+            {
+                return null;
+            }
+
+            if (files.Count != 1 || files[0].TryGetLocalPath() is not { } path)
+            {
+                throw new InvalidDataException("The selection is not a local private key file.");
+            }
+
+            return path;
+        }
+        finally
+        {
+            foreach (var file in files)
+            {
+                file.Dispose();
+            }
+        }
     }
 
     private void OnHostLibraryPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

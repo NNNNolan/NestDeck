@@ -808,6 +808,7 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
 
             _connection = connection;
             Attach(connection);
+            await QueueViewportResize().ConfigureAwait(true);
             await Task.Run(connection.Start).ConfigureAwait(true);
             started = true;
         }
@@ -947,6 +948,7 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
         State = status.State;
         if (status.State == RdpSessionState.Connected)
         {
+            _ = QueueViewportResize();
             if (Interlocked.CompareExchange(ref _recordedConnected, 1, 0) == 0)
             {
                 _recordTask = RecordConnectedAsync();

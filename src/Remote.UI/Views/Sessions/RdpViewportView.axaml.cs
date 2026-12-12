@@ -68,6 +68,7 @@ public partial class RdpViewportView : UserControl
         DataContextChanged += OnDataContextChanged;
         GotFocus += OnGotFocus;
         LostFocus += OnLostFocus;
+        LayoutUpdated += (_, _) => UpdateViewportSize();
     }
 
     internal event EventHandler? KeyboardCaptureContextChanged;
@@ -85,6 +86,7 @@ public partial class RdpViewportView : UserControl
             _hostWindow.Activated += OnHostWindowActivated;
             _hostWindow.Deactivated += OnHostWindowDeactivated;
             _hostWindow.PropertyChanged += OnHostWindowPropertyChanged;
+            _hostWindow.ScalingChanged += OnHostWindowScalingChanged;
         }
 
         SubscribeVisualVisibilityChanges();
@@ -105,6 +107,7 @@ public partial class RdpViewportView : UserControl
             _hostWindow.Activated -= OnHostWindowActivated;
             _hostWindow.Deactivated -= OnHostWindowDeactivated;
             _hostWindow.PropertyChanged -= OnHostWindowPropertyChanged;
+            _hostWindow.ScalingChanged -= OnHostWindowScalingChanged;
             _hostWindow = null;
         }
 
@@ -240,6 +243,9 @@ public partial class RdpViewportView : UserControl
             UpdatePresentationContext();
         }
     }
+
+    private void OnHostWindowScalingChanged(object? sender, EventArgs e) =>
+        UpdateViewportSize();
 
     protected override void OnPropertyChanged(
         AvaloniaPropertyChangedEventArgs change)
@@ -703,6 +709,39 @@ public partial class RdpViewportView : UserControl
                 IsActive: true,
                 WindowState: not WindowState.Minimized,
             });
+        UpdateViewportSize();
+    }
+
+    private void UpdateViewportSize()
+    {
+        if (!_isAttached || !IsEffectivelyVisible || _session?.IsSelected != true ||
+            _hostWindow?.WindowState == WindowState.Minimized ||
+            TopLevel.GetTopLevel(this) is not { } topLevel)
+        {
+            return;
+        }
+
+        if (CalculateViewportSize(Bounds.Size, topLevel.RenderScaling) is { } viewport)
+        {
+            _session.SetViewportSize(viewport.Width, viewport.Height, viewport.ScalePercent);
+        }
+    }
+
+    internal static (int Width, int Height, int ScalePercent)? CalculateViewportSize(
+        Size availableSize,
+        double renderScaling)
+    {
+        if (!double.IsFinite(availableSize.Width) || !double.IsFinite(availableSize.Height) ||
+            !double.IsFinite(renderScaling) || availableSize.Width <= 0 ||
+            availableSize.Height <= 0 || renderScaling <= 0)
+        {
+            return null;
+        }
+
+        var width = (int)Math.Clamp(Math.Round(availableSize.Width * renderScaling), 200, 8192) & ~1;
+        var height = (int)Math.Clamp(Math.Round(availableSize.Height * renderScaling), 200, 8192);
+        var scalePercent = (int)Math.Clamp(Math.Round(renderScaling * 100), 100, 500);
+        return (width, height, scalePercent);
     }
 
     internal Task StartClipboardPasteAsync(

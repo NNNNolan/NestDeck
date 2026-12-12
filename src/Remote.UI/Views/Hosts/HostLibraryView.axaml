@@ -522,11 +522,26 @@
                                    IsRevealed="{Binding IsLoginPasswordRevealed, Mode=TwoWay}"
                                    ShowPasswordText="{res:Loc Key=ShowCredentialVisibility}"
                                    HidePasswordText="{res:Loc Key=HideCredentialVisibility}" />
-                <arc:Input Label="{res:Loc Key=PrivateKeyReferenceLabel}"
-                           Size="Small"
-                           IsVisible="{Binding ShowPrivateKeyReference}"
-                           Text="{Binding PrivateKeyReference, Mode=TwoWay}"
-                           ErrorMessage="{Binding PrivateKeyReferenceError}" />
+                <Grid ColumnDefinitions="*,Auto"
+                      ColumnSpacing="6"
+                      IsVisible="{Binding ShowPrivateKeyReference}">
+                  <arc:Input x:Name="PrivateKeyFileInput"
+                             Label="{res:Loc Key=PrivateKeyReferenceLabel}"
+                             Size="Small"
+                             IsReadOnly="True"
+                             Text="{Binding PrivateKeyReference, Mode=OneWay}"
+                             ErrorMessage="{Binding PrivateKeyReferenceError}" />
+                  <arc:Button x:Name="ChoosePrivateKeyFileButton"
+                              Grid.Column="1"
+                              Variant="Secondary"
+                              Size="Small"
+                              Margin="0,20,0,0"
+                              VerticalAlignment="Top"
+                              Content="{res:Loc Key=PrivateKeyFilePick}"
+                              IsEnabled="{Binding CanChoosePrivateKeyFile}"
+                              IsLoading="{Binding IsChoosingPrivateKeyFile}"
+                              Click="OnChoosePrivateKeyFile" />
+                </Grid>
                 <TextBlock Text="{Binding PrivateKeyPassphraseReferenceStatus}"
                            IsVisible="{Binding ShowPrivateKeyPassphraseReference}"
                            Foreground="{DynamicResource Muted}"

@@ -6,6 +6,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -30,6 +31,8 @@ namespace Remote.UI.Tests;
 [TestClass]
 public sealed class HostLibraryUiTests
 {
+    public TestContext TestContext { get; set; } = null!;
+
     private string _testDirectory = null!;
     private string _databasePath = null!;
     private SqliteHostStore _hostStore = null!;
@@ -58,6 +61,152 @@ public sealed class HostLibraryUiTests
         {
             Directory.Delete(_testDirectory, recursive: true);
         }
+    }
+
+    [TestMethod]
+    public async Task PrivateKeyPicker_SelectsReadOnlyPathAndPreservesCancellation()
+    {
+        await RunUiAsync(async () =>
+        {
+            Palette.Apply(dark: false);
+            var workspace = new WorkspaceViewModel(_service, new UiSshConnectionFactory());
+            var window = new WorkspaceWindow(workspace);
+            try
+            {
+                window.Show();
+                await OpenNewHostEditorAsync(window, workspace);
+                var editor = workspace.HostLibrary.Editor;
+                Assert.IsNotNull(editor);
+                editor.Name = "Private key picker";
+                editor.Address = "192.0.2.78";
+                editor.Username = "operator";
+                editor.SshAuthenticationMethod = SshAuthenticationMethod.PrivateKey;
+                await WaitUntilAsync(
+                    () => FindNamedOrDefault<TKCode.Arc.Button>(window, "ChoosePrivateKeyFileButton") is { IsEffectivelyVisible: true },
+                    "The private key picker did not appear.");
+                var input = FindNamed<TKCode.Arc.Input>(window, "PrivateKeyFileInput");
+                var button = FindNamed<TKCode.Arc.Button>(window, "ChoosePrivateKeyFileButton");
+                var view = window.GetVisualDescendants().OfType<HostLibraryView>().Single();
+                Assert.IsTrue(input.IsReadOnly);
+                Assert.IsTrue(button.IsEnabled);
+
+                var selectedPath = Path.Combine(_testDirectory, "selected-private-key");
+                TopLevel? owner = null;
+                view.ChoosePrivateKeyFile = topLevel =>
+                {
+                    owner = topLevel;
+                    var hostLoaded = typeof(HostLibraryView)
+                        .GetField("_loaded", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                        ?.GetValue(view);
+                    TestContext.WriteLine(
+                        $"Private-key callback state hostLoaded={hostLoaded} hostOwnerMatchesWindow={ReferenceEquals(TopLevel.GetTopLevel(view), window)} callbackOwnerMatchesWindow={ReferenceEquals(topLevel, window)} editorOpen={editor.IsOpen} privateKeyMode={editor.ShowPrivateKeyReference} currentEditor={ReferenceEquals(workspace.HostLibrary.Editor, editor)}");
+                    return Task.FromResult<string?>(selectedPath);
+                };
+                button.RaiseEvent(new RoutedEventArgs(TKCode.Arc.Button.ClickEvent));
+                Assert.AreSame(window, owner, "The real private-key button must invoke the picker with its owning window.");
+                Assert.AreEqual(selectedPath, editor.PrivateKeyReference,
+                    "The completed picker callback must apply its result to the current open editor.");
+                await WaitUntilAsync(() => input.Text == selectedPath, "The selected private key path did not appear.");
+                Assert.IsFalse(File.Exists(selectedPath), "Choosing a path must not read or create the private key file.");
+                Assert.IsTrue(input.Focus());
+                window.KeyTextInput("manual-path");
+                Assert.AreEqual(selectedPath, input.Text, "The file selection must remain read-only.");
+
+                view.ChoosePrivateKeyFile = _ => Task.FromResult<string?>(null);
+                await view.PickPrivateKeyFileAsync();
+                Assert.AreEqual(selectedPath, editor.PrivateKeyReference, "Cancelling must retain the selected file.");
+                Assert.IsNull(editor.PrivateKeyReferenceError);
+
+                const string sensitiveFailure = "private key contents must not be shown";
+                view.ChoosePrivateKeyFile = _ => Task.FromException<string?>(new IOException(sensitiveFailure));
+                await view.PickPrivateKeyFileAsync();
+                Assert.AreEqual(Strings.Get("PrivateKeyFilePickerError"), editor.PrivateKeyReferenceError);
+                Assert.IsNotNull(editor.PrivateKeyReferenceError);
+                Assert.AreEqual(selectedPath, editor.PrivateKeyReference);
+                Assert.IsFalse(editor.PrivateKeyReferenceError.Contains(sensitiveFailure, StringComparison.Ordinal));
+
+                view.ChoosePrivateKeyFile = _ => Task.FromResult<string?>("relative-private-key");
+                await view.PickPrivateKeyFileAsync();
+                Assert.AreEqual(Strings.Get("PrivateKeyFilePickerError"), editor.PrivateKeyReferenceError);
+                Assert.AreEqual(selectedPath, editor.PrivateKeyReference);
+
+                view.ChoosePrivateKeyFile = _ => Task.FromResult<string?>(selectedPath);
+                await view.PickPrivateKeyFileAsync();
+                Assert.IsNull(editor.PrivateKeyReferenceError);
+                await editor.SaveCommand.ExecuteAsync(null);
+                var saved = (await _service.ListAsync()).Single(host => host.Name == "Private key picker");
+                Assert.AreEqual(selectedPath, saved.PrivateKeyReference);
+                Assert.AreEqual(SshAuthenticationMethod.PrivateKey, saved.SshOptions.AuthenticationMethod);
+            }
+            finally
+            {
+                window.Close();
+                await workspace.DisposeAsync();
+            }
+        });
+    }
+
+    [DataTestMethod]
+    [DataRow("protocol")]
+    [DataRow("authentication")]
+    [DataRow("closed")]
+    public async Task PrivateKeyPicker_RejectsLateSelectionsAfterEditorChanges(string change)
+    {
+        await RunUiAsync(async () =>
+        {
+            Palette.Apply(dark: false);
+            var workspace = new WorkspaceViewModel(_service, new UiSshConnectionFactory());
+            var window = new WorkspaceWindow(workspace);
+            var selection = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                window.Show();
+                await OpenNewHostEditorAsync(window, workspace);
+                var editor = workspace.HostLibrary.Editor;
+                Assert.IsNotNull(editor);
+                editor.SshAuthenticationMethod = SshAuthenticationMethod.PrivateKey;
+                editor.PrivateKeyReference = Path.Combine(_testDirectory, "original-private-key");
+                await WaitUntilAsync(
+                    () => FindNamedOrDefault<TKCode.Arc.Button>(window, "ChoosePrivateKeyFileButton") is { IsEffectivelyVisible: true },
+                    "The private key picker did not appear.");
+                var view = window.GetVisualDescendants().OfType<HostLibraryView>().Single();
+                var calls = 0;
+                view.ChoosePrivateKeyFile = _ => { calls++; return selection.Task; };
+                var picking = view.PickPrivateKeyFileAsync();
+                Assert.IsTrue(editor.IsChoosingPrivateKeyFile);
+                Assert.IsFalse(editor.SaveCommand.CanExecute(null));
+                Assert.IsFalse(editor.CanChoosePrivateKeyFile);
+                await view.PickPrivateKeyFileAsync();
+                Assert.AreEqual(1, calls, "A pending picker must not open another dialog.");
+
+                if (change == "protocol")
+                {
+                    editor.Protocol = ConnectionProtocol.Rdp;
+                    editor.Protocol = ConnectionProtocol.Ssh;
+                }
+                else if (change == "authentication")
+                {
+                    editor.SshAuthenticationMethod = SshAuthenticationMethod.Password;
+                    editor.SshAuthenticationMethod = SshAuthenticationMethod.PrivateKey;
+                }
+                else
+                {
+                    editor.CancelCommand.Execute(null);
+                }
+
+                selection.SetResult(Path.Combine(_testDirectory, "late-private-key"));
+                await picking;
+                Assert.AreEqual(Path.Combine(_testDirectory, "original-private-key"), editor.PrivateKeyReference);
+                Assert.IsFalse(editor.IsChoosingPrivateKeyFile);
+                Assert.IsNull(editor.PrivateKeyReferenceError);
+            }
+            finally
+            {
+                selection.TrySetResult(null);
+                window.Close();
+                await workspace.DisposeAsync();
+            }
+        });
     }
 
     [TestMethod]
@@ -1068,13 +1217,14 @@ public sealed class HostLibraryUiTests
                 var privateKey = FindByLabel<TKCode.Arc.Input>(
                     window,
                     Strings.Get("PrivateKeyReferenceLabel"));
-                privateKey.Text =
+                Assert.IsTrue(privateKey.IsReadOnly);
+                editor.PrivateKeyReference =
                     @"C:\Users\operator\.ssh\company-production-bastion-ed25519";
                 editor.SetGroupPath(new string('g', 513));
                 Dispatcher.UIThread.RunJobs();
                 AssertEditorFormFits(window, dialog);
 
-                privateKey.Text = string.Empty;
+                editor.PrivateKeyReference = string.Empty;
                 await WaitUntilAsync(
                     () => string.IsNullOrEmpty(editor.PrivateKeyReference),
                     "The SSH private-key field did not clear.");

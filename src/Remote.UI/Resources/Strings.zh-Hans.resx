@@ -577,7 +577,10 @@
   <data name="PrivateKeyPassphraseSaved" xml:space="preserve"><value>正在使用已保存的口令引用</value></data>
   <data name="PrivateKeyPassphraseNotSaved" xml:space="preserve"><value>尚未保存口令引用</value></data>
   <data name="CredentialReferenceRequired" xml:space="preserve"><value>请选择已保存的密码引用。</value></data>
-  <data name="PrivateKeyReferenceRequired" xml:space="preserve"><value>请输入私钥文件路径。</value></data>
+  <data name="PrivateKeyReferenceRequired" xml:space="preserve"><value>请选择私钥文件。</value></data>
+  <data name="PrivateKeyFilePick" xml:space="preserve"><value>选择文件</value></data>
+  <data name="PrivateKeyFilePickerTitle" xml:space="preserve"><value>选择 SSH 私钥</value></data>
+  <data name="PrivateKeyFilePickerError" xml:space="preserve"><value>无法选择本地私钥文件。</value></data>
   <data name="RdpUnavailable" xml:space="preserve"><value>当前版本暂不提供 RDP 会话。</value></data>
   <data name="RdpTabAccessible" xml:space="preserve"><value>{0}，{1}，{2} RDP 会话</value></data>
   <data name="RdpReady" xml:space="preserve"><value>RDP 已就绪</value></data>
@@ -1143,4 +1146,5 @@
   <data name="AiSshInlineTaskStop" xml:space="preserve"><value>停止</value></data>
   <data name="AiSshInlineTaskExitCode" xml:space="preserve"><value>退出码 {0}</value></data>
   <data name="AiSshInlineTaskStep" xml:space="preserve"><value>第 {0} 步</value></data>
+  <data name="RdpResizeFailed" xml:space="preserve"><value>无法调整远程桌面分辨率</value></data>
 </root>
