@@ -358,7 +358,11 @@ public sealed partial class SshTerminalPaneViewModel
         return true;
     }
 
-    private void ObserveWorkingDirectory() => CompletionRevision++;
+    private void ObserveWorkingDirectory()
+    {
+        CompletionRevision++;
+        OnPropertyChanged(nameof(HeaderLocation));
+    }
 
     private static IReadOnlyList<PosixCompletionCandidate> GetCatalogCandidates(string preceding, string prefix)
     {

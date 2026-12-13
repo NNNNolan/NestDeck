@@ -49,6 +49,11 @@ public static class SftpPathRules
             return NormalizePosix(combined);
         }
 
+        if (typed.Length == 2 && char.IsAsciiLetter(typed[0]) && typed[1] == ':')
+        {
+            typed += @"\";
+        }
+
         var windowsBase = IsAbsolute(typed, style) ? typed : currentPath;
         if (!IsAbsolute(windowsBase, style))
         {

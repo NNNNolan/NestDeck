@@ -85,11 +85,12 @@
                       ItemsSource="{Binding Results}">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
-              <StackPanel Spacing="2" />
+              <VirtualizingStackPanel />
             </ItemsPanelTemplate>
           </ItemsControl.ItemsPanel>
           <ItemsControl.Styles>
             <Style Selector="arc|Button.launcher-result">
+              <Setter Property="Margin" Value="0,1" />
               <Setter Property="Variant" Value="Ghost" />
               <Setter Property="MinHeight" Value="50" />
               <Setter Property="Padding" Value="10,4" />

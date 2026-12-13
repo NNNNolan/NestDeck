@@ -1908,7 +1908,7 @@ public sealed class SshSessionUiTests
                 Assert.IsFalse(FindNamed<Control>(initialView, "PaneHeader").IsVisible);
                 var initialTerminal = FindTerminalView(initialView);
                 Assert.AreEqual(
-                    16d,
+                    12d,
                     initialTerminal.Padding);
                 await WaitUntilAsync(
                     () => initialTerminal.IsFocused,
@@ -1931,6 +1931,16 @@ public sealed class SshSessionUiTests
                     .Single();
                 Assert.AreEqual(Orientation.Horizontal, horizontal.Orientation);
                 Assert.AreEqual(1, horizontal.Gap);
+
+                window.Width = 900;
+                await workspace.ToggleAssistantCommand.ExecuteAsync(null);
+                await WaitUntilAsync(() => horizontal.Orientation == Orientation.Vertical,
+                    "The compact terminal did not stack the panes.");
+                Assert.AreSame(rightPane, session.ActivePane);
+                await workspace.ToggleAssistantCommand.ExecuteAsync(null);
+                window.Width = PrototypeWindowWidth;
+                await WaitUntilAsync(() => horizontal.Orientation == Orientation.Horizontal,
+                    "The wide terminal did not restore the requested split.");
 
                 session.ActivatePane(firstPane);
                 await session.SplitDownCommand.ExecuteAsync(null);
@@ -1973,7 +1983,7 @@ public sealed class SshSessionUiTests
                 Assert.IsTrue(paneViews.All(
                     view => FindNamed<Control>(view, "PaneHeader").IsVisible));
                 Assert.IsTrue(paneViews.All(
-                    view => FindTerminalView(view).Padding == 16d));
+                    view => FindTerminalView(view).Padding == 12d));
                 var activeView = paneViews.Single(
                     view => ReferenceEquals(view.DataContext, lowerLeftPane));
                 Assert.IsTrue(
@@ -2152,6 +2162,26 @@ public sealed class SshSessionUiTests
                 Strings.UseCulture(CultureInfo.GetCultureInfo("en"));
             }
         });
+    }
+
+    [TestMethod]
+    public void TerminalColors_HighlightPlainTextWithoutChangingRemoteStylesOrCells()
+    {
+        using var terminal = TerminalCore.Create(new TerminalCoreOptions(new TerminalSize(90, 6, 8, 16)));
+        terminal.Write("ops@node:/srv/app$ status=ok\r\n429 POST /status\r\n\u001b[31mhealthy\u001b[0m\r\n\u001b[38;2;17;34;51m200 GET /"u8);
+        var frame = terminal.CaptureFrame(force: true)!;
+        var result = SshTerminalColors.Highlight(frame);
+        static TerminalColor ColorAt(RowSnapshot row, int column) => row.Styles[TCell.StyleIndex(row.Cells[column])].Foreground;
+        Assert.AreEqual(TerminalColor.Default, ColorAt(frame.Rows[0], 0));
+        Assert.AreEqual(TerminalColor.Palette(12), ColorAt(result.Rows[0], 0));
+        Assert.AreEqual(TerminalColor.Palette(5), ColorAt(result.Rows[0], 9));
+        Assert.AreEqual(TerminalColor.Palette(2), ColorAt(result.Rows[0], 19));
+        Assert.AreEqual(TerminalColor.Palette(3), ColorAt(result.Rows[1], 0));
+        Assert.AreSame(frame.Rows[2], result.Rows[2]);
+        Assert.AreSame(frame.Rows[3], result.Rows[3]);
+        Assert.AreSame(result.Rows[0], SshTerminalColors.Highlight(frame).Rows[0]);
+        Assert.AreEqual(frame.Cursor, result.Cursor);
+        CollectionAssert.AreEqual(frame.Rows[0].Cells.Select(TCell.Codepoint).ToArray(), result.Rows[0].Cells.Select(TCell.Codepoint).ToArray());
     }
 
     [TestMethod]
@@ -2430,7 +2460,7 @@ public sealed class SshSessionUiTests
                 Assert.IsFalse(FindNamed<Control>(paneView, "PaneHeader").IsVisible);
                 var terminal = FindTerminalView(paneView);
                 Assert.AreEqual(
-                    16d,
+                    12d,
                     terminal.Padding);
                 await WaitUntilAsync(
                     () => terminal.IsFocused,
@@ -2506,7 +2536,7 @@ public sealed class SshSessionUiTests
                     .Single();
                 Assert.IsFalse(FindNamed<Control>(darkPaneView, "PaneHeader").IsVisible);
                 var darkTerminal = FindTerminalView(darkPaneView);
-                Assert.AreEqual(16d, darkTerminal.Padding);
+                Assert.AreEqual(12d, darkTerminal.Padding);
                 await WaitUntilAsync(
                     () => darkTerminal.IsFocused,
                     "The dark screenshot terminal did not receive focus.");

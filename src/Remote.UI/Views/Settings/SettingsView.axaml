@@ -100,6 +100,7 @@
               <arc:SettingsRow Header="{res:Loc Key=SettingsTransparency}">
                 <StackPanel Width="300">
                   <arc:Slider x:Name="TransparencySlider"
+                              IsVisible="{Binding IsTransparencySupported}"
                               Minimum="0"
                               Maximum="100"
                               SmallChange="1"

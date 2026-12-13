@@ -79,8 +79,8 @@ public sealed partial class AiAssistantViewModel : LocalizedObservableObject, ID
         _requestCloseCommand = new RelayCommand(
             () => CloseRequested?.Invoke(this, EventArgs.Empty));
         _sshSuggestions = CreateSuggestions(
-            (AiSuggestionKind.SshExplainCommand, "AssistantSuggestionSshExplain"),
-            (AiSuggestionKind.SshServerStatus, "AssistantSuggestionSshStatus"));
+            (AiSuggestionKind.SshServerStatus, "AssistantSuggestionSshStatus"),
+            (AiSuggestionKind.SshExplainCommand, "AssistantSuggestionSshExplain"));
         _rdpSuggestions = CreateSuggestions(
             (AiSuggestionKind.RdpDesktopScale, "AssistantSuggestionRdpScale"),
             (AiSuggestionKind.RdpConnection, "AssistantSuggestionRdpConnection"));

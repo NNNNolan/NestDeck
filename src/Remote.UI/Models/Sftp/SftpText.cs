@@ -18,6 +18,7 @@ public static class SftpText
     public static string Back => Get("SftpBack");
     public static string Forward => Get("SftpForward");
     public static string Up => Get("SftpUp");
+    public static string Drives => Get("SftpDrives");
     public static string AddPane => Get("SftpAddPane");
     public static string ClosePane => Get("SftpClosePane");
     public static string PaneLimit => Get("SftpPaneLimit");

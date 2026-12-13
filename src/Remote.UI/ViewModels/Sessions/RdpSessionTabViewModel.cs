@@ -149,7 +149,9 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
     [ObservableProperty]
     private bool _isKeyboardCaptureEnabled;
 
-    public bool IsConnected => State == RdpSessionState.Connected;
+    public override bool IsConnected => State == RdpSessionState.Connected;
+
+    internal override bool CanReuse => IsConnected || IsBusy;
 
     public bool CanSendInput =>
         Volatile.Read(ref _disposed) == 0 &&

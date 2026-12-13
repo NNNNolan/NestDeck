@@ -1,5 +1,7 @@
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -18,8 +20,8 @@ namespace Remote.UI.Tests;
 public sealed class Ui3PaletteUiTests
 {
     [DataTestMethod]
-    [DataRow(false, "#007AFF", "#248A3D", "#ABF8FAFC", "#52FFFFFF", "#1D1D1F")]
-    [DataRow(true, "#0A84FF", "#30D158", "#A8191A1E", "#4D08090B", "#F5F5F7")]
+    [DataRow(false, "#007AFF", "#248A3D", "#85F7F9FD", "#C4FFFFFF", "#1D1D1F")]
+    [DataRow(true, "#0A84FF", "#30D158", "#85171A23", "#C7090B10", "#F5F5F7")]
     public Task Theme_SeparatesActionsStatusAndTerminalMaterial(
         bool dark,
         string accent,
@@ -73,16 +75,16 @@ public sealed class Ui3PaletteUiTests
                     window.TransparencyLevelHint.ToArray());
 
                 Palette.Apply(dark: true, transparency: 40);
-                Assert.AreEqual((byte)153, ResourceColor("WindowTint").A);
+                Assert.AreEqual((byte)179, ResourceColor("WindowTint").A);
                 Assert.AreEqual(ResourceColor("WindowTint"), ((ISolidColorBrush)window.Background!).Color);
                 Assert.AreEqual(ResourceColor("Ink"), ((ISolidColorBrush)window.Foreground!).Color);
                 Assert.AreEqual(ResourceColor("OpaqueFallback"), ((ISolidColorBrush)window.TransparencyBackgroundFallback!).Color);
-                Assert.AreEqual(Color.Parse("#4D08090B"), ResourceColor("TerminalSurface"));
+                Assert.AreEqual(Color.Parse("#C7090B10"), ResourceColor("TerminalSurface"));
 
                 Palette.Apply(dark: false, transparency: 40);
-                Assert.AreEqual((byte)153, ResourceColor("WindowTint").A);
+                Assert.AreEqual((byte)179, ResourceColor("WindowTint").A);
                 Assert.AreEqual(ResourceColor("WindowTint"), ((ISolidColorBrush)window.Background!).Color);
-                Assert.AreEqual(Color.Parse("#52FFFFFF"), ResourceColor("TerminalSurface"));
+                Assert.AreEqual(Color.Parse("#C4FFFFFF"), ResourceColor("TerminalSurface"));
             }
             finally
             {
@@ -128,36 +130,42 @@ public sealed class Ui3PaletteUiTests
                     var titleBar = FindNamed<TKCode.Arc.TitleBar>(
                         window,
                         "WorkspaceTitleBar");
-                    var layers = root.Children
-                        .OfType<Grid>()
-                        .Single(grid =>
-                            Grid.GetColumnSpan(grid) == 3 &&
-                            !grid.IsHitTestVisible);
-                    var layerBorders = layers.Children.OfType<Border>().ToArray();
+                    var grain = root.Children.OfType<Border>().Single(layer =>
+                        Grid.GetColumnSpan(layer) == 3 && !layer.IsHitTestVisible);
 
                     AssertGlassResources();
-                    Assert.AreSame(Resource("AmbientGlass"), root.Background);
-                    Assert.AreSame(Resource("ChromeLight"), titleBar.Background);
+                    Assert.IsNull(root.Background);
+                    var lightTint = (DrawingBrush)Resource("WorkspaceTint");
+                    Assert.AreSame(lightTint, window.Background);
+                    Assert.AreEqual(133 / 255d, lightTint.Opacity, .001);
+                    Assert.AreSame(Resource("RailGlass"), titleBar.Background);
                     Assert.AreSame(Resource("GlassEdge"), titleBar.BorderBrush);
-                    Assert.AreEqual(2, layerBorders.Length);
-                    Assert.AreSame(Resource("GlassDispersion"), layerBorders[0].Background);
-                    Assert.AreSame(Resource("GlassGrain"), layerBorders[1].Background);
+                    Assert.AreSame(Resource("GlassGrain"), grain.Background);
                     AssertGlassTokenRoles();
 
-                    var lightAmbient = Resource("AmbientGlass");
-                    var lightDispersion = Resource("GlassDispersion");
-                    var lightTint = GlassTokenColor(GlassPaneTokenKind.Tint);
-                    Palette.Apply(dark: true);
+                    var normalAlpha = WorkspaceAlpha(window);
+                    var card = Resource("HostGlass");
+                    Palette.SetTransparency(0);
+                    Assert.AreEqual(1, lightTint.Opacity);
+                    Assert.AreEqual(byte.MaxValue, WorkspaceAlpha(window));
+                    Palette.SetTransparency(100);
+                    var transparentAlpha = WorkspaceAlpha(window);
+                    Assert.IsTrue(transparentAlpha < normalAlpha && normalAlpha < byte.MaxValue);
+                    Assert.AreSame(lightTint, window.Background);
+                    Assert.AreEqual(64 / 255d, lightTint.Opacity, .001);
+                    Assert.AreSame(card, Resource("HostGlass"));
+
+                    var lightPane = GlassTokenColor(GlassPaneTokenKind.Tint);
+                    Palette.Apply(dark: true, transparency: 100);
                     Dispatcher.UIThread.RunJobs();
 
-                    Assert.AreNotSame(lightAmbient, Resource("AmbientGlass"));
-                    Assert.AreNotSame(lightDispersion, Resource("GlassDispersion"));
-                    Assert.AreNotEqual(lightTint, GlassTokenColor(GlassPaneTokenKind.Tint));
-                    Assert.AreSame(Resource("AmbientGlass"), root.Background);
-                    Assert.AreSame(Resource("ChromeLight"), titleBar.Background);
+                    Assert.AreNotSame(lightTint, window.Background);
+                    Assert.AreSame(Resource("WorkspaceTint"), window.Background);
+                    Assert.AreEqual(64 / 255d, window.Background!.Opacity, .001);
+                    Assert.AreNotEqual(lightPane, GlassTokenColor(GlassPaneTokenKind.Tint));
+                    Assert.AreSame(Resource("RailGlass"), titleBar.Background);
                     Assert.AreSame(Resource("GlassEdge"), titleBar.BorderBrush);
-                    Assert.AreSame(Resource("GlassDispersion"), layerBorders[0].Background);
-                    Assert.AreSame(Resource("GlassGrain"), layerBorders[1].Background);
+                    Assert.AreSame(Resource("GlassGrain"), grain.Background);
                     AssertGlassResources();
                     AssertGlassTokenRoles();
                     Assert.AreEqual(26d, Resource(GlassPaneTokens.Key(
@@ -181,6 +189,15 @@ public sealed class Ui3PaletteUiTests
         });
     }
 
+    private static byte WorkspaceAlpha(Window window)
+    {
+        using var frame = window.CaptureRenderedFrame();
+        Assert.IsNotNull(frame);
+        using var buffer = frame.Lock();
+        Assert.AreEqual(32, buffer.Format.BitsPerPixel);
+        return Marshal.ReadByte(buffer.Address, (buffer.Size.Height - 30) * buffer.RowBytes + (buffer.Size.Width - 40) * 4 + 3);
+    }
+
     private static Color ResourceColor(string key) =>
         ((ISolidColorBrush)Application.Current!.Resources[key]!).Color;
 
@@ -195,14 +212,8 @@ public sealed class Ui3PaletteUiTests
 
     private static void AssertGlassResources()
     {
-        foreach (var key in new[]
-                 {
-                     "AmbientGlass",
-                     "GlassDispersion",
-                     "ChromeLight",
-                     "GlassEdge",
-                     "GlassLip",
-                 })
+        Assert.IsInstanceOfType<DrawingBrush>(Resource("WorkspaceTint"));
+        foreach (var key in new[] { "GlassEdge", "GlassLip" })
         {
             Assert.IsInstanceOfType(Resource(key), typeof(LinearGradientBrush), key);
         }

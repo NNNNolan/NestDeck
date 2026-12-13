@@ -11,7 +11,7 @@ namespace Remote.Data.Hosts;
 
 public sealed partial class SqliteHostStore : IHostStore, IDisposable
 {
-    private const int SchemaVersion = 10;
+    private const int SchemaVersion = 11;
     private const string HostGroupPathCollation = "RemoteHostGroupPathOrdinalIgnoreCase";
     private static readonly JsonSerializerOptions HostOptionsJson = new()
     {
@@ -623,6 +623,14 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                         transaction,
                         cancellationToken)
                     .ConfigureAwait(false);
+            }
+
+            if (version < 11)
+            {
+                using var migrationCommand = connection.CreateCommand();
+                migrationCommand.Transaction = transaction;
+                migrationCommand.CommandText = "ALTER TABLE HostGroups ADD COLUMN SortOrder INTEGER;";
+                await migrationCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
 
             if (version < SchemaVersion)

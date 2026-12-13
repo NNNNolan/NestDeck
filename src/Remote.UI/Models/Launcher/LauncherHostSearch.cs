@@ -1,99 +1,64 @@
-using System.Globalization;
 using Remote.Core.Hosts;
+using Remote.Services.Hosts;
+using Remote.UI.ViewModels.Launcher;
 
 namespace Remote.UI.Models.Launcher;
 
-public static class LauncherHostSearch
+public sealed class LauncherHostSearch
 {
-    public static string FormatEndpoint(HostProfile host)
-    {
-        ArgumentNullException.ThrowIfNull(host);
+    private readonly LauncherHostItemViewModel[] _ordered;
+    private readonly LauncherHostItemViewModel[] _initial;
 
-        var address = host.Address.Contains(':') &&
-                      !host.Address.StartsWith("[", StringComparison.Ordinal)
-            ? $"[{host.Address}]"
-            : host.Address;
-        var endpoint = string.IsNullOrWhiteSpace(host.Username)
-            ? address
-            : $"{host.Username}@{address}";
-        var defaultPort = HostProfileRules.GetDefaultPort(host.Protocol);
-        var port = host.Port == 0 ? defaultPort : host.Port;
-        return port == defaultPort ? endpoint : $"{endpoint}:{port}";
-    }
-
-    public static IReadOnlyList<HostProfile> Select(
-        IReadOnlyList<HostProfile> hosts,
-        string? searchText)
+    public LauncherHostSearch(IReadOnlyList<HostProfile> hosts)
     {
         ArgumentNullException.ThrowIfNull(hosts);
-
-        var query = (searchText ?? string.Empty).Trim();
-        var unique = hosts
-            .GroupBy(host => host.Id)
-            .Select(group => group
-                .OrderByDescending(host => host.Revision)
-                .ThenBy(host => host.Name, StringComparer.OrdinalIgnoreCase)
-                .First())
-            .ToArray();
-        var hasRecent = unique.Any(host => host.LastConnectedUtc.HasValue);
-
-        HostProfile[] candidates;
-        if (query.Length == 0)
-        {
-            candidates = hasRecent
-                ? unique.Where(host => host.LastConnectedUtc.HasValue).ToArray()
-                : unique;
-        }
-        else
-        {
-            var terms = query.Split(
-                (char[]?)null,
-                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            candidates = unique
-                .Where(host => terms.All(term => Matches(host, term)))
-                .ToArray();
-        }
-
-        if (query.Length == 0)
-        {
-            return hasRecent
-                ? candidates
-                    .OrderByDescending(host => host.LastConnectedUtc)
-                    .ThenBy(host => host.Name, StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(host => host.Id)
-                    .ToArray()
-                : candidates
-                    .OrderBy(host => host.Name, StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(host => host.Id)
-                    .ToArray();
-        }
-
-        return candidates
-            .OrderByDescending(host =>
-                string.Equals(host.Name, query, StringComparison.OrdinalIgnoreCase))
-            .ThenByDescending(host =>
-                host.Name.StartsWith(query, StringComparison.OrdinalIgnoreCase))
-            .ThenByDescending(host => host.LastConnectedUtc)
+        _ordered = hosts.OrderByDescending(host => host.Revision)
+            .ThenBy(host => host.Name, StringComparer.OrdinalIgnoreCase)
+            .DistinctBy(host => host.Id)
+            .OrderByDescending(host => host.LastConnectedUtc)
             .ThenBy(host => host.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(host => host.Id)
+            .Select(host => new LauncherHostItemViewModel(host))
             .ToArray();
+        HasRecent = _ordered.FirstOrDefault()?.Profile.LastConnectedUtc.HasValue == true;
+        _initial = HasRecent ? _ordered.TakeWhile(item => item.Profile.LastConnectedUtc.HasValue).ToArray() : _ordered;
     }
 
-    private static bool Matches(HostProfile host, string term)
+    public bool HasRecent { get; }
+
+    public bool IsEmpty => _ordered.Length == 0;
+
+    public IReadOnlyList<LauncherHostItemViewModel> Find(string? searchText)
     {
-        return host.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-               FormatEndpoint(host).Contains(term, StringComparison.OrdinalIgnoreCase) ||
-               host.Username.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-               host.Address.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-               host.Port.ToString(CultureInfo.InvariantCulture)
-                   .Contains(term, StringComparison.OrdinalIgnoreCase) ||
-               ProtocolLabel(host.Protocol).Contains(term, StringComparison.OrdinalIgnoreCase) ||
-               host.GroupPath.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-               host.Tags.Any(tag => tag.Contains(term, StringComparison.OrdinalIgnoreCase));
+        var query = searchText?.Trim() ?? string.Empty;
+        if (query.Length == 0)
+        {
+            return _initial;
+        }
+
+        var terms = HostLibraryQuery.Terms(query);
+        var exact = new List<LauncherHostItemViewModel>();
+        var prefixes = new List<LauncherHostItemViewModel>();
+        var matches = new List<LauncherHostItemViewModel>();
+        foreach (var item in _ordered)
+        {
+            if (item.Name.Equals(query, StringComparison.OrdinalIgnoreCase))
+            {
+                exact.Add(item);
+            }
+            else if (item.Name.StartsWith(query, StringComparison.OrdinalIgnoreCase))
+            {
+                prefixes.Add(item);
+            }
+            else if (HostLibraryQuery.Matches(item.SearchFields, terms))
+            {
+                matches.Add(item);
+            }
+        }
+
+        return [.. exact, .. prefixes, .. matches];
     }
 
-    private static string ProtocolLabel(ConnectionProtocol protocol)
-    {
-        return protocol == ConnectionProtocol.Rdp ? "RDP" : "SSH";
-    }
+    public static IReadOnlyList<HostProfile> Select(IReadOnlyList<HostProfile> hosts, string? searchText) =>
+        new LauncherHostSearch(hosts).Find(searchText).Select(item => item.Profile).ToArray();
 }

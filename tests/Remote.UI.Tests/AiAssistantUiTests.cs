@@ -142,7 +142,7 @@ public sealed class AiAssistantUiTests
             var blurRadiusKey = Arc.DesignTokens.GlassPaneTokens.Key(
                 Arc.DesignTokens.GlassPaneTokenKind.BlurRadius);
             Assert.AreEqual(
-                16d,
+                32d,
                 context.AssistantView.Resources[blurRadiusKey]);
             Assert.AreEqual(4, Grid.GetRowSpan(glassCard));
             var nativeChat = FindNamed<Arc.AiChat>(context.AssistantView, "Chat");

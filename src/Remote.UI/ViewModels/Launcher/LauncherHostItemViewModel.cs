@@ -1,6 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Remote.Core.Hosts;
-using Remote.UI.Models.Launcher;
+using Remote.Services.Hosts;
 using Remote.UI.Resources;
 
 namespace Remote.UI.ViewModels.Launcher;
@@ -11,7 +11,8 @@ public sealed partial class LauncherHostItemViewModel : LocalizedObservableObjec
     {
         ArgumentNullException.ThrowIfNull(profile);
         Profile = profile;
-        Endpoint = LauncherHostSearch.FormatEndpoint(profile);
+        Endpoint = HostProfileRules.FormatEndpoint(profile);
+        SearchFields = HostLibraryQuery.SearchFields(profile, Endpoint);
     }
 
     public HostProfile Profile { get; }
@@ -21,6 +22,8 @@ public sealed partial class LauncherHostItemViewModel : LocalizedObservableObjec
     public string Name => Profile.Name;
 
     public string Endpoint { get; }
+
+    internal string SearchFields { get; }
 
     public string GroupPath => Profile.GroupPath;
 

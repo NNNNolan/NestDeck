@@ -1169,7 +1169,7 @@ public sealed class AppearanceSettingsUiTests
             Assert.AreEqual(73d, restored.Transparency, 0.01);
             Assert.IsTrue(Palette.IsDark);
             Assert.AreEqual(
-                (byte)Math.Round(255d * (1d - 73d / 100d)),
+                (byte)Math.Round(255d * (1d - 73d * 0.0075)),
                 ResourceColor("WindowTint").A);
         });
     }
@@ -1182,13 +1182,11 @@ public sealed class AppearanceSettingsUiTests
             Palette.Apply(dark: false);
             var themeWindow = ResourceColor("WindowTint");
             var themeSurface = ResourceColor("Surface");
-            Assert.AreEqual((byte)0xAB, themeWindow.A);
-            Assert.AreEqual(
-                33,
-                Palette.GetDefaultWindowTransparency(dark: false));
+            Assert.AreEqual((byte)0x85, themeWindow.A);
+            Assert.AreEqual(64, Palette.DefaultWindowTransparency);
             AssertGlassDefaults();
 
-            Palette.SetTransparency(dark: false, transparency: 0);
+            Palette.SetTransparency(0);
             var opaqueWindow = ResourceColor("WindowTint");
             Assert.AreEqual((byte)255, opaqueWindow.A);
             Assert.AreEqual(themeWindow.R, opaqueWindow.R);
@@ -1197,22 +1195,19 @@ public sealed class AppearanceSettingsUiTests
             Assert.AreEqual(themeSurface, ResourceColor("Surface"));
             AssertGlassDefaults();
 
-            Palette.SetTransparency(dark: false, transparency: 100);
-            Assert.AreEqual((byte)0, ResourceColor("WindowTint").A);
+            Palette.SetTransparency(100);
+            Assert.AreEqual((byte)64, ResourceColor("WindowTint").A);
             Assert.AreEqual(themeSurface, ResourceColor("Surface"));
             AssertGlassDefaults();
 
-            Palette.SetTransparency(dark: false, transparency: null);
+            Palette.SetTransparency(null);
             Assert.AreEqual(themeWindow, ResourceColor("WindowTint"));
             Assert.AreEqual(themeSurface, ResourceColor("Surface"));
 
             Palette.Apply(dark: true);
             Assert.AreEqual(
-                (byte)0xA8,
+                (byte)0x85,
                 ResourceColor("WindowTint").A);
-            Assert.AreEqual(
-                34,
-                Palette.GetDefaultWindowTransparency(dark: true));
             AssertGlassDefaults();
             return Task.CompletedTask;
         });
@@ -1376,7 +1371,7 @@ public sealed class AppearanceSettingsUiTests
                     dark ? "dark" : "light",
                     themeChoices.SelectedValue);
                 Assert.AreEqual(
-                    Palette.GetDefaultWindowTransparency(dark),
+                    Palette.DefaultWindowTransparency,
                     appearance.Transparency,
                     0.01);
                 Assert.AreEqual(
@@ -1405,7 +1400,7 @@ public sealed class AppearanceSettingsUiTests
                 workspace.ShowSettingsCommand.Execute(null);
                 Assert.AreEqual(88d, appearance.Transparency, 0.01);
                 appearance.Transparency =
-                    Palette.GetDefaultWindowTransparency(dark);
+                    Palette.DefaultWindowTransparency;
 
                 CaptureScreenshot(
                     window,

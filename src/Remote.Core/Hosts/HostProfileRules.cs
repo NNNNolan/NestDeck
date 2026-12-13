@@ -16,6 +16,18 @@ public static class HostProfileRules
         };
     }
 
+    public static string FormatEndpoint(HostProfile host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        var address = host.Address.Contains(':') && !host.Address.StartsWith('[')
+            ? $"[{host.Address}]"
+            : host.Address;
+        var endpoint = string.IsNullOrWhiteSpace(host.Username) ? address : $"{host.Username}@{address}";
+        return host.Port == 0 || host.Port == GetDefaultPort(host.Protocol)
+            ? endpoint
+            : $"{endpoint}:{host.Port}";
+    }
+
     public static HostProfile NormalizeOrThrow(HostProfile host)
     {
         ArgumentNullException.ThrowIfNull(host);
@@ -222,6 +234,12 @@ public static class HostProfileRules
         }
 
         return result;
+    }
+
+    public static string ParentGroup(string path)
+    {
+        var separator = path.LastIndexOf('/');
+        return separator < 0 ? string.Empty : path[..separator];
     }
 
     public static string NormalizeGroupPath(string? groupPath)

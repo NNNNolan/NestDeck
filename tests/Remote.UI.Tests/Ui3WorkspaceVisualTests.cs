@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
@@ -205,6 +206,15 @@ public sealed class Ui3WorkspaceVisualTests
                     Assert.IsFalse(
                         FindNamed<StackPanel>(window, "RdpTitleTools")
                             .IsEffectivelyVisible);
+                    var monitorButton = FindNamed<Control>(window, "SessionMonitorButton");
+                    Assert.AreEqual(Strings.Get("SessionMonitor"), TKCode.Arc.Tooltip.GetTip(monitorButton));
+                    TKCode.Arc.Tooltip.SetIsOpen(monitorButton, true);
+                    Dispatcher.UIThread.RunJobs();
+                    var tooltip = window.GetVisualDescendants().OfType<TKCode.Arc.Tooltip>().Single();
+                    Assert.AreEqual(TextRenderingMode.Antialias, TextOptions.GetTextRenderingMode(tooltip));
+                    Assert.IsTrue(tooltip.Background is ISolidColorBrush { Color.A: 255 });
+                    Assert.AreNotEqual(((ISolidColorBrush)tooltip.Background!).Color, ((ISolidColorBrush)tooltip.Foreground!).Color);
+                    TKCode.Arc.Tooltip.SetIsOpen(monitorButton, false);
                     tools =
                     [
                         "SessionMonitorButton",
@@ -303,15 +313,15 @@ public sealed class Ui3WorkspaceVisualTests
         var titleBar = FindNamed<Control>(
             window,
             "WorkspaceTitleBar");
-        Assert.AreEqual(50d, titleBar.Bounds.Height, 0.5);
+        Assert.AreEqual(38d, titleBar.Bounds.Height, 0.5);
         Assert.AreEqual(
-            64d,
+            46d,
             FindNamed<Border>(window, "NavigationRail")
                 .Bounds.Width,
             0.5);
         var content = FindNamed<Grid>(window, "WorkspaceContent");
         Assert.AreEqual(
-            window.ClientSize.Width - 64,
+            window.ClientSize.Width - 46,
             content.Bounds.Width,
             1);
         Assert.AreEqual(

@@ -93,7 +93,6 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsSsh))]
     [NotifyPropertyChangedFor(nameof(IsRdp))]
-    [NotifyPropertyChangedFor(nameof(ShowCredentialStrategy))]
     [NotifyPropertyChangedFor(nameof(ShowLoginPassword))]
     [NotifyPropertyChangedFor(nameof(ShowPrivateKeyReference))]
     [NotifyPropertyChangedFor(nameof(ShowPrivateKeyPassphraseReference))]
@@ -104,7 +103,6 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(UsesPasswordAuthentication))]
     [NotifyPropertyChangedFor(nameof(UsesPrivateKeyAuthentication))]
-    [NotifyPropertyChangedFor(nameof(ShowCredentialStrategy))]
     [NotifyPropertyChangedFor(nameof(ShowLoginPassword))]
     [NotifyPropertyChangedFor(nameof(ShowPrivateKeyReference))]
     [NotifyPropertyChangedFor(nameof(ShowPrivateKeyPassphraseReference))]
@@ -238,9 +236,6 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         SshAuthenticationMethod == SshAuthenticationMethod.PrivateKey;
 
     public bool UsesStoredCredential => CredentialStrategy == StoredCredentialStrategy;
-
-    public bool ShowCredentialStrategy =>
-        IsRdp || UsesPasswordAuthentication || UsesStoredCredential;
 
     public bool ShowLoginPassword =>
         UsesStoredCredential &&

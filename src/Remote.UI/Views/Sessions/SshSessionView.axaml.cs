@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.VisualTree;
 using Remote.UI.Models.Sessions;
 using Remote.UI.Resources;
@@ -141,19 +142,21 @@ public partial class SshSessionView : UserControl
             TopLevel.GetTopLevel(this)?.ClientSize.Width ??
             e.NewSize.Width;
         MonitorDockHost.Width =
-            windowWidth is > 0 and < 1080 ? 274 : 304;
+            windowWidth is > 0 and <= 1300 ? 210 : 244;
         FileDockHost.Height =
             SshFileDockView.CalculateHeight(windowHeight);
     }
 
     private void UpdateLayoutExtent()
     {
-        if (_builtLayout is null)
+        if (_builtLayout is null || LayoutHost.Content is not Control content)
         {
             return;
         }
 
-        var minimum = GetMinimumSize(_builtLayout);
+        var compact = LayoutScroll.Bounds.Width is > 0 and <= 630;
+        PaneCountText.IsVisible = !compact;
+        var minimum = SizePanes(_builtLayout, content, compact);
         var margin = LayoutHost.Margin;
         LayoutHost.Width = Math.Max(
             minimum.Width,
@@ -213,7 +216,7 @@ public partial class SshSessionView : UserControl
 
     private static Control BuildSplit(SessionSplitNode split)
     {
-        var horizontal = split.Orientation == Avalonia.Layout.Orientation.Horizontal;
+        var horizontal = split.Orientation == Orientation.Horizontal;
         var panels = new ResizablePanels
         {
             Orientation = split.Orientation,
@@ -226,42 +229,37 @@ public partial class SshSessionView : UserControl
             {
                 Source = LocalizedText.For("SessionSplitAccessible")
             });
-        var firstMinimum = GetMinimumSize(split.First);
-        var secondMinimum = GetMinimumSize(split.Second);
         panels.Panels.Add(new ResizablePanel
         {
-            DefaultSize = 50,
-            MinSize = horizontal ? firstMinimum.Width : firstMinimum.Height,
+            DefaultSize = horizontal ? 59 : 50,
             Content = BuildLayout(split.First)
         });
         panels.Panels.Add(new ResizablePanel
         {
-            DefaultSize = 50,
-            MinSize = horizontal ? secondMinimum.Width : secondMinimum.Height,
+            DefaultSize = horizontal ? 41 : 50,
             Content = BuildLayout(split.Second)
         });
         return panels;
     }
 
-    private static Size GetMinimumSize(SessionLayoutNode node)
+    private static Size SizePanes(SessionLayoutNode node, Control content, bool compact)
     {
-        return node switch
+        if (node is SessionPaneNode)
         {
-            SessionPaneNode => new Size(194, 96),
-            SessionSplitNode split => CombineMinimums(
-                split,
-                GetMinimumSize(split.First),
-                GetMinimumSize(split.Second)),
-            _ => throw new ArgumentOutOfRangeException(nameof(node))
-        };
-    }
+            return new Size(194, 96);
+        }
 
-    private static Size CombineMinimums(
-        SessionSplitNode split,
-        Size first,
-        Size second)
-    {
-        return split.Orientation == Avalonia.Layout.Orientation.Horizontal
+        var split = (SessionSplitNode)node;
+        var panels = (ResizablePanels)content;
+        var firstPanel = panels.Panels[0];
+        var secondPanel = panels.Panels[1];
+        var first = SizePanes(split.First, (Control)firstPanel.Content!, compact);
+        var second = SizePanes(split.Second, (Control)secondPanel.Content!, compact);
+        panels.Orientation = compact ? Orientation.Vertical : split.Orientation;
+        var horizontal = panels.Orientation == Orientation.Horizontal;
+        firstPanel.MinSize = horizontal ? first.Width : first.Height;
+        secondPanel.MinSize = horizontal ? second.Width : second.Height;
+        return horizontal
             ? new Size(
                 first.Width + second.Width + SplitGap,
                 Math.Max(first.Height, second.Height))

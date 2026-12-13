@@ -969,7 +969,7 @@ public sealed class SshMonitorUiTests
                     AiKeyChange.Replace,
                     key);
 
-                var connection = new FixedCommandConnection(SuccessfulSampleAsync);
+                var connection = new FixedCommandConnection(SuccessfulSampleAsync, terminalOutput: ScreenshotTerminalPrompt);
                 var factory = FactoryFor(connection);
                 var workspace = new WorkspaceViewModel(
                     hosts,
@@ -1002,7 +1002,8 @@ public sealed class SshMonitorUiTests
                     await session.ConnectAsync().WaitAsync(WaitTimeout);
                     var chat = FindNamed<Arc.AiChat>(window, "Chat");
 
-                    chat.Send("Check server status", []);
+                    Strings.UseCulture(CultureInfo.GetCultureInfo("zh-Hans"));
+                    chat.Send("查看服务器状态", []);
                     await WaitUntilAsync(
                         () => !chat.IsBusy &&
                               workspace.Assistant.HasPendingSshAction,
@@ -1032,6 +1033,16 @@ public sealed class SshMonitorUiTests
                                     .OfType<Arc.Button>()
                                     .Any()),
                         "The pending approval detail did not expand automatically.");
+                    var bubble = FindNamed<Border>(chat, "PART_Bubble");
+                    Assert.AreEqual("已思考 3 秒", chat.Labels.ThoughtFor(3));
+                    Assert.AreEqual(new Thickness(12, 7), bubble.Padding);
+                    Assert.AreEqual(Application.Current!.Resources["HostPrimary"], bubble.Background);
+                    SaveWindowSnapshot(window, GetSnapshotDirectory(), "ssh-assistant-approval-light");
+                    Palette.Apply(dark: true);
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.AreEqual(Application.Current.Resources["HostPrimary"], bubble.Background);
+                    SaveWindowSnapshot(window, GetSnapshotDirectory(), "ssh-assistant-approval-dark");
+                    Palette.Apply(dark: false);
                     var toolHeader = chat.GetVisualDescendants()
                         .OfType<TextBlock>()
                         .Where(textBlock =>
@@ -1242,6 +1253,7 @@ public sealed class SshMonitorUiTests
                 }
                 finally
                 {
+                    UseTestTheme();
                     window.Close();
                     Dispatcher.UIThread.RunJobs();
                     await workspace.DisposeAsync();
@@ -1776,7 +1788,7 @@ public sealed class SshMonitorUiTests
                     Strings.Format("SessionMonitorUptimeValue", 2, 0),
                     monitor.UptimeValue);
                 Assert.AreEqual(
-                    "1.25 / 0.75 / 0.50",
+                    Strings.Format("SessionMonitorLoad", "1.25 0.75 0.50"),
                     monitor.LoadValue);
 
                 Assert.IsFalse(monitor.Cpu.IsValueVisible);
@@ -1853,7 +1865,9 @@ public sealed class SshMonitorUiTests
                             Math.Max(1, Volatile.Read(ref sampleIndex)),
                             token);
                     },
-                    terminalOutput: ScreenshotTerminalPrompt);
+                    terminalOutput: "ops@atlas-prod-01:/srv/app$ curl localhost/health\r\n" +
+                                    "status=ok\r\n200 GET /health\r\n429 POST /ingest\r\n" +
+                                    "/dev/sda1  500G  412G  88G  82%  /srv/data\r\n" + ScreenshotTerminalPrompt);
                 var factory = FactoryFor(connection);
                 var workspace = new WorkspaceViewModel(service, factory);
                 var session = new SshSessionTabViewModel(host, factory);
@@ -1870,12 +1884,6 @@ public sealed class SshMonitorUiTests
                     Dispatcher.UIThread.RunJobs();
                     session.IsMonitorVisible = true;
                     await session.ConnectAsync().WaitAsync(WaitTimeout);
-                    await WaitUntilAsync(
-                        () => TerminalTextRendered(
-                            window,
-                            session,
-                            ScreenshotTerminalPrompt),
-                        "The terminal prompt did not render.");
                     await WaitUntilAsync(
                         () =>
                             session.Monitor.HasCpuTrend &&
@@ -1911,11 +1919,18 @@ public sealed class SshMonitorUiTests
                         "The two-point trends were not rendered.",
                         WaitTimeout);
 
+                    Strings.UseCulture(CultureInfo.GetCultureInfo("zh-Hans"));
+                    Assert.AreEqual("60 秒", monitor.TrendPeriod);
+                    Assert.AreNotEqual(monitor.CpuTrend[0].CpuPercent, monitor.CpuTrend[1].CpuPercent);
                     var snapshotDirectory = GetSnapshotDirectory();
                     SaveWindowSnapshot(
                         window,
                         snapshotDirectory,
                         "ssh-monitor-trends-1440-light");
+                    Assert.IsTrue(TerminalTextRendered(window, session, ScreenshotTerminalPrompt));
+                    var rings = window.GetVisualDescendants().OfType<Arc.ProgressRing>().Where(ring => ring.IsEffectivelyVisible).ToArray();
+                    Assert.AreEqual(3, rings.Length);
+                    Assert.IsTrue(rings.All(ring => Math.Abs(ring.Bounds.Width - 52) < 1 && ring.Thickness == 3.5));
 
                     window.Width = 900;
                     window.Height = 600;
@@ -1952,7 +1967,7 @@ public sealed class SshMonitorUiTests
                 }
                 finally
                 {
-                    Palette.Apply(dark: false);
+                    UseTestTheme();
                     await workspace.DisposeAsync();
                     window.Close();
                     Dispatcher.UIThread.RunJobs();
@@ -2823,8 +2838,8 @@ public sealed class SshMonitorUiTests
 
                     AssertLayout(
                         sessionView,
-                        expectedMonitorWidth: 304,
-                        expectedFileDockHeight: 288);
+                        expectedMonitorWidth: 244,
+                        expectedFileDockHeight: 216);
 
                     var button = FindNamed<Button>(
                         window,
@@ -2845,11 +2860,11 @@ public sealed class SshMonitorUiTests
                                 FindNamed<Border>(
                                     window,
                                     "MonitorDockHost").Bounds.Width -
-                                274) <= 0.5,
+                                210) <= 0.5,
                         "The monitor did not reach the narrow layout.");
                     AssertLayout(
                         sessionView,
-                        expectedMonitorWidth: 274,
+                        expectedMonitorWidth: 210,
                         expectedFileDockHeight: 200);
 
                     await WaitUntilAsync(
@@ -2935,13 +2950,14 @@ public sealed class SshMonitorUiTests
         Assert.AreEqual(expectedMonitorWidth, monitor.Width, 1);
         Assert.AreEqual(expectedMonitorWidth, scroll.X, 1);
         Assert.AreEqual(expectedMonitorWidth, files.X, 1);
-        Assert.AreEqual(root.Height - status.Height, monitor.Height, 1);
+        Assert.AreEqual(root.Height, monitor.Height, 1);
         Assert.AreEqual(expectedFileDockHeight, files.Height, 1);
         Assert.AreEqual(root.Width - expectedMonitorWidth, files.Width, 1);
         Assert.AreEqual(status.Top, files.Bottom, 1);
         Assert.AreEqual(root.Width - monitor.Width, scroll.Width, 1);
-        Assert.AreEqual(28d, status.Height, 1);
-        Assert.AreEqual(root.Width, status.Width, 1);
+        Assert.AreEqual(22d, status.Height, 1);
+        Assert.AreEqual(monitor.Right, status.Left, 1);
+        Assert.AreEqual(root.Width - monitor.Width, status.Width, 1);
         Assert.AreEqual(root.Height, status.Bottom, 1);
     }
 
@@ -3240,19 +3256,21 @@ public sealed class SshMonitorUiTests
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        var userTicks = sample * 100 + sample % 2 * 70;
+        var received = sample * 4096 + sample % 2 * 1024;
         string? output = action switch
         {
             SshFixedAction.CpuStatistics => string.Create(
                 CultureInfo.InvariantCulture,
-                $"cpu  {sample * 100} 0 {sample * 100} {sample * 800} 0 0 0 0 0 0\n" +
-                $"cpu0 {sample * 100} 0 {sample * 100} {sample * 800} 0 0 0 0 0 0\n"),
+                $"cpu  {userTicks} 0 {sample * 100} {sample * 800} 0 0 0 0 0 0\n" +
+                $"cpu0 {userTicks} 0 {sample * 100} {sample * 800} 0 0 0 0 0 0\n"),
             SshFixedAction.NetworkCounters => string.Create(
                 CultureInfo.InvariantCulture,
                 $"""
                 Inter-| Receive | Transmit
                  face |bytes packets errs drop fifo frame compressed multicast|bytes packets errs drop fifo colls carrier compressed
                     lo: 100 1 0 0 0 0 0 0 100 1 0 0 0 0 0 0
-                  eth0: {sample * 2048} 1 0 0 0 0 0 0 {sample * 4096} 1 0 0 0 0 0 0
+                  eth0: {received} 1 0 0 0 0 0 0 {sample * 2048} 1 0 0 0 0 0 0
                 """),
             SshFixedAction.MemoryInfo => MemoryOutput("2000000"),
             _ => null,

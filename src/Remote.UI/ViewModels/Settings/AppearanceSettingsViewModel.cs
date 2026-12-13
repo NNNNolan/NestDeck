@@ -773,13 +773,6 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
             return;
         }
 
-        if (_usesDefaultTransparency)
-        {
-            SetTransparencyDisplay(
-                Palette.GetDefaultWindowTransparency(
-                    IsDark(ParseTheme(value))));
-        }
-
         Preview();
     }
 
@@ -846,7 +839,7 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
                 100);
         if (Palette.IsDark == dark)
         {
-            Palette.SetTransparency(dark, transparency);
+            Palette.SetTransparency(transparency);
             return;
         }
 
@@ -895,17 +888,10 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
 
     private void RestoreTransparencyDisplay()
     {
-        SetTransparencyDisplay(
-            _saved.Transparency
-            ?? Palette.GetDefaultWindowTransparency(IsDark(_saved.Theme)));
-    }
-
-    private void SetTransparencyDisplay(double value)
-    {
         _updatingFields = true;
         try
         {
-            Transparency = value;
+            Transparency = _saved.Transparency ?? Palette.DefaultWindowTransparency;
         }
         finally
         {

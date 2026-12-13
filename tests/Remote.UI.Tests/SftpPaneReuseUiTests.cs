@@ -1078,6 +1078,9 @@ public sealed class SftpPaneReuseUiTests
             return Task.FromResult<IReadOnlyList<string>>([]);
         }
 
+        public Task SetGroupOrderAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task CreateGroupAsync(
             string groupPath,
             CancellationToken cancellationToken = default)

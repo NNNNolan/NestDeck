@@ -13,13 +13,17 @@ namespace Remote.UI.ViewModels.Hosts;
 
 public sealed partial class HostLibraryViewModel : LocalizedObservableObject, IDisposable
 {
+    private const int CompactTagCount = 5;
     private readonly HostLibraryService _service;
     private readonly Func<HostProfile, Task>? _connect;
     private readonly Func<Guid, int> _countHostSessions;
+    private readonly Func<HostProfile, bool>? _isConnected;
     private readonly Func<Guid, Task> _closeHostSessions;
     private readonly object _reloadLock = new();
     private CancellationTokenSource? _reloadCancellation;
     private IReadOnlyList<HostProfile> _allHosts = Array.Empty<HostProfile>();
+    private IReadOnlyList<HostProfile> _recentHosts = [];
+    private Dictionary<Guid, HostCardViewModel> _cards = [];
     private IReadOnlyList<string> _allGroups = Array.Empty<string>();
     private readonly HashSet<Guid> _selectedHostIds = [];
     private int _reloadVersion;
@@ -41,15 +45,17 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         Func<HostProfile, Task>? connect = null,
         Func<Guid, int>? countHostSessions = null,
         Func<Guid, Task>? closeHostSessions = null,
-        HostImportService? importService = null)
+        HostImportService? importService = null,
+        Func<HostProfile, bool>? isConnected = null)
     {
         _service = service;
         _connect = connect;
+        _isConnected = isConnected;
         _countHostSessions = countHostSessions ?? (static _ => 0);
         _closeHostSessions = closeHostSessions ?? (static _ => Task.CompletedTask);
         Importer = importService is null
             ? null
-            : new HostImportViewModel(importService, AfterImportAsync);
+            : new HostImportViewModel(importService, () => ReloadAsync());
     }
 
     public event EventHandler? FocusSearchRequested;
@@ -70,6 +76,60 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
     private bool _isRecentSort = true;
 
     [ObservableProperty]
+    private bool _isSidebarOpen = true;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsTableView))]
+    [NotifyPropertyChangedFor(nameof(TableHosts))]
+    private int _viewIndex;
+
+    [ObservableProperty]
+    private int _protocolIndex;
+
+    public bool IsTableView => ViewIndex == 1;
+
+    public IReadOnlyList<HostCardViewModel>? TableHosts => IsTableView ? Hosts : null;
+
+    public string HostCount => Hosts.Count == 1 ? Strings.Get("HostCountOne") : Strings.Format("HostCount", Hosts.Count);
+
+    public bool HasBothSections => PinnedHosts.Count > 0 && OtherHosts.Count > 0;
+
+    public IReadOnlyList<HostCardViewModel> PinnedHosts { get; private set; } = [];
+
+    public IReadOnlyList<HostCardViewModel> OtherHosts { get; private set; } = [];
+
+    public IReadOnlyList<HostGroupFilter> Scopes { get; private set; } = [];
+
+    public IReadOnlyList<HostGroupFilter> GroupRoots { get; private set; } = [];
+
+    public IReadOnlyList<HostGroupFilter> Tags { get; private set; } = [];
+
+    public bool HasMoreTags => Tags.Count > CompactTagCount;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VisibleTags))]
+    private bool _areTagsExpanded;
+
+    public IReadOnlyList<HostGroupFilter> VisibleTags
+    {
+        get
+        {
+            if (AreTagsExpanded || !HasMoreTags)
+            {
+                return Tags;
+            }
+
+            var visible = Tags.Take(CompactTagCount).ToArray();
+            if (SelectedGroup is { Scope: HostScope.Tag } tag && !visible.Contains(tag))
+            {
+                visible[^1] = tag;
+            }
+
+            return visible;
+        }
+    }
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsNormalMode))]
     private bool _isSelectionMode;
 
@@ -84,6 +144,8 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasHosts))]
+    [NotifyPropertyChangedFor(nameof(HostCount))]
+    [NotifyPropertyChangedFor(nameof(TableHosts))]
     [NotifyPropertyChangedFor(nameof(AllVisibleSelected))]
     [NotifyPropertyChangedFor(nameof(SelectAllLabel))]
     [NotifyPropertyChangedFor(nameof(SelectionSummary))]
@@ -232,18 +294,117 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         !IsBusy &&
         !HasError &&
         Hosts.Count == 0 &&
-        !HasSearch &&
-        string.IsNullOrEmpty(SelectedGroup?.Path);
+        !IsFiltered;
 
     public bool ShowEmptyResults =>
         !IsBusy &&
         !HasError &&
         Hosts.Count == 0 &&
-        (HasSearch || !string.IsNullOrEmpty(SelectedGroup?.Path));
+        IsFiltered;
+
+    private bool IsFiltered => HasSearch || ProtocolIndex > 0 ||
+        SelectedGroup is { Scope: not HostScope.All };
 
     public bool IsNameSort => !IsRecentSort;
 
     internal bool CanConnect => _connect is not null;
+
+    internal bool IsConnected(HostProfile host) => _isConnected?.Invoke(host) == true;
+
+    internal void NotifySessionChanged(Guid hostId) =>
+        _cards.GetValueOrDefault(hostId)?.NotifySessionChanged();
+
+    [RelayCommand]
+    private void ToggleSidebar() => IsSidebarOpen = !IsSidebarOpen;
+
+    [RelayCommand]
+    private void ToggleTags() => AreTagsExpanded = !AreTagsExpanded;
+
+    internal void SelectScope(HostGroupFilter scope)
+    {
+        _syncingGroups = true;
+        try
+        {
+            SearchText = string.Empty;
+            ProtocolIndex = 0;
+            SelectedGroup = scope;
+        }
+        finally
+        {
+            _syncingGroups = false;
+        }
+
+        ApplyFilters();
+    }
+
+    internal void ShowInGroup(HostProfile host) => SelectGroupPath(host.GroupPath);
+
+    internal async Task ReorderGroupAsync(HostGroupFilter source, HostGroupFilter target, bool after)
+    {
+        if (IsMutating || IsBusy || _disposed || source == target ||
+            source.Scope != HostScope.Group || target.Scope != HostScope.Group)
+        {
+            return;
+        }
+
+        var parent = HostProfileRules.ParentGroup(source.Path);
+        var siblings = parent.Length == 0 ? GroupRoots : Groups.FirstOrDefault(group =>
+            group.Path.Equals(parent, StringComparison.OrdinalIgnoreCase))?.Children;
+        if (siblings is null || !siblings.Contains(source) || !siblings.Contains(target))
+        {
+            return;
+        }
+
+        var ordered = siblings.ToList();
+        ordered.Remove(source);
+        ordered.Insert(ordered.IndexOf(target) + (after ? 1 : 0), source);
+        if (ordered.SequenceEqual(siblings))
+        {
+            return;
+        }
+
+        IsMutating = true;
+        try
+        {
+            await _service.SetGroupOrderAsync(ordered.Select(group => group.Path).ToArray());
+            await RefreshGroupsAsync();
+        }
+        catch (Exception)
+        {
+            SetError(new LocalizedMessage("GroupOrderFailed"));
+        }
+        finally
+        {
+            IsMutating = false;
+        }
+    }
+
+    private async Task RefreshGroupsAsync()
+    {
+        var paths = await _service.ListGroupsAsync();
+        if (!_disposed)
+        {
+            ApplyGroups(_allHosts, paths);
+            RebuildGroupMenus();
+        }
+    }
+
+    private void SelectGroupPath(string path)
+    {
+        var selected = Groups.FirstOrDefault(group => group.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
+        if (selected is null)
+        {
+            if (!HasError)
+            {
+                SetError(new LocalizedMessage("GroupNotFound"));
+            }
+
+            return;
+        }
+
+        SelectScope(selected);
+        IsSidebarOpen = true;
+    }
 
     public async Task InitializeAsync()
     {
@@ -335,9 +496,9 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
 
         Editor = new HostEditorViewModel(
             _service,
-            GetGroupPaths(),
+            _allGroups,
             null,
-            AfterEditorSavedAsync,
+            () => ReloadAsync(),
             OnEditorCleanupPending,
             SelectedGroup?.Path ?? string.Empty);
     }
@@ -426,9 +587,10 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         try
         {
             await _service.CreateGroupAsync(groupPath);
+            await RefreshGroupsAsync();
             IsCreateGroupDialogOpen = false;
             NewGroupPath = string.Empty;
-            await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+            SelectGroupPath(groupPath);
         }
         catch (Exception)
         {
@@ -480,7 +642,7 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         {
             await _service.DeleteGroupAsync(groupPath);
             CloseDeleteGroupDialog();
-            await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+            await ReloadAsync();
         }
         catch (Exception)
         {
@@ -597,7 +759,7 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
                 card.NotifyIsSelectedChanged();
             }
 
-            await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+            await ReloadAsync();
 
             if (failedIds.Count == 0)
             {
@@ -654,21 +816,21 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
                     .ToArray(),
                 groupPath);
             ExitSelectionMode();
-            await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+            await ReloadAsync();
         }
         catch (HostRevisionConflictException)
         {
-            await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+            await ReloadAsync();
             SetError(new LocalizedMessage("RevisionConflict"));
         }
         catch (HostNotFoundException)
         {
-            await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+            await ReloadAsync();
             SetError(new LocalizedMessage("HostDeleted"));
         }
         catch (HostValidationException exception) when (IsMissingGroup(exception))
         {
-            await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+            await ReloadAsync();
             SetError(new LocalizedMessage("GroupNotFound"));
         }
         catch (HostValidationException)
@@ -726,7 +888,7 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
 
             await _service.DeleteAsync(host.Id, host.Revision);
             CloseDeleteDialog();
-            await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+            await ReloadAsync();
         }
         catch (HostRevisionConflictException)
         {
@@ -736,7 +898,7 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
                 if (latest is null)
                 {
                     CloseDeleteDialog();
-                    await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+                    await ReloadAsync();
                     SetError(new LocalizedMessage("HostDeleted"));
                     return;
                 }
@@ -757,18 +919,18 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
                     exception.Message));
             }
 
-            await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+            await ReloadAsync();
         }
         catch (HostNotFoundException)
         {
             CloseDeleteDialog();
-            await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+            await ReloadAsync();
             SetError(new LocalizedMessage("HostDeleted"));
         }
         catch (HostSecretCleanupPendingException exception)
         {
             CloseDeleteDialog();
-            await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+            await ReloadAsync();
             AddWarning(new LocalizedMessage(
                 "HostDeleteCleanupPending",
                 (Func<string>)(() => SecretCleanupText.Describe(
@@ -795,9 +957,9 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
 
         Editor = new HostEditorViewModel(
             _service,
-            GetGroupPaths(),
+            _allGroups,
             card.Profile,
-            AfterEditorSavedAsync,
+            () => ReloadAsync(),
             OnEditorCleanupPending);
     }
 
@@ -812,9 +974,14 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         try
         {
             var latest = await _service.GetAsync(card.Profile.Id);
+            if (_disposed)
+            {
+                return;
+            }
+
             if (latest is null)
             {
-                await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+                await ReloadAsync();
                 SetError(new LocalizedMessage("HostDeleted"));
                 return;
             }
@@ -845,7 +1012,7 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         try
         {
             await _service.DuplicateAsync(card.Profile.Id, CreateCopyName(card.Name));
-            await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+            await ReloadAsync();
         }
         catch (Exception exception)
         {
@@ -872,7 +1039,7 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
                 card.Profile.Id,
                 card.Profile.Revision,
                 !card.Profile.IsPinned);
-            await ReloadAsync(showBusy: false, delayMilliseconds: 0);
+            await ReloadAsync();
         }
         catch (Exception exception)
         {
@@ -924,23 +1091,24 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         IsDeleteDialogOpen = true;
     }
 
-    partial void OnSearchTextChanged(string value)
-    {
-        QueueReload(delayMilliseconds: 220, showBusy: false);
-    }
+    partial void OnSearchTextChanged(string value) => ApplyFilters();
 
-    partial void OnSelectedGroupChanged(HostGroupFilter? value)
+    partial void OnProtocolIndexChanged(int value) => ApplyFilters();
+
+    partial void OnSelectedGroupChanged(HostGroupFilter? oldValue, HostGroupFilter? newValue)
     {
-        if (!_syncingGroups)
+        if (!AreTagsExpanded && HasMoreTags && (oldValue?.IsTag == true || newValue?.IsTag == true))
         {
-            QueueReload(delayMilliseconds: 0, showBusy: false);
+            OnPropertyChanged(nameof(VisibleTags));
         }
+
+        ApplyFilters();
     }
 
     partial void OnIsRecentSortChanged(bool value)
     {
         OnPropertyChanged(nameof(IsNameSort));
-        QueueReload(delayMilliseconds: 0, showBusy: false);
+        ApplyFilters();
     }
 
     partial void OnIsMutatingChanged(bool value)
@@ -990,17 +1158,7 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         }
     }
 
-    private void QueueReload(int delayMilliseconds, bool showBusy)
-    {
-        if (!_initialized || _disposed)
-        {
-            return;
-        }
-
-        _ = ReloadAsync(showBusy, delayMilliseconds);
-    }
-
-    private async Task ReloadAsync(bool showBusy, int delayMilliseconds)
+    private async Task ReloadAsync(bool showBusy = false)
     {
         CancellationTokenSource cancellation;
         lock (_reloadLock)
@@ -1020,41 +1178,24 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
 
         try
         {
-            if (delayMilliseconds > 0)
+            var (allHosts, recentHosts, allGroups) = await Task.Run(async () =>
             {
-                await Task.Delay(delayMilliseconds, token);
-            }
-
-            var allHosts = await _service.ListAsync(cancellationToken: token);
-            var allGroups = await _service.ListGroupsAsync(token);
-            var requestedGroupPath = SelectedGroup?.Path ?? string.Empty;
-            var selectedGroupPath =
-                requestedGroupPath.Length == 0 ||
-                allGroups.Any(path => string.Equals(
-                    path,
-                    requestedGroupPath,
-                    StringComparison.OrdinalIgnoreCase))
-                    ? requestedGroupPath
-                    : string.Empty;
-            var filteredHosts = HasSearch || selectedGroupPath.Length > 0
-                ? await _service.ListAsync(
-                    new HostLibraryQuery
-                    {
-                        SearchText = SearchText,
-                        GroupPath = selectedGroupPath,
-                        SortBy = IsRecentSort ? HostSortField.LastConnected : HostSortField.Name,
-                        Descending = IsRecentSort
-                    },
-                    token)
-                : SortLocally(allHosts);
-
-            if (token.IsCancellationRequested || version != _reloadVersion)
-            {
-                return;
-            }
-
+                var hosts = await _service.ListAsync(cancellationToken: token);
+                var recent = HostLibraryService.Filter(hosts, new HostLibraryQuery
+                {
+                    SortBy = HostSortField.LastConnected,
+                    Descending = true
+                });
+                return (hosts, recent, await _service.ListGroupsAsync(token));
+            }, token);
             await Dispatcher.UIThread.InvokeAsync(() =>
-                Apply(allHosts, allGroups, filteredHosts, selectedGroupPath));
+            {
+                if (!token.IsCancellationRequested && version == _reloadVersion)
+                {
+                    _recentHosts = recentHosts;
+                    Apply(allHosts, allGroups);
+                }
+            });
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -1080,74 +1221,111 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         }
     }
 
-    private void Apply(
-        IReadOnlyList<HostProfile> allHosts,
-        IReadOnlyList<string> allGroups,
-        IReadOnlyList<HostProfile> filteredHosts,
-        string selectedGroupPath)
+    private void Apply(IReadOnlyList<HostProfile> allHosts, IReadOnlyList<string> allGroups)
     {
         _allHosts = allHosts;
-        _allGroups = allGroups;
+        _cards = allHosts.ToDictionary(host => host.Id, host => new HostCardViewModel(host, this));
         SetError(null);
+        Scopes =
+        [
+            new(HostScope.All, allHosts.Count),
+            new(HostScope.Pinned, allHosts.Count(host => host.IsPinned)),
+            new(HostScope.Recent, allHosts.Count(host => host.LastConnectedUtc.HasValue))
+        ];
+        Tags = allHosts.SelectMany(host => host.Tags)
+            .GroupBy(tag => tag, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(group => group.Count()).ThenBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
+            .Select((group, index) => new HostGroupFilter(HostScope.Tag, group.Count(), group.Key, index)).ToArray();
+        ApplyGroups(allHosts, allGroups);
+        RebuildGroupMenus();
+    }
 
-        var groups = new List<HostGroupFilter>
+    private void ApplyGroups(IReadOnlyList<HostProfile> allHosts, IReadOnlyList<string> allGroups)
+    {
+        var previous = SelectedGroup;
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var host in allHosts)
         {
-            new(
-                Strings.Get("AllHosts"),
-                string.Empty,
-                allHosts.Count,
-                "AllHosts")
-        };
-        groups.AddRange(GetGroupPaths()
-            .Select(path => new HostGroupFilter(
-                path,
-                path,
-                allHosts.Count(host => IsInGroup(host, path)))));
+            for (var path = host.GroupPath; path.Length > 0; path = HostProfileRules.ParentGroup(path))
+            {
+                counts[path] = counts.GetValueOrDefault(path) + 1;
+            }
+        }
+
+        var folders = allGroups.ToDictionary(path => path, path =>
+            new HostGroupFilter(HostScope.Group, counts.GetValueOrDefault(path), path),
+            StringComparer.OrdinalIgnoreCase);
+        var roots = new List<HostGroupFilter>();
+        foreach (var folder in folders.Values)
+        {
+            var parent = HostProfileRules.ParentGroup(folder.Path);
+            var siblings = parent.Length == 0 ? roots : folders[parent].Children;
+            siblings.Add(folder);
+        }
+
+        static IEnumerable<HostGroupFilter> Flatten(IEnumerable<HostGroupFilter> groups) =>
+            groups.SelectMany(group => Flatten(group.Children).Prepend(group));
 
         _syncingGroups = true;
         try
         {
-            Groups = groups;
-            SelectedGroup = groups.FirstOrDefault(group =>
-                string.Equals(group.Path, selectedGroupPath, StringComparison.OrdinalIgnoreCase)) ?? groups[0];
+            Groups = [Scopes[0], .. Flatten(roots)];
+            _allGroups = Groups.Skip(1).Select(group => group.Path).ToArray();
+            GroupRoots = roots;
+            OnPropertyChanged(nameof(Scopes));
+            OnPropertyChanged(nameof(GroupRoots));
+            OnPropertyChanged(nameof(Tags));
+            OnPropertyChanged(nameof(HasMoreTags));
+            SelectedGroup = Scopes.Concat(folders.Values).Concat(Tags).FirstOrDefault(group =>
+                group.Scope == previous?.Scope && group.Value.Equals(previous.Value, StringComparison.OrdinalIgnoreCase)) ?? Scopes[0];
+            OnPropertyChanged(nameof(VisibleTags));
         }
         finally
         {
             _syncingGroups = false;
         }
 
-        var visibleIds = filteredHosts.Select(host => host.Id).ToHashSet();
-        _selectedHostIds.IntersectWith(visibleIds);
+        ApplyFilters();
+    }
 
-        var cards = filteredHosts
-            .Select(host => new HostCardViewModel(host, this))
-            .ToArray();
-        Hosts = cards;
-        RebuildGroupMenus();
+    private void ApplyFilters()
+    {
+        if (_syncingGroups || _disposed || !_initialized)
+        {
+            return;
+        }
+
+        var filtered = HostLibraryService.FilterInSourceOrder(IsRecentSort ? _recentHosts : _allHosts, new HostLibraryQuery
+        {
+            SearchText = SearchText,
+            GroupPath = SelectedGroup?.Path,
+            Tag = SelectedGroup?.Scope == HostScope.Tag ? SelectedGroup.Value : null,
+            PinnedOnly = SelectedGroup?.Scope == HostScope.Pinned,
+            RecentlyConnectedOnly = SelectedGroup?.Scope == HostScope.Recent,
+            Protocol = ProtocolIndex switch { 1 => ConnectionProtocol.Ssh, 2 => ConnectionProtocol.Rdp, _ => null }
+        }, host => _cards[host.Id].SearchFields).Select(host => _cards[host.Id]).ToArray();
+        if (Hosts.SequenceEqual(filtered))
+        {
+            return;
+        }
+
+        if (_selectedHostIds.Count > 0)
+        {
+            _selectedHostIds.IntersectWith(filtered.Select(card => card.HostId));
+        }
+
+        var pinnedCount = filtered.TakeWhile(card => card.IsPinned).Count();
+        PinnedHosts = filtered[..pinnedCount];
+        OtherHosts = filtered[pinnedCount..];
+        Hosts = filtered;
+        OnPropertyChanged(nameof(PinnedHosts));
+        OnPropertyChanged(nameof(OtherHosts));
+        OnPropertyChanged(nameof(HasBothSections));
         NotifySelectionStateChanged();
-    }
-
-    private IReadOnlyList<HostProfile> SortLocally(IReadOnlyList<HostProfile> hosts)
-    {
-        return hosts
-            .OrderBy(host => host.IsPinned ? 0 : 1)
-            .ThenByDescending(host => IsRecentSort ? host.LastConnectedUtc : null)
-            .ThenBy(host => host.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(host => host.Id)
-            .ToArray();
-    }
-
-    private IReadOnlyList<string> GetGroupPaths()
-    {
-        return _allGroups
-            .Where(path => path.Length > 0)
-            .Order(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
     }
 
     private void RebuildGroupMenus()
     {
-        var groups = GetGroupPaths();
         var management = new List<MenuEntry>
         {
             new()
@@ -1157,7 +1335,7 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
                 Command = OpenCreateGroupCommand
             }
         };
-        management.AddRange(groups.Select(groupPath => new MenuEntry
+        management.AddRange(_allGroups.Select(groupPath => new MenuEntry
         {
             Header = Strings.Format("DeleteGroupNamed", groupPath),
             Icon = ArcIcons.Trash2,
@@ -1176,23 +1354,13 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
                 Command = MoveSelectedToGroupCommand,
                 CommandParameter = string.Empty
             }
-        }.Concat(groups.Select(groupPath => new MenuEntry
+        }.Concat(_allGroups.Select(groupPath => new MenuEntry
         {
             Header = groupPath,
             Icon = ArcIcons.Folder,
             Command = MoveSelectedToGroupCommand,
             CommandParameter = groupPath
         })).ToArray();
-    }
-
-    private Task AfterEditorSavedAsync()
-    {
-        return ReloadAsync(showBusy: false, delayMilliseconds: 0);
-    }
-
-    private Task AfterImportAsync()
-    {
-        return ReloadAsync(showBusy: false, delayMilliseconds: 0);
     }
 
     private void OnEditorCleanupPending(SecretCleanupResult cleanup)
@@ -1211,13 +1379,13 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         }
         catch (Exception)
         {
-            await ReloadAsync(showBusy, delayMilliseconds: 0);
+            await ReloadAsync(showBusy);
             AddWarning(
                 new LocalizedMessage("CredentialCleanupRecoveryError"));
             return;
         }
 
-        await ReloadAsync(showBusy, delayMilliseconds: 0);
+        await ReloadAsync(showBusy);
         if (cleanup.HasFailures)
         {
             AddWarning(new LocalizedMessage(
@@ -1314,7 +1482,7 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
                 exception.Message));
         if (exception is HostRevisionConflictException)
         {
-            _ = ReloadAsync(showBusy: false, delayMilliseconds: 0);
+            _ = ReloadAsync();
         }
     }
 
@@ -1326,12 +1494,13 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
 
     internal async Task ReportDeletedHostAsync()
     {
-        await ReloadAsync(showBusy: false, delayMilliseconds: 0).ConfigureAwait(true);
+        await ReloadAsync().ConfigureAwait(true);
         SetError(new LocalizedMessage("HostDeleted"));
     }
 
     protected override void RefreshLocalizedProperties()
     {
+        OnPropertyChanged(nameof(HostCount));
         OnPropertyChanged(nameof(ErrorMessage));
         OnPropertyChanged(nameof(HasError));
         OnPropertyChanged(nameof(DeleteTitle));
@@ -1385,12 +1554,6 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         OnPropertyChanged(nameof(HasError));
         OnPropertyChanged(nameof(ShowEmptyLibrary));
         OnPropertyChanged(nameof(ShowEmptyResults));
-    }
-
-    private static bool IsInGroup(HostProfile host, string groupPath)
-    {
-        return string.Equals(host.GroupPath, groupPath, StringComparison.OrdinalIgnoreCase) ||
-               host.GroupPath.StartsWith(groupPath + "/", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsMissingGroup(HostValidationException exception)

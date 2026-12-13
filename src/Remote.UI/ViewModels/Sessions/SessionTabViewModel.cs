@@ -24,6 +24,10 @@ public abstract class SessionTabViewModel : LocalizedObservableObject, IAsyncDis
 
     public bool IsSsh => !IsRdp;
 
+    public abstract bool IsConnected { get; }
+
+    internal abstract bool CanReuse { get; }
+
     internal abstract void SetSelected(bool selected);
 
     public abstract ValueTask DisposeAsync();

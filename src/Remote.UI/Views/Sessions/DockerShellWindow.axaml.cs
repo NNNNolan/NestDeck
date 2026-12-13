@@ -219,12 +219,7 @@ public partial class DockerShellWindow : ArcWindow
             return;
         }
 
-        _emulator.SetDefaultColors(frame.Palette with
-        {
-            Foreground = SshTerminalPaneViewModel.ReadColor("TerminalInk", frame.Palette.Foreground),
-            Background = SshTerminalPaneViewModel.ReadColor("TerminalSurface", frame.Palette.Background),
-            Cursor = SshTerminalPaneViewModel.ReadColor("TerminalCursor", frame.Palette.Cursor ?? frame.Palette.Foreground)
-        }, Palette.IsDark ? ColorScheme.Dark : ColorScheme.Light);
+        _emulator.SetDefaultColors(SshTerminalColors.Apply(frame.Palette), Palette.IsDark ? ColorScheme.Dark : ColorScheme.Light);
         ShellTerminal.Snapshot = _emulator.CaptureFrame(force: true);
     }
 

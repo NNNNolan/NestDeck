@@ -98,6 +98,8 @@ public sealed class SftpPaneView : UserControl, IDisposable
     private readonly Arc.Button _back;
     private readonly Arc.Button _forward;
     private readonly Arc.Button _up;
+    private readonly Arc.DropdownMenu _drives;
+    private readonly Arc.Button _driveButton;
     private readonly Arc.Button _add;
     private readonly Arc.Button _close;
     private readonly Arc.DropdownMenu _send;
@@ -125,6 +127,9 @@ public sealed class SftpPaneView : UserControl, IDisposable
         _back = IconButton(SftpText.Back, Arc.ArcIcons.ArrowLeft, () => _ = GoBackObservedAsync());
         _forward = IconButton(SftpText.Forward, Arc.ArcIcons.ArrowRight, () => _ = GoForwardObservedAsync());
         _up = IconButton(SftpText.Up, Arc.ArcIcons.ArrowUp, () => _ = GoUpObservedAsync());
+        _driveButton = IconButton(SftpText.Drives, Arc.ArcIcons.Database);
+        _drives = new Arc.DropdownMenu { Name = "DriveMenu", Label = SftpText.Drives, Trigger = _driveButton };
+        _drives.Opened += (_, _) => RebuildDriveMenu();
         _add = IconButton(SftpText.AddPane, Arc.ArcIcons.Plus, AddPane);
         _close = IconButton(SftpText.ClosePane, Arc.ArcIcons.X, ClosePane);
         _switch.Name = "SwitchButton";
@@ -136,7 +141,7 @@ public sealed class SftpPaneView : UserControl, IDisposable
         _filter.Name = "Filter";
         _table.Name = "FileTable";
         _navigation.Name = "Navigation";
-        _sendButton = IconButton(SftpText.Transfer, Arc.ArcIcons.ArrowUpDown, () => { });
+        _sendButton = IconButton(SftpText.Transfer, Arc.ArcIcons.ArrowUpDown);
         _sendButton.Name = "TransferButton";
         _send = new Arc.DropdownMenu
         {
@@ -154,7 +159,7 @@ public sealed class SftpPaneView : UserControl, IDisposable
         var navigationButtons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Children = { _back, _forward, _up },
+            Children = { _back, _forward, _up, _drives },
         };
         _navigation.Children.Add(navigationButtons);
         Grid.SetColumn(_path, 1);
@@ -555,6 +560,8 @@ public sealed class SftpPaneView : UserControl, IDisposable
         SetButtonLabel(_back, SftpText.Back);
         SetButtonLabel(_forward, SftpText.Forward);
         SetButtonLabel(_up, SftpText.Up);
+        SetButtonLabel(_driveButton, SftpText.Drives);
+        _drives.Label = SftpText.Drives;
         SetButtonLabel(_add, SftpText.AddPane);
         SetButtonLabel(_close, SftpText.ClosePane);
         AutomationProperties.SetName(_sendButton, SftpText.Transfer);
@@ -618,6 +625,37 @@ public sealed class SftpPaneView : UserControl, IDisposable
         _back.IsEnabled = canNavigate && _pane.CanGoBack;
         _forward.IsEnabled = canNavigate && _pane.CanGoForward;
         _up.IsEnabled = canNavigate && _pane.CanGoUp;
+        _drives.IsVisible = OperatingSystem.IsWindows() && _pane.IsLocal;
+        _drives.IsEnabled = canNavigate;
+    }
+
+    private void RebuildDriveMenu()
+    {
+        _drives.Items.Clear();
+        if (!_pane.IsLocal)
+        {
+            return;
+        }
+
+        try
+        {
+            foreach (var root in Directory.GetLogicalDrives())
+            {
+                var item = new Arc.MenuEntry { Header = root, Icon = Arc.ArcIcons.Database };
+                item.Click += (_, _) =>
+                {
+                    if (_pane.IsLocal)
+                    {
+                        _ = NavigateFromPathBarAsync(root);
+                    }
+                };
+                _drives.Items.Add(item);
+            }
+        }
+        catch (IOException exception)
+        {
+            _browser.ReportNotice(SftpText.ReadDirectoryFailed, exception.Message);
+        }
     }
 
     private void RebuildColumns()
@@ -1658,7 +1696,7 @@ public sealed class SftpPaneView : UserControl, IDisposable
     private static Arc.Button IconButton(
         string label,
         Geometry icon,
-        Action action)
+        Action? action = null)
     {
         var button = new Arc.Button
         {
@@ -1673,7 +1711,10 @@ public sealed class SftpPaneView : UserControl, IDisposable
         };
         AutomationProperties.SetName(button, label);
         ToolTip.SetTip(button, label);
-        button.Click += (_, _) => action();
+        if (action is not null)
+        {
+            button.Click += (_, _) => action();
+        }
         return button;
     }
 

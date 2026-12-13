@@ -141,6 +141,7 @@ public sealed class SftpLanguageUiTests
 
                     window.Content = remoteView;
                     await SettleAsync();
+                    Assert.IsFalse(FindNamed<Arc.DropdownMenu>(remoteView, "DriveMenu").IsVisible);
                     AssertPaneChrome(
                         remoteView,
                         readyHost,
@@ -173,6 +174,28 @@ public sealed class SftpLanguageUiTests
                     endpointMenu.IsOpen = false;
                     window.Content = localView;
                     await SettleAsync();
+                    if (OperatingSystem.IsWindows())
+                    {
+                        var drives = FindNamed<Arc.DropdownMenu>(localView, "DriveMenu");
+                        Assert.IsTrue(drives.IsEffectivelyVisible);
+                        drives.IsOpen = true;
+                        await SettleAsync();
+                        CollectionAssert.AreEqual(Directory.GetLogicalDrives(), drives.Items.OfType<Arc.MenuEntry>()
+                            .Select(entry => entry.Header?.ToString()).ToArray());
+                        var root = Path.GetPathRoot(AppContext.BaseDirectory)!;
+                        var entry = drives.Items.OfType<Arc.MenuEntry>().Single(item =>
+                            root.Equals(item.Header as string, StringComparison.OrdinalIgnoreCase));
+                        entry.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Arc.MenuEntry.ClickEvent));
+                        await WaitUntilAsync(() => localPane.IsReady && localPane.CurrentPath == root,
+                            "The drive entry did not navigate to its root.");
+                        Assert.IsFalse(localPane.CanGoUp);
+                        Assert.IsTrue(drives.IsEnabled);
+                        drives.IsOpen = false;
+                        await localPane.GoBackAsync();
+                        Assert.AreEqual(localDirectory, localPane.CurrentPath);
+                        localPane.FilterText = "missing-local-file";
+                        await SettleAsync();
+                    }
                     AssertTableTokens(
                         FindNamed<Arc.Table>(localView, "FileTable"),
                         CultureInfo.GetCultureInfo("zh-Hans"));

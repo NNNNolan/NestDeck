@@ -208,7 +208,7 @@ public sealed class SqliteHostStoreTests : IDisposable
         command.CommandText = "SELECT Version FROM SchemaMetadata WHERE Component = 'hosts';";
         var version = Convert.ToInt32(await command.ExecuteScalarAsync());
 
-        Assert.AreEqual(10, version);
+        Assert.AreEqual(11, version);
 
         using var tableCommand = connection.CreateCommand();
         tableCommand.CommandText = """
@@ -251,7 +251,7 @@ public sealed class SqliteHostStoreTests : IDisposable
         Assert.AreEqual(string.Empty, host.SshOptions.SftpStartupPath);
         Assert.AreEqual(RdpGatewayMode.Direct, host.RdpOptions.GatewayMode);
         Assert.IsTrue(host.RdpOptions.TextClipboardEnabled);
-        Assert.AreEqual(10, await ReadSchemaVersionAsync());
+        Assert.AreEqual(11, await ReadSchemaVersionAsync());
         Assert.IsTrue(await TableExistsAsync("PendingSecretCleanups"));
         Assert.IsTrue(await TableExistsAsync("ImportSourceBindings"));
         Assert.IsTrue(await TableExistsAsync("EventLog"));
@@ -273,7 +273,7 @@ public sealed class SqliteHostStoreTests : IDisposable
 
         Assert.AreEqual(1, hosts.Count);
         Assert.AreEqual(legacyId, hosts[0].Id);
-        Assert.AreEqual(10, await ReadSchemaVersionAsync());
+        Assert.AreEqual(11, await ReadSchemaVersionAsync());
         Assert.IsTrue(await TableExistsAsync("PendingSecretCleanups"));
         Assert.IsTrue(await TableExistsAsync("ImportSourceBindings"));
         Assert.IsTrue(await TableExistsAsync("EventLog"));
@@ -292,7 +292,7 @@ public sealed class SqliteHostStoreTests : IDisposable
         Assert.AreEqual(1, catalog.Hosts.Count);
         Assert.AreEqual(legacyId, catalog.Hosts[0].Id);
         Assert.AreEqual(0, catalog.SourceBindings.Count);
-        Assert.AreEqual(10, await ReadSchemaVersionAsync());
+        Assert.AreEqual(11, await ReadSchemaVersionAsync());
         Assert.IsTrue(await TableExistsAsync("PendingSecretCleanups"));
         Assert.IsTrue(await TableExistsAsync("ImportSourceBindings"));
         Assert.IsTrue(await TableExistsAsync("EventLog"));
@@ -339,7 +339,7 @@ public sealed class SqliteHostStoreTests : IDisposable
         Assert.AreEqual(ImportFormat.OneRemoteJson, catalog.SourceBindings[0].Source.Format);
         Assert.AreEqual("legacy-record", catalog.SourceBindings[0].Source.RecordId);
         Assert.AreEqual(legacyId, catalog.SourceBindings[0].HostId);
-        Assert.AreEqual(10, await ReadSchemaVersionAsync());
+        Assert.AreEqual(11, await ReadSchemaVersionAsync());
         Assert.IsTrue(await TableExistsAsync("EventLog"));
         Assert.IsTrue(await TableExistsAsync("AiHistory"));
         Assert.IsTrue(await TableExistsAsync("AiHistoryMessages"));
@@ -361,7 +361,7 @@ public sealed class SqliteHostStoreTests : IDisposable
         Assert.AreEqual(1, hosts.Count);
         Assert.AreEqual(legacyId, hosts[0].Id);
         Assert.AreEqual("Version five", hosts[0].Name);
-        Assert.AreEqual(10, await ReadSchemaVersionAsync());
+        Assert.AreEqual(11, await ReadSchemaVersionAsync());
         Assert.AreEqual(1, events.Count);
         Assert.AreEqual(EventProtocol.Ssh, events[0].Protocol);
         Assert.AreEqual(EventCategory.Connection, events[0].Category);
@@ -395,7 +395,7 @@ public sealed class SqliteHostStoreTests : IDisposable
             new[] { "Team", "Team/Production" },
             (await _store.ListGroupsAsync()).ToArray());
         Assert.AreEqual("Team/Production", (await _store.ListAsync()).Single().GroupPath);
-        Assert.AreEqual(10, await ReadSchemaVersionAsync());
+        Assert.AreEqual(11, await ReadSchemaVersionAsync());
         Assert.IsTrue(await TableExistsAsync("HostGroups"));
     }
 
@@ -438,6 +438,25 @@ public sealed class SqliteHostStoreTests : IDisposable
         CollectionAssert.AreEqual(
             new[] { "TeamMate" },
             (await _store.ListGroupsAsync()).ToArray());
+    }
+
+    [TestMethod]
+    public async Task GroupOrder_PersistsPerParentAndRollsBackMissingGroups()
+    {
+        var host = await _store.SaveAsync(CreateHost() with { GroupPath = "Ops/A" });
+        await _store.CreateGroupAsync("Ops/B");
+        await _store.CreateGroupAsync("Lab");
+        await _store.SetGroupOrderAsync(["Ops", "Lab"]);
+        await _store.SetGroupOrderAsync(["ops/b", "Ops/A"]);
+        await Assert.ThrowsAsync<HostValidationException>(() => _store.SetGroupOrderAsync(["Ops/A", "Ops/Missing"]));
+        await Assert.ThrowsAsync<ArgumentException>(() => _store.SetGroupOrderAsync(["Lab", "Ops/A"]));
+        await Assert.ThrowsAsync<ArgumentException>(() => _store.SetGroupOrderAsync(["Ops", "ops"]));
+        using var reopened = new SqliteHostStore(_databasePath);
+        await reopened.CreateGroupAsync("Archive");
+        var groups = await reopened.ListGroupsAsync();
+        CollectionAssert.AreEqual(new[] { "Ops", "Lab", "Archive" }, groups.Where(path => !path.Contains('/')).ToArray());
+        CollectionAssert.AreEqual(new[] { "Ops/B", "Ops/A" }, groups.Where(path => path.Contains('/')).ToArray());
+        Assert.AreEqual(host.Revision, (await reopened.GetAsync(host.Id))!.Revision);
     }
 
     [TestMethod]

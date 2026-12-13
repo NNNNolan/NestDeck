@@ -11,7 +11,7 @@
         Background="{DynamicResource FileGlass}">
     <Grid ColumnDefinitions="Auto,*,Auto"
           ColumnSpacing="4"
-          Margin="6,4">
+          Margin="7,2">
       <StackPanel Orientation="Horizontal"
                   Height="28">
         <arc:Button x:Name="BackButton"
@@ -145,7 +145,7 @@
 
     <Grid x:Name="PaneLayout"
           Grid.Row="2"
-          ColumnDefinitions="240,*">
+          ColumnDefinitions="Auto,*">
       <arc:ScrollArea x:Name="TreePane"
                       Label="{res:Loc Key=SftpFileBrowser}"
                       Margin="0">

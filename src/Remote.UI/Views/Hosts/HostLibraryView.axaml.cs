@@ -1,13 +1,19 @@
+using System.Collections.ObjectModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Data;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Remote.Core.Hosts;
 using Remote.UI.Models.Hosts;
 using Remote.UI.Resources;
+using Remote.UI.Styles;
 using Remote.UI.ViewModels.Hosts;
 using TKCode.Arc;
 using TKCode.Arc.DesignTokens;
@@ -15,8 +21,50 @@ using TKCode.Arc.Primitives;
 
 namespace Remote.UI.Views.Hosts;
 
+internal sealed partial class HostCardRow : ObservableObject
+{
+    [ObservableProperty] private int _columns;
+    [ObservableProperty] private HostCardViewModel? _first;
+    [ObservableProperty] private HostCardViewModel? _second;
+    [ObservableProperty] private HostCardViewModel? _third;
+    [ObservableProperty] private HostCardViewModel? _fourth;
+
+    public static void Update(ObservableCollection<HostCardRow> rows, IReadOnlyList<HostCardViewModel> cards, int columns)
+    {
+        if (cards.Count == 0)
+        {
+            rows.Clear();
+            return;
+        }
+
+        var count = (cards.Count + columns - 1) / columns;
+        while (rows.Count > count)
+        {
+            rows.RemoveAt(rows.Count - 1);
+        }
+
+        for (var index = 0; index < count; index++)
+        {
+            var offset = index * columns;
+            var row = index < rows.Count ? rows[index] : new HostCardRow();
+            row.Columns = columns;
+            row.First = cards[offset];
+            row.Second = columns >= 2 ? cards.ElementAtOrDefault(offset + 1) : null;
+            row.Third = columns >= 3 ? cards.ElementAtOrDefault(offset + 2) : null;
+            row.Fourth = columns >= 4 ? cards.ElementAtOrDefault(offset + 3) : null;
+            if (index == rows.Count)
+            {
+                rows.Add(row);
+            }
+        }
+    }
+}
+
 public partial class HostLibraryView : UserControl
 {
+    private int _columns;
+    private readonly ObservableCollection<HostCardRow> _pinnedRows = [];
+    private readonly ObservableCollection<HostCardRow> _otherRows = [];
     private HostLibraryViewModel? _viewModel;
     private Combobox? _groupCombobox;
     private IDisposable? _pageBlur;
@@ -24,6 +72,11 @@ public partial class HostLibraryView : UserControl
     private IDisposable? _surfaceBorder;
     private string _groupSearchDraft = string.Empty;
     private bool _groupSelectionMade;
+    private bool _restoreSidebar;
+    private readonly HashSet<string> _collapsedGroups = new(StringComparer.OrdinalIgnoreCase);
+    private HostGroupFilter? _dragSource;
+    private Point _dragOrigin;
+    private IPointer? _dragPointer;
     private bool _loaded;
 
     internal Func<TopLevel?, Task<string?>>? ChoosePrivateKeyFile { get; set; }
@@ -31,20 +84,116 @@ public partial class HostLibraryView : UserControl
     public HostLibraryView()
     {
         InitializeComponent();
+        PinnedRows.ItemsSource = _pinnedRows;
+        OtherRows.ItemsSource = _otherRows;
+        SetCompactSizing(Resources, 12);
+        Resources[ButtonTokens.Key(ButtonTokenKind.InlinePaddingSM)] = new Thickness(10, 0);
+        Resources[BadgeTokens.Key(BadgeTokenKind.PillHeightSM)] = 18d;
+        Resources[BadgeTokens.Key(BadgeTokenKind.InlinePaddingSM)] = new Thickness(5, 0);
+        Resources[TreeViewTokens.Key(TreeViewTokenKind.TreePadding)] = new Thickness(0);
+        Resources[TreeViewTokens.Key(TreeViewTokenKind.RowRadius)] = 6d;
+        Resources[TreeViewTokens.Key(TreeViewTokenKind.RowInlinePadding)] = 4d;
+        Resources[TreeViewTokens.Key(TreeViewTokenKind.IndentWidth)] = 18d;
+        Resources[SegmentedControlTokens.Key(SegmentedControlTokenKind.TrackInset)] = new Thickness(2);
+        Resources[SegmentedControlTokens.Key(SegmentedControlTokenKind.SegmentInset)] = new Thickness(9, 0);
+        Resources[SegmentedControlTokens.Key(SegmentedControlTokenKind.SegmentRadius)] = new CornerRadius(6);
+        Resources[SegmentedControlTokens.Key(SegmentedControlTokenKind.SelectionRadius)] = new CornerRadius(6);
+        Resources[SegmentedItemTokens.Key(SegmentedItemTokenKind.SegmentMinHeight)] = 24d;
+        GroupTree.ChildrenSelector = item => ((HostGroupFilter)item).Children;
+        GroupTree.AddHandler(PointerPressedEvent, OnGroupPressed, RoutingStrategies.Tunnel);
+        GroupTree.AddHandler(PointerMovedEvent, OnGroupMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        GroupTree.AddHandler(PointerReleasedEvent, OnGroupReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        GroupTree.PointerCaptureLost += (_, _) => CancelGroupDrag();
+        AddHandler(KeyDownEvent, (_, args) =>
+        {
+            if (args.Key == Key.Escape && _dragPointer is not null)
+            {
+                CancelGroupDrag();
+                args.Handled = true;
+            }
+        }, RoutingStrategies.Tunnel);
+        GroupTree.ItemCollapsed += (_, args) => _collapsedGroups.Add(((HostGroupFilter)args.Item).Path);
+        GroupTree.ItemExpanded += (_, args) => _collapsedGroups.Remove(((HostGroupFilter)args.Item).Path);
+        HostPageSurface.SizeChanged += OnPageSizeChanged;
+        LibraryContent.SizeChanged += (_, change) =>
+        {
+            var columns = change.NewSize.Width switch { < 500 => 1, < 755 => 2, < 1010 => 3, _ => 4 };
+            if (_columns != columns)
+            {
+                _columns = columns;
+                UpdateRows();
+            }
+        };
+        HostTable.Resources[TableTokens.Key(TableTokenKind.CompactBreakpoint)] = 490d;
+        HostTable.Resources[TableTokens.Key(TableTokenKind.HeaderHeight)] = 27d;
+        HostTable.Resources[TableTokens.Key(TableTokenKind.RowHeight)] = 32d;
+        HostTable.Resources[TableTokens.Key(TableTokenKind.CellBlockPadding)] = 3d;
+        HostTable.Resources[TableTokens.Key(TableTokenKind.CellInlinePadding)] = 11d;
+        HostPageSurface.Resources[GlassPaneTokens.Key(GlassPaneTokenKind.BlurRadius)] = 0d;
+        HostPageSurface.Resources[GlassPaneTokens.Key(GlassPaneTokenKind.Glaze)] = Brushes.Transparent;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         DataContextChanged += OnDataContextChanged;
     }
 
+    private static void SetCompactSizing(IResourceDictionary resources, double radius)
+    {
+        resources[ArcDesignTokens.Key(ArcDesignTokenKind.ControlSizeSM)] = 28d;
+        resources[ArcDesignTokens.Key(ArcDesignTokenKind.RadiusControl)] = new CornerRadius(7);
+        resources[ArcDesignTokens.Key(ArcDesignTokenKind.RadiusPanel)] = new CornerRadius(radius);
+        resources[FieldTokens.Key(FieldTokenKind.LabelMargin)] = new Thickness(0, 0, 0, 4);
+    }
+
+    private void OnThemeChanged(object? sender, EventArgs args)
+    {
+        var palette = Application.Current!.Resources;
+        var surface = HostPageSurface.Resources;
+        surface[GlassPaneTokens.Key(GlassPaneTokenKind.Tint)] = palette["HostGlass"];
+        surface[GlassPaneTokens.Key(GlassPaneTokenKind.FallbackTint)] = palette["HostGlass"];
+        surface[GlassPaneTokens.Key(GlassPaneTokenKind.EdgeLight)] = Color.Parse(Palette.IsDark ? "#26FFFFFF" : "#EEFFFFFF");
+        surface[GlassPaneTokens.Key(GlassPaneTokenKind.EdgeShade)] = Color.Parse(Palette.IsDark ? "#14FFFFFF" : "#99FFFFFF");
+        HostTable.Resources[TableTokens.Key(TableTokenKind.StripeBackground)] = new SolidColorBrush(Color.Parse(Palette.IsDark ? "#09FFFFFF" : "#083C3C48"));
+        HostSearch.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.Surface)] = palette["HostActionWash"];
+        HostSearch.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.BorderStrong)] = palette["Line"];
+    }
+
+    private void OnPageSizeChanged(object? sender, SizeChangedEventArgs change)
+    {
+        if (change.NewSize.Width <= 0 || _viewModel is null)
+        {
+            return;
+        }
+
+        var floating = change.NewSize.Width <= 815 - 46;
+        if (floating == HostPageSurface.Classes.Contains("floating"))
+        {
+            return;
+        }
+
+        HostPageSurface.Classes.Set("floating", floating);
+        if (floating)
+        {
+            _restoreSidebar = _viewModel.IsSidebarOpen;
+            _viewModel.IsSidebarOpen = false;
+        }
+        else if (_restoreSidebar)
+        {
+            _viewModel.IsSidebarOpen = true;
+        }
+    }
+
     private void OnLoaded(object? sender, RoutedEventArgs e)
     {
         _loaded = true;
+        Palette.ThemeChanged += OnThemeChanged;
+        OnThemeChanged(null, EventArgs.Empty);
         _ = _viewModel?.InitializeAsync();
     }
 
     private void OnUnloaded(object? sender, RoutedEventArgs e)
     {
         _loaded = false;
+        Palette.ThemeChanged -= OnThemeChanged;
         OnHostGroupComboboxUnloaded(_groupCombobox, new RoutedEventArgs());
         RestorePageBlur();
     }
@@ -58,10 +207,14 @@ public partial class HostLibraryView : UserControl
         }
 
         _viewModel = DataContext as HostLibraryViewModel;
+        UpdateRows();
+        _collapsedGroups.Clear();
+        SyncGroupTree();
         if (_viewModel is not null)
         {
             _viewModel.FocusSearchRequested += OnFocusSearchRequested;
             _viewModel.PropertyChanged += OnHostLibraryPropertyChanged;
+            SyncScopeSelection();
             ResetGroupDraft();
             if (_loaded)
             {
@@ -171,9 +324,174 @@ public partial class HostLibraryView : UserControl
 
     private void OnHostLibraryPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(HostLibraryViewModel.Editor))
+        if (e.PropertyName is nameof(HostLibraryViewModel.Hosts) or nameof(HostLibraryViewModel.IsTableView))
+        {
+            UpdateRows();
+        }
+        else if (e.PropertyName == nameof(HostLibraryViewModel.Editor))
         {
             ResetGroupDraft();
+        }
+        else if (e.PropertyName == nameof(HostLibraryViewModel.GroupRoots))
+        {
+            SyncGroupTree();
+        }
+        else if (e.PropertyName == nameof(HostLibraryViewModel.SelectedGroup))
+        {
+            SyncScopeSelection();
+        }
+    }
+
+    private void UpdateRows()
+    {
+        var cards = _viewModel is { IsTableView: false } && _columns > 0 ? _viewModel : null;
+        CardScroll.Offset = default;
+        HostCardRow.Update(_pinnedRows, cards?.PinnedHosts ?? [], _columns);
+        HostCardRow.Update(_otherRows, cards?.OtherHosts ?? [], _columns);
+    }
+
+    private void SyncGroupTree()
+    {
+        CancelGroupDrag();
+        GroupTree.CollapseAll();
+        GroupTree.ItemsSource = _viewModel?.GroupRoots;
+        GroupTree.ExpandAll();
+        if (_viewModel is not null && _collapsedGroups.Count > 0)
+        {
+            _collapsedGroups.IntersectWith(_viewModel.Groups.Select(group => group.Path));
+            foreach (var folder in _viewModel.Groups.Where(group => _collapsedGroups.Contains(group.Path)))
+            {
+                GroupTree.Collapse(folder);
+            }
+        }
+    }
+
+    private (HostGroupFilter? Group, bool After, double Edge) GroupAt(Point position)
+    {
+        if (!new Rect(GroupTree.Bounds.Size).Contains(position))
+        {
+            return default;
+        }
+
+        foreach (var row in GroupTree.GetVisualDescendants().OfType<Grid>())
+        {
+            if (!row.Classes.Contains("scopeRow") || row.DataContext is not HostGroupFilter group ||
+                !row.IsEffectivelyVisible || row.TranslatePoint(new Rect(row.Bounds.Size).Center, GroupTree) is not { } center)
+            {
+                continue;
+            }
+
+            var half = GroupTree.RowHeight / 2;
+            if (Math.Abs(position.Y - center.Y) <= half)
+            {
+                var after = position.Y >= center.Y;
+                return (group, after, center.Y + (after ? half : -half));
+            }
+        }
+
+        return default;
+    }
+
+    private void OnGroupPressed(object? sender, PointerPressedEventArgs args)
+    {
+        if (args.Pointer.Type != PointerType.Mouse || !args.GetCurrentPoint(GroupTree).Properties.IsLeftButtonPressed ||
+            _viewModel is not { IsBusy: false, IsMutating: false })
+        {
+            return;
+        }
+
+        _dragOrigin = args.GetPosition(GroupTree);
+        _dragSource = GroupAt(_dragOrigin).Group;
+    }
+
+    private void OnGroupMoved(object? sender, PointerEventArgs args)
+    {
+        if (_dragSource is not { } source)
+        {
+            return;
+        }
+
+        if (!args.GetCurrentPoint(GroupTree).Properties.IsLeftButtonPressed)
+        {
+            CancelGroupDrag();
+            return;
+        }
+
+        var position = args.GetPosition(GroupTree);
+        if (_dragPointer is null)
+        {
+            if (Math.Abs(position.Y - _dragOrigin.Y) < 5)
+            {
+                return;
+            }
+
+            args.Pointer.Capture(GroupTree);
+            _dragPointer = args.Pointer;
+        }
+
+        var (target, _, edge) = GroupAt(position);
+        GroupDropLine.IsVisible = target is not null && target != source && HostProfileRules.ParentGroup(source.Path)
+            .Equals(HostProfileRules.ParentGroup(target.Path), StringComparison.OrdinalIgnoreCase);
+        GroupDropLine.RenderTransform = new TranslateTransform(0, edge - 1);
+        args.Handled = true;
+    }
+
+    private async void OnGroupReleased(object? sender, PointerReleasedEventArgs args)
+    {
+        var source = _dragSource;
+        var (target, after, _) = GroupAt(args.GetPosition(GroupTree));
+        var dragging = _dragPointer == args.Pointer;
+        CancelGroupDrag();
+        if (!dragging)
+        {
+            return;
+        }
+
+        args.Handled = true;
+        if (source is not null && target is not null && _viewModel is { } library)
+        {
+            await library.ReorderGroupAsync(source, target, after);
+        }
+    }
+
+    private void CancelGroupDrag()
+    {
+        var pointer = _dragPointer;
+        _dragSource = null;
+        _dragPointer = null;
+        GroupDropLine.IsVisible = false;
+        if (pointer?.Captured == GroupTree)
+        {
+            pointer.Capture(null);
+        }
+    }
+
+    private void SyncScopeSelection()
+    {
+        var selected = _viewModel?.SelectedGroup;
+        if (selected?.Scope == HostScope.Group)
+        {
+            foreach (var parent in _viewModel!.Groups.Where(group => group.Scope == HostScope.Group &&
+                         selected.Path.StartsWith(group.Path + "/", StringComparison.OrdinalIgnoreCase)))
+            {
+                GroupTree.Expand(parent);
+            }
+        }
+
+        ScopeTree.SelectedItem = selected?.Scope is HostScope.All or HostScope.Pinned or HostScope.Recent ? selected : null;
+        GroupTree.SelectedItem = selected?.Scope == HostScope.Group ? selected : null;
+        TagTree.SelectedItem = selected?.Scope == HostScope.Tag ? selected : null;
+    }
+
+    private void OnScopeChanged(object? sender, TreeViewSelectionChangedEventArgs args)
+    {
+        if (_viewModel is { } library && args.NewItem is HostGroupFilter selected && selected != library.SelectedGroup)
+        {
+            library.SelectScope(selected);
+            if (HostPageSurface.Classes.Contains("floating"))
+            {
+                library.IsSidebarOpen = false;
+            }
         }
     }
 
@@ -258,7 +576,7 @@ public partial class HostLibraryView : UserControl
         RestorePageBlur();
         _pageBlur = HostPageSurface.SetValue(
             Visual.EffectProperty,
-            new BlurEffect { Radius = 22 },
+            new BlurEffect { Radius = 6 },
             BindingPriority.StyleTrigger);
 
         var passwordLoad = _viewModel?.Editor?.LoadStoredLoginPasswordAsync();
@@ -273,18 +591,32 @@ public partial class HostLibraryView : UserControl
             return;
         }
 
+        var useGlass = TopLevel.GetTopLevel(this)?.ActualTransparencyLevel != WindowTransparencyLevel.None;
+        var palette = Application.Current!.Resources;
+        SetCompactSizing(surface.Resources, 17);
+        surface.CornerRadius = new CornerRadius(17);
+        surface.BackdropEffect = useGlass ? new BlurEffect { Radius = 32 } : null;
+        surface.Resources[FieldTokens.Key(FieldTokenKind.LabelLineHeight)] = 16d;
+        surface.Resources[FieldTokens.Key(FieldTokenKind.LabelLineHeightSM)] = 16d;
+        surface.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.Space2)] = 4d;
+        surface.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.TypeSM)] = palette["HostEndpointSize"];
+        surface.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.BorderStrong)] = palette["Line"];
+        surface.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.Surface)] = palette["HostActionWash"];
+        surface.Resources[DialogSurfaceTokens.Key(DialogSurfaceTokenKind.CloseButtonBackground)] = Brushes.Transparent;
+        surface.Resources[DialogSurfaceTokens.Key(DialogSurfaceTokenKind.CloseButtonSize)] = 24d;
+        surface.Resources[DialogSurfaceTokens.Key(DialogSurfaceTokenKind.PanelWidthMD)] = 506d;
         surface.Resources[DialogSurfaceTokens.Key(
-            DialogSurfaceTokenKind.HeaderPadding)] = new Thickness(24, 12);
+            DialogSurfaceTokenKind.HeaderPadding)] = new Thickness(20, 10);
         surface.Resources[DialogSurfaceTokens.Key(
             DialogSurfaceTokenKind.BodyPadding)] =
-            new Thickness(24, 10, 24, 12);
+            new Thickness(20, 6, 20, 0);
         surface.Resources[DialogSurfaceTokens.Key(
             DialogSurfaceTokenKind.ActionsMargin)] =
-            new Thickness(24, 10, 24, 24);
+            new Thickness(20, 20, 20, 18);
 
         _surfaceBackground = surface.Bind(
             TemplatedControl.BackgroundProperty,
-            new DynamicResourceExtension("ImportGlass"));
+            new DynamicResourceExtension(useGlass ? "HostRaised" : "OpaqueFallback"));
         _surfaceBorder = surface.Bind(
             TemplatedControl.BorderBrushProperty,
             new DynamicResourceExtension("Line"));
@@ -292,6 +624,14 @@ public partial class HostLibraryView : UserControl
         if (passwordLoad is not null)
         {
             await passwordLoad;
+        }
+    }
+
+    private void OnHostNameLoaded(object? sender, RoutedEventArgs args)
+    {
+        if (sender is Input input && !HostEditorForm.IsKeyboardFocusWithin)
+        {
+            input.Focus();
         }
     }
 

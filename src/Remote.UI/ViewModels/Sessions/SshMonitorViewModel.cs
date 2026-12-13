@@ -11,7 +11,7 @@ namespace Remote.UI.ViewModels.Sessions;
 
 public sealed partial class SshMonitorViewModel : LocalizedObservableObject, IDisposable
 {
-    private const int HistoryLimit = 18;
+    private const int TrendSeconds = 60;
     private static readonly TimeSpan SampleInterval = TimeSpan.FromSeconds(3);
     private static readonly string[] ByteUnits = ["B", "KB", "MB", "GB", "TB"];
     private readonly SshSessionRuntime _runtime;
@@ -109,6 +109,12 @@ public sealed partial class SshMonitorViewModel : LocalizedObservableObject, IDi
     private DisplayText _diskNotice = new(null);
 
     public string SampleStatus => _sampleStatus.Text;
+
+    public bool ShowSampleStatus => _sampleStatus.Message?.Key != "SessionMonitorLive";
+
+    public string TrendPeriod => Strings.Format("SessionMonitorPeriod", TrendSeconds);
+
+    public string ProcessCountLabel => Strings.Format("SessionMonitorTop", Processes.Count);
 
     public string SampleTimeLabel => _sampleTimeLabel.Text;
 
@@ -422,6 +428,16 @@ public sealed partial class SshMonitorViewModel : LocalizedObservableObject, IDi
 
     private void ApplySample(SshMonitorSample sample)
     {
+        var cutoff = sample.SampledAt.AddSeconds(-TrendSeconds);
+        while (CpuTrend.Count > 0 && CpuTrend[0].SampledAt < cutoff)
+        {
+            CpuTrend.RemoveAt(0);
+        }
+        while (NetworkTrend.Count > 0 && NetworkTrend[0].SampledAt < cutoff)
+        {
+            NetworkTrend.RemoveAt(0);
+        }
+
         _hasData = true;
         IsStale = false;
         SetSampleTimeLabel(new LocalizedMessage(
@@ -435,11 +451,11 @@ public sealed partial class SshMonitorViewModel : LocalizedObservableObject, IDi
                 ? FormatDuration(uptime.Duration)
                 : ReadingMessage(sample.Uptime)));
         SetLoadValue(sample.Load.Value is { } load
-            ? new DisplayText(
-                null,
+            ? new DisplayText(new LocalizedMessage(
+                "SessionMonitorLoad",
                 string.Create(
                     CultureInfo.CurrentCulture,
-                    $"{load.OneMinute:0.00} / {load.FiveMinutes:0.00} / {load.FifteenMinutes:0.00}"))
+                    $"{load.OneMinute:0.00} {load.FiveMinutes:0.00} {load.FifteenMinutes:0.00}")))
             : new DisplayText(ReadingMessage(sample.Load)));
 
         ApplyCpu(sample.Cpu);
@@ -478,7 +494,9 @@ public sealed partial class SshMonitorViewModel : LocalizedObservableObject, IDi
                 cpu.LogicalProcessorCount);
             if (cpu.UsagePercent is { } usage)
             {
-                Cpu.Update(usage, detail);
+                Cpu.Update(usage, new LocalizedMessage("SessionMonitorUsedCores",
+                    (usage * cpu.LogicalProcessorCount / 100).ToString("0.#", CultureInfo.CurrentCulture),
+                    cpu.LogicalProcessorCount));
                 return;
             }
 
@@ -530,7 +548,7 @@ public sealed partial class SshMonitorViewModel : LocalizedObservableObject, IDi
         Processes.Clear();
         if (reading.Value is { } processes)
         {
-            foreach (var process in processes)
+            foreach (var process in processes.Take(4))
             {
                 Processes.Add(new SshMonitorProcessRow(
                     process.Name,
@@ -548,6 +566,7 @@ public sealed partial class SshMonitorViewModel : LocalizedObservableObject, IDi
         }
 
         OnPropertyChanged(nameof(HasProcesses));
+        OnPropertyChanged(nameof(ProcessCountLabel));
         OnPropertyChanged(nameof(HasNoProcesses));
     }
 
@@ -570,6 +589,11 @@ public sealed partial class SshMonitorViewModel : LocalizedObservableObject, IDi
             return;
         }
 
+        if (!string.Equals(NetworkName, network.Name, StringComparison.Ordinal))
+        {
+            NetworkTrend.Clear();
+        }
+
         SetNetwork(
             new DisplayText(null, network.Name),
             FormatRate(network.ReceivedBytesPerSecond),
@@ -581,7 +605,6 @@ public sealed partial class SshMonitorViewModel : LocalizedObservableObject, IDi
                 sampledAt,
                 received,
                 transmitted));
-            TrimHistory(NetworkTrend);
         }
 
         OnPropertyChanged(nameof(HasNetworkTrend));
@@ -631,7 +654,6 @@ public sealed partial class SshMonitorViewModel : LocalizedObservableObject, IDi
             sampledAt,
             cpu,
             memory.UsedBytes * 100d / memory.TotalBytes));
-        TrimHistory(CpuTrend);
         OnPropertyChanged(nameof(HasCpuTrend));
         OnPropertyChanged(nameof(HasNoCpuTrend));
     }
@@ -673,14 +695,6 @@ public sealed partial class SshMonitorViewModel : LocalizedObservableObject, IDi
         SetProcessNotice(value);
         SetNetwork(value, value, value);
         SetDiskNotice(value);
-    }
-
-    private static void TrimHistory<T>(ObservableCollection<T> history)
-    {
-        while (history.Count > HistoryLimit)
-        {
-            history.RemoveAt(0);
-        }
     }
 
     private static LocalizedMessage DescribeConnectionState(
@@ -757,7 +771,7 @@ public sealed partial class SshMonitorViewModel : LocalizedObservableObject, IDi
 
         return string.Create(
             CultureInfo.CurrentCulture,
-            $"{FormatScaled(Math.Max(0, used))} / {FormatScaled(Math.Max(0, total))} {ByteUnits[unit]}");
+            $"{FormatScaled(Math.Max(0, used))} / {FormatScaled(Math.Max(0, total))} {ByteUnits[unit][0]}");
     }
 
     private static string FormatScaled(double value)
@@ -774,6 +788,8 @@ public sealed partial class SshMonitorViewModel : LocalizedObservableObject, IDi
         OnPropertyChanged(nameof(SampleTimeLabel));
         OnPropertyChanged(nameof(UptimeValue));
         OnPropertyChanged(nameof(LoadValue));
+        OnPropertyChanged(nameof(TrendPeriod));
+        OnPropertyChanged(nameof(ProcessCountLabel));
         OnPropertyChanged(nameof(NetworkName));
         OnPropertyChanged(nameof(ReceivedRate));
         OnPropertyChanged(nameof(TransmittedRate));
@@ -787,6 +803,7 @@ public sealed partial class SshMonitorViewModel : LocalizedObservableObject, IDi
             ref _sampleStatus,
             new DisplayText(message),
             nameof(SampleStatus));
+        OnPropertyChanged(nameof(ShowSampleStatus));
     }
 
     private void SetSampleTimeLabel(LocalizedMessage message)

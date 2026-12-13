@@ -27,8 +27,8 @@ namespace Remote.UI.Views.Sessions;
 
 public partial class SshFileDockView : UserControl, IDisposable
 {
-    internal const double TreeWidth = 240;
-    private const double CompactTreeWidth = 230;
+    internal const double TreeWidth = 180;
+    private const double CompactTreeWidth = 132;
     private const double SizeColumnMinWidth = 300;
     private const double ModifiedColumnMinWidth = 380;
     private const double MetadataColumnsMinWidth = 600;
@@ -53,8 +53,8 @@ public partial class SshFileDockView : UserControl, IDisposable
 
         FileTable.Resources[TableToken.CompactBreakpoint] = 0d;
         FileTable.Resources[TableToken.MinTableWidth] = 300d;
-        FileTable.Resources[TableToken.HeaderHeight] = 26d;
-        FileTable.Resources[TableToken.RowHeight] = 28d;
+        FileTable.Resources[TableToken.HeaderHeight] = 21d;
+        FileTable.Resources[TableToken.RowHeight] = 27d;
         FileTable.Resources[TableToken.CellInlinePadding] = 12d;
         FileTable.Resources[TableToken.SelectColumnWidth] = 32d;
         FileTable.Resources[TableToken.FooterHeight] = 28d;
@@ -141,10 +141,10 @@ public partial class SshFileDockView : UserControl, IDisposable
 
     internal static double CalculateHeight(double hostHeight)
     {
-        return Math.Clamp(hostHeight * 0.32, 200, 305);
+        return Math.Clamp(hostHeight * 0.32, 200, 216);
     }
 
-    internal static bool ShowsTreeAt(double width) => width >= 620;
+    internal static bool ShowsTreeAt(double width) => width > 630;
 
     public void Dispose()
     {
@@ -408,6 +408,7 @@ public partial class SshFileDockView : UserControl, IDisposable
     private void OnSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         _width = e.NewSize.Width;
+        FilterField.IsVisible = ShowsTreeAt(_width);
         UpdateTreeVisibility();
     }
 
@@ -531,7 +532,7 @@ public partial class SshFileDockView : UserControl, IDisposable
             viewModel?.ShowTree == true &&
             viewModel.Pane.IsReady;
         TreePane.IsVisible = show;
-        var treeWidth = _width < TreeWidth + MetadataColumnsMinWidth + 1
+        var treeWidth = _width <= 700
             ? CompactTreeWidth
             : TreeWidth;
         PaneLayout.ColumnDefinitions[0].Width =

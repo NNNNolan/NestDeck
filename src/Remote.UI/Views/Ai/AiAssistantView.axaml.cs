@@ -16,6 +16,7 @@ using Remote.Core.AI;
 using Remote.UI.Resources;
 using Remote.UI.ViewModels.Ai;
 using Arc = TKCode.Arc;
+using TKCode.Arc.DesignTokens;
 using DialogSurfaceToken = TKCode.Arc.DesignTokens.DialogSurfaceTokenKind;
 
 namespace Remote.UI.Views.Ai;
@@ -26,12 +27,40 @@ public partial class AiAssistantView : UserControl
     private bool _historyDeletePending;
     private bool _historyOpenPending;
 
+    static AiAssistantView()
+    {
+        Control.LoadedEvent.AddClassHandler<Border>(static (border, _) =>
+        {
+            if (border.Name == "PART_Bubble" && border.FindAncestorOfType<AiAssistantView>() is not null)
+            {
+                var color = border.Bind(Border.BackgroundProperty, new DynamicResourceExtension("HostPrimary"));
+                border.Unloaded += ClearColor;
+                void ClearColor(object? sender, RoutedEventArgs args)
+                {
+                    border.Unloaded -= ClearColor;
+                    color.Dispose();
+                }
+            }
+        });
+    }
+
     public AiAssistantView()
     {
         InitializeComponent();
         Resources[
             Arc.DesignTokens.GlassPaneTokens.Key(
-                Arc.DesignTokens.GlassPaneTokenKind.BlurRadius)] = 16d;
+                Arc.DesignTokens.GlassPaneTokenKind.BlurRadius)] = 32d;
+        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.ThreadSideMin)] = 13d;
+        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.ThreadSideMax)] = 13d;
+        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.NarrowThreadTopPadding)] = 13d;
+        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.NarrowTurnGap)] = 12d;
+        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.TurnBodyGap)] = 12d;
+        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.DockSideMin)] = 12d;
+        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.DockTopPadding)] = 38d;
+        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.DockBottomPadding)] = 12d;
+        Chat.Resources[AiComposerTokens.Key(AiComposerTokenKind.InlineCornerRadius)] = new CornerRadius(15);
+        Chat.Resources[AiComposerTokens.Key(AiComposerTokenKind.InlineButtonDiameter)] = 24d;
+        Chat.Resources[AiComposerTokens.Key(AiComposerTokenKind.InlineButtonGlyphSize)] = 15d;
         HistoryDialog.Resources[DialogSurfaceToken.PanelWidthLG] = 700d;
         ConfigureHistoryTable();
         DataContextChanged += OnDataContextChanged;
@@ -43,6 +72,8 @@ public partial class AiAssistantView : UserControl
 
     internal Func<AiConversationSummaryViewModel, Task<bool>>?
         HistoryDeleteConfirmation { get; set; }
+
+    private void OnNewConversation(object? sender, RoutedEventArgs args) => HistoryDialog.IsOpen = false;
 
     public void FocusComposer()
     {

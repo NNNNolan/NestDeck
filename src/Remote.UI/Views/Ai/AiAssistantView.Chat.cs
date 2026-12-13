@@ -53,9 +53,15 @@ public partial class AiAssistantView
 
     private void OnChatTemplateApplied(object? sender, TemplateAppliedEventArgs e)
     {
+        if (e.NameScope.Find<Control>(Arc.AiChat.HeaderPart) is { } header)
+        {
+            header.IsVisible = false;
+        }
+
         if (_composer is not null)
         {
             _composer.PropertyChanged -= OnComposerPropertyChanged;
+            _composer.SizeChanged -= OnComposerSizeChanged;
         }
 
         _composer = e.NameScope.Find<Arc.AiComposer>(Arc.AiChat.ComposerPart);
@@ -65,9 +71,13 @@ public partial class AiAssistantView
             _composer.LongPasteCharacters = 0;
             _composer.LongPasteLines = 0;
             _composer.PropertyChanged += OnComposerPropertyChanged;
+            _composer.SizeChanged += OnComposerSizeChanged;
             RefreshComposer();
         }
     }
+
+    private void OnComposerSizeChanged(object? sender, SizeChangedEventArgs args) =>
+        SuggestionBar.Margin = new Thickness(12, 0, 12, args.NewSize.Height + 20);
 
     private void OnComposerPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
@@ -152,22 +162,9 @@ public partial class AiAssistantView
             }
         }
 
-        Chat.Suggestions.Clear();
         if (assistant is null)
         {
             return;
-        }
-
-        if (assistant.CanEditDraft)
-        {
-            foreach (var suggestion in assistant.Suggestions)
-            {
-                Chat.Suggestions.Add(new Arc.AiChatSuggestion
-                {
-                    Label = suggestion.Text,
-                    Prompt = suggestion.Text,
-                });
-            }
         }
 
         if (_submission is { } pending)
@@ -246,6 +243,7 @@ public partial class AiAssistantView
             UntitledChat = Strings.Get("AssistantTitle"),
             Model = model => $"{Strings.Get("SettingsAiModel")} {model}",
             Thinking = Strings.Get("AssistantStatusSending"),
+            ThoughtFor = seconds => Strings.Format("AssistantThoughtFor", seconds),
             Copy = Strings.Get("RdpCopy"),
             Edit = Strings.Get("Edit"),
             Cancel = Strings.Get("Cancel"),

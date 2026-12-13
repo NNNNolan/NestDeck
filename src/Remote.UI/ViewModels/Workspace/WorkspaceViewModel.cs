@@ -274,10 +274,11 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
 
         HostLibrary = new HostLibraryViewModel(
             hostLibrary,
-            ConnectHostAsync,
+            host => OpenResolvedHostAsync(host, reuseSession: true),
             CountHostSessions,
             CloseHostSessionsForDeleteAsync,
-            importService);
+            importService,
+            host => FindReusableSession(host)?.IsConnected == true);
         HostLibrary.QuickLauncherRequested += OnQuickLauncherRequested;
         ShowHostsCommand = new RelayCommand(ShowHosts);
         ShowSftpCommand = new AsyncRelayCommand(
@@ -503,14 +504,14 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         HostProfile latest,
         bool reuseSession)
     {
+        if (reuseSession && FindReusableSession(latest) is { } reusable)
+        {
+            SelectedTab = reusable;
+            return;
+        }
+
         if (latest.Protocol == ConnectionProtocol.Rdp)
         {
-            if (reuseSession && FindReusableRdp(latest) is { } reusableRdp)
-            {
-                SelectedTab = reusableRdp;
-                return;
-            }
-
             var rdp = new RdpSessionTabViewModel(
                 latest,
                 _rdpFactory,
@@ -550,12 +551,6 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
             return;
         }
 
-        if (reuseSession && FindReusableTerminal(latest) is { } reusable)
-        {
-            SelectedTab = reusable;
-            return;
-        }
-
         var session = new SshSessionTabViewModel(
             latest,
             _connectionFactory,
@@ -583,8 +578,18 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         }
 
         session.CloseRequested += OnSessionCloseRequested;
+        session.PropertyChanged += OnSessionStatusChanged;
         _tabs.Add(session);
+        HostLibrary.NotifySessionChanged(session.Host.Id);
         RefreshAssistantLiveSessions();
+    }
+
+    private void OnSessionStatusChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(SessionTabViewModel.IsConnected) && sender is SessionTabViewModel session)
+        {
+            HostLibrary.NotifySessionChanged(session.Host.Id);
+        }
     }
 
     internal Task<AiSettingsSnapshot> LoadAiSettingsAsync(
@@ -667,7 +672,9 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         }
 
         session.CloseRequested -= OnSessionCloseRequested;
+        session.PropertyChanged -= OnSessionStatusChanged;
         _tabs.RemoveAt(currentIndex);
+        HostLibrary.NotifySessionChanged(session.Host.Id);
 
         _sessionUseOrder.Remove(session);
         RefreshAssistantLiveSessions();
@@ -763,6 +770,7 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         foreach (var session in _tabs.ToArray())
         {
             session.CloseRequested -= OnSessionCloseRequested;
+            session.PropertyChanged -= OnSessionStatusChanged;
             try
             {
                 await session.DisposeAsync();
@@ -1113,7 +1121,7 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         Assistant.BindSession(
             session?.SessionId,
             session?.Host,
-            IsAssistantSessionConnected(session),
+            session?.IsConnected == true,
             session is SshSessionTabViewModel ssh
                 ? ssh.ActivePane?.PaneId
                 : null);
@@ -1139,17 +1147,6 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
 
         Assistant.InvalidateSessionState();
         UpdateAssistantSession();
-    }
-
-    private static bool IsAssistantSessionConnected(
-        SessionTabViewModel? session)
-    {
-        return session switch
-        {
-            SshSessionTabViewModel ssh => ssh.IsConnected,
-            RdpSessionTabViewModel rdp => rdp.IsConnected,
-            _ => false,
-        };
     }
 
     private void OnAssistantCloseRequested(object? sender, EventArgs e)
@@ -1275,27 +1272,13 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         Dispatcher.UIThread.Post(() => CloseError = message);
     }
 
-    private SshSessionTabViewModel? FindReusableTerminal(HostProfile latest)
+    private SessionTabViewModel? FindReusableSession(HostProfile latest)
     {
         return Tabs
-            .OfType<SshSessionTabViewModel>()
             .Where(candidate =>
                 candidate.Host.Id == latest.Id &&
-                HostIdentityComparer.AreSameEndpoint(candidate.Host, latest) &&
-                (candidate.IsConnected || candidate.IsBusy))
-            .OrderByDescending(candidate => candidate.IsConnected)
-            .ThenByDescending(candidate => _sessionUseOrder.GetValueOrDefault(candidate))
-            .FirstOrDefault();
-    }
-
-    private RdpSessionTabViewModel? FindReusableRdp(HostProfile latest)
-    {
-        return Tabs
-            .OfType<RdpSessionTabViewModel>()
-            .Where(candidate =>
-                candidate.Host.Id == latest.Id &&
-                HostIdentityComparer.AreSameEndpoint(candidate.Host, latest) &&
-                (candidate.IsConnected || candidate.IsBusy))
+                candidate.CanReuse &&
+                HostIdentityComparer.AreSameEndpoint(candidate.Host, latest))
             .OrderByDescending(candidate => candidate.IsConnected)
             .ThenByDescending(candidate => _sessionUseOrder.GetValueOrDefault(candidate))
             .FirstOrDefault();

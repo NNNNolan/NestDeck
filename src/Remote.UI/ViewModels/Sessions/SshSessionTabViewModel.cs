@@ -116,6 +116,8 @@ public sealed partial class SshSessionTabViewModel : SessionTabViewModel
 
     public int PaneCount => Panes.Count;
 
+    public string PaneCountLabel => Strings.Format(PaneCount == 1 ? "TerminalOnePane" : "TerminalPaneCount", PaneCount);
+
     public override string TabTitle => PaneCount == 1
         ? Host.Name
         : Strings.Format("SessionTabTitle", Host.Name, PaneCount);
@@ -182,7 +184,9 @@ public sealed partial class SshSessionTabViewModel : SessionTabViewModel
     [ObservableProperty]
     private bool _isMonitorVisible;
 
-    public bool IsConnected => State == SshSessionState.Connected;
+    public override bool IsConnected => State == SshSessionState.Connected;
+
+    internal override bool CanReuse => IsConnected || IsBusy;
 
     public bool CanToggleFiles => Files is not null && IsConnected;
 
@@ -532,7 +536,9 @@ public sealed partial class SshSessionTabViewModel : SessionTabViewModel
     [RelayCommand(CanExecute = nameof(CanReconnect))]
     private Task ReconnectAsync() => RunConnectionAsync();
 
-    [RelayCommand(CanExecute = nameof(IsConnected))]
+    private bool CanDisconnect() => IsConnected;
+
+    [RelayCommand(CanExecute = nameof(CanDisconnect))]
     private async Task DisconnectAsync()
     {
         _pausableTransfers?.PauseForHost(Host.Id);
@@ -948,6 +954,7 @@ public sealed partial class SshSessionTabViewModel : SessionTabViewModel
     protected override void RefreshLocalizedProperties()
     {
         base.RefreshLocalizedProperties();
+        OnPropertyChanged(nameof(PaneCountLabel));
         StatusTitle = DescribeStateTitle(State);
         StatusDescription = DescribeStateDescription(
             State,
@@ -1008,6 +1015,7 @@ public sealed partial class SshSessionTabViewModel : SessionTabViewModel
         OnPropertyChanged(nameof(RootLayout));
         OnPropertyChanged(nameof(Panes));
         OnPropertyChanged(nameof(PaneCount));
+        OnPropertyChanged(nameof(PaneCountLabel));
         OnPropertyChanged(nameof(TabTitle));
         OnPropertyChanged(nameof(TabAccessibleName));
         OnPropertyChanged(nameof(ActivePane));

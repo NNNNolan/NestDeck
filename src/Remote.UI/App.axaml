@@ -3,6 +3,16 @@
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
              x:Class="Remote.UI.App">
   <Application.Styles>
+    <Style Selector="ToolTip, arc|Tooltip">
+      <Setter Property="Background" Value="{DynamicResource OpaqueFallback}" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="9,5" />
+      <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
+      <Setter Property="FontSize" Value="{DynamicResource UiFontSize12}" />
+    </Style>
     <Style Selector="arc|Button:primary">
       <Setter Property="Background" Value="{DynamicResource Accent}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />

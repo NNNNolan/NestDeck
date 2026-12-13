@@ -17,6 +17,7 @@ using Remote.UI.ViewModels.Workspace;
 using Remote.UI.Views.Launcher;
 using Remote.UI.Views.Sessions;
 using TKCode.Arc;
+using TKCode.Arc.DesignTokens;
 using Arc = TKCode.Arc;
 
 namespace Remote.UI.Views.Workspace;
@@ -114,7 +115,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         _closeBehaviorStore = closeBehaviorStore;
         DataContext = viewModel;
         ClosingBehavior = WindowClosingBehavior.OwnerWindowOnly;
-        Palette.AttachWindow(this);
+        Palette.AttachWindow(this, workspace: true);
         _rdpViewport = RdpSessionHost.ViewportControl;
         _keyboardGrab.Interceptor = OnKeyboardCaptureKey;
         _keyboardGrab.Faulted += OnKeyboardGrabFaulted;
@@ -122,10 +123,15 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
             OnRdpKeyboardCaptureContextChanged;
         _viewModel.QuickLauncherRequested += OnQuickLauncherRequested;
         SessionTabs.SetValue(ListBox.SelectionModeProperty, SelectionMode.Single);
+        SessionTabs.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.SurfaceMuted)] = Avalonia.Media.Brushes.Transparent;
+        SessionTabs.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.ControlSizeSM)] = 26d;
+        SessionTabs.Resources[TabsTokens.Key(TabsTokenKind.CardBaselineThickness)] = 0d;
+        WorkspaceTitleBar.Resources[TitleBarTokens.Key(TitleBarTokenKind.TitleFontSize)] = 13d;
         SessionTabs.TabCloseRequested += OnTabCloseRequested;
         AddHandler(KeyDownEvent, OnWorkspaceKeyDown, RoutingStrategies.Tunnel);
-        SizeChanged += OnWindowSizeChanged;
+        SizeChanged += OnTitleBarActionsSizeChanged;
         TitleBarActions.SizeChanged += OnTitleBarActionsSizeChanged;
+        HostSidebarToggle.PropertyChanged += OnSidebarToggleChanged;
         SessionTransfersButton.Click += (_, _) =>
             ToggleTransfers(SessionTransfersButton);
         SftpTransfersButton.Click += (_, _) =>
@@ -152,7 +158,6 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         Closing += OnClosing;
         Closed += OnClosed;
         SizeTitleTabs();
-        SizeAssistantDock();
     }
 
     internal QuickLauncherWindow? LauncherWindow => _quickLauncher;
@@ -242,18 +247,12 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         docker.Close();
     }
 
-    private void OnWindowSizeChanged(object? sender, SizeChangedEventArgs e)
+    private void OnSidebarToggleChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
     {
-        SizeTitleTabs();
-        SizeAssistantDock();
-    }
-
-    private void SizeAssistantDock()
-    {
-        var windowWidth = Bounds.Width > 0 ? Bounds.Width : Width;
-        AssistantDock.Width = windowWidth is > 0 and < 1080
-            ? 320
-            : 370;
+        if (change.Property == MarginProperty || change.Property == IsVisibleProperty)
+        {
+            SizeTitleTabs();
+        }
     }
 
     private void OnTitleBarActionsSizeChanged(
@@ -266,10 +265,12 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
     private void SizeTitleTabs()
     {
         TitleBarActions.Measure(Size.Infinity);
+        HostSidebarToggle.Measure(Size.Infinity);
         var windowWidth = Bounds.Width > 0 ? Bounds.Width : Width;
+        AssistantPanel.Width = windowWidth <= 1300 ? 283 : 315;
         SessionTabs.MaxWidth = Math.Max(
             200,
-            windowWidth - 220 - TitleBarActions.DesiredSize.Width);
+            windowWidth - 220 - HostSidebarToggle.DesiredSize.Width - TitleBarActions.DesiredSize.Width);
     }
 
     private void OnWindowOpened(object? sender, EventArgs e)
@@ -637,7 +638,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
 
         WorkspaceTitleBar.IsVisible = false;
         RdpSessionHost.SetFullscreen(true);
-        WorkspaceRoot.ColumnDefinitions[0].Width = new GridLength(0);
+        WorkspaceRoot.ColumnDefinitions[0].MaxWidth = 0;
         WorkspaceRoot.ColumnDefinitions[2].Width = new GridLength(0);
         WorkspaceContent.RowDefinitions[0].Height = new GridLength(0);
         AssistantDock.IsHitTestVisible = false;
@@ -665,7 +666,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         RdpFullscreenOverlay.IsVisible = false;
         WorkspaceTitleBar.IsVisible = true;
         RdpSessionHost.SetFullscreen(false);
-        WorkspaceRoot.ColumnDefinitions[0].Width = new GridLength(64);
+        WorkspaceRoot.ColumnDefinitions[0].MaxWidth = double.PositiveInfinity;
         WorkspaceRoot.ColumnDefinitions[2].Width = GridLength.Auto;
         WorkspaceContent.RowDefinitions[0].Height = GridLength.Auto;
         AssistantDock.IsHitTestVisible = true;
@@ -676,7 +677,6 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
 
         _rdpFullscreenRestoreState = WindowState.Normal;
         SizeTitleTabs();
-        SizeAssistantDock();
         Dispatcher.UIThread.Post(FocusRdpViewport, DispatcherPriority.Loaded);
     }
 

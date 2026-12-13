@@ -450,10 +450,10 @@ public sealed class SshFileDockUiTests
             try
             {
                 Assert.AreEqual(
-                    26d,
+                    21d,
                     view.FileTableControl.Resources[TableToken.HeaderHeight]);
                 Assert.AreEqual(
-                    28d,
+                    27d,
                     view.FileTableControl.Resources[TableToken.RowHeight]);
                 Assert.AreEqual(
                     12d,
@@ -2852,19 +2852,19 @@ public sealed class SshFileDockUiTests
                 Assert.AreEqual(
                     5,
                     view.FileTableControl.Columns.Count);
-                Assert.IsTrue(SshFileDockView.ShowsTreeAt(620));
-                Assert.IsFalse(SshFileDockView.ShowsTreeAt(619));
-                Assert.AreEqual(240d, SshFileDockView.TreeWidth);
+                Assert.IsTrue(SshFileDockView.ShowsTreeAt(631));
+                Assert.IsFalse(SshFileDockView.ShowsTreeAt(630));
+                Assert.AreEqual(180d, SshFileDockView.TreeWidth);
                 Assert.AreEqual(
                     200,
                     SshFileDockView.CalculateHeight(600),
                     0.01);
                 Assert.AreEqual(
-                    288,
+                    216,
                     SshFileDockView.CalculateHeight(900),
                     0.01);
                 Assert.AreEqual(
-                    305,
+                    216,
                     SshFileDockView.CalculateHeight(1200),
                     0.01);
             }
@@ -3030,7 +3030,7 @@ public sealed class SshFileDockUiTests
                         SftpText.Permissions,
                         SftpText.Owner);
                     Assert.AreEqual(
-                        288,
+                        216,
                         FindNamed<Border>(window, "FileDockHost").Height,
                         1);
                     CaptureScreenshot(
@@ -3088,16 +3088,14 @@ public sealed class SshFileDockUiTests
                                    FindNamed<Border>(
                                        window,
                                        "AssistantDock").IsEffectivelyVisible &&
-                                   FindNamed<Grid>(
-                                       window,
-                                       "WorkspaceContent").Bounds.Width <
-                                   contentWidth - 300 &&
+                                   Math.Abs(contentWidth - FindNamed<Grid>(window, "WorkspaceContent").Bounds.Width - 284) <= 1 &&
                                    !directoryTree.IsEffectivelyVisible &&
                                    fileTable.Columns.Count == 3;
                         },
                         "The assistant dock did not open at 900x600.");
                     Dispatcher.UIThread.RunJobs();
                     Assert.IsFalse(directoryTree.IsEffectivelyVisible);
+                    Assert.IsFalse(FindNamed<TKCode.Arc.SearchField>(window, "FilterField").IsEffectivelyVisible);
                     Assert.AreEqual(3, fileTable.Columns.Count);
                     AssertFileTableGeometry(
                         window,

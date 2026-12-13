@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using Remote.UI.Models.Launcher;
 using Remote.UI.Styles;
 using Remote.UI.ViewModels.Launcher;
@@ -189,11 +188,7 @@ public partial class QuickLauncherWindow : ArcWindow
             return;
         }
 
-        var row = ResultsList
-            .GetVisualDescendants()
-            .OfType<Arc.Button>()
-            .FirstOrDefault(button => ReferenceEquals(button.DataContext, selected));
-        row?.BringIntoView();
+        ResultsList.ScrollIntoView(selected);
     }
 
     private void OnClosed(object? sender, EventArgs e)

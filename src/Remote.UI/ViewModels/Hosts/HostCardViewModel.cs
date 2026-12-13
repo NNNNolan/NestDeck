@@ -1,6 +1,7 @@
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.Input;
 using Remote.Core.Hosts;
+using Remote.Services.Hosts;
 using Remote.UI.Resources;
 using TKCode.Arc;
 
@@ -8,16 +9,25 @@ namespace Remote.UI.ViewModels.Hosts;
 
 public sealed class HostCardViewModel : LocalizedObservableObject
 {
+    private static readonly IBrush Terminal = Gradient("#565963", "#222328");
+    private static readonly IBrush Desktop = Gradient("#4DB6FF", "#0B66E9");
+    private static readonly IBrush Database = Gradient("#968BFF", "#6050D6");
+    private static readonly IBrush Cloud = Gradient("#29CBCF", "#008AAB");
+    private static readonly IBrush Container = Gradient("#FAAC50", "#EF7028");
     private readonly HostLibraryViewModel _owner;
 
     public HostCardViewModel(HostProfile profile, HostLibraryViewModel owner)
     {
         Profile = profile;
+        Endpoint = HostProfileRules.FormatEndpoint(profile);
+        SearchFields = HostLibraryQuery.SearchFields(profile, Endpoint);
+        (ProtocolIcon, IconBackground) = GetSymbol(profile);
         _owner = owner;
         EditCommand = new RelayCommand(() => owner.Edit(this));
         ConnectCommand = new AsyncRelayCommand(ConnectAsync, () => CanConnect);
         DuplicateCommand = new AsyncRelayCommand(() => owner.DuplicateAsync(this));
         TogglePinCommand = new AsyncRelayCommand(() => owner.TogglePinAsync(this));
+        ShowInGroupCommand = new RelayCommand(() => owner.ShowInGroup(profile), () => profile.GroupPath.Length > 0);
         DeleteCommand = new RelayCommand(() => owner.RequestDelete(this));
     }
 
@@ -29,13 +39,19 @@ public sealed class HostCardViewModel : LocalizedObservableObject
 
     public string AccessibleName => Strings.Format("HostCardAccessible", Name, ProtocolLabel, Endpoint);
 
-    public string Endpoint => BuildEndpoint(Profile);
+    public string Endpoint { get; }
+
+    internal string SearchFields { get; }
+
+    public string GroupLabel => Profile.GroupPath.Replace("/", " / ", StringComparison.Ordinal);
 
     public bool IsSsh => Profile.Protocol == ConnectionProtocol.Ssh;
 
     public bool IsRdp => Profile.Protocol == ConnectionProtocol.Rdp;
 
-    public Geometry ProtocolIcon => IsRdp ? ArcIcons.Monitor : ArcIcons.Terminal;
+    public Geometry ProtocolIcon { get; }
+
+    public IBrush IconBackground { get; }
 
     public string ProtocolLabel => IsRdp ? "RDP" : "SSH";
 
@@ -43,9 +59,11 @@ public sealed class HostCardViewModel : LocalizedObservableObject
 
     public string PinnedLabel => Strings.Get("Pinned");
 
-    public string ConnectAccessibleName => Strings.Format("ConnectHost", Name);
+    public bool IsConnected => _owner.IsConnected(Profile);
 
-    public string ConnectHelpText => string.Empty;
+    public string ConnectLabel => Strings.Get(IsConnected ? "SwitchToSession" : "Connect");
+
+    public string ConnectAccessibleName => Strings.Format(IsConnected ? "SwitchToHost" : "ConnectHost", Name);
 
     public bool CanConnect => _owner.CanConnect;
 
@@ -87,14 +105,15 @@ public sealed class HostCardViewModel : LocalizedObservableObject
 
     public IAsyncRelayCommand TogglePinCommand { get; }
 
+    public IRelayCommand ShowInGroupCommand { get; }
+
     public IRelayCommand DeleteCommand { get; }
 
     protected override void RefreshLocalizedProperties()
     {
         OnPropertyChanged(nameof(AccessibleName));
         OnPropertyChanged(nameof(PinnedLabel));
-        OnPropertyChanged(nameof(ConnectAccessibleName));
-        OnPropertyChanged(nameof(ConnectHelpText));
+        NotifySessionChanged();
         OnPropertyChanged(nameof(IsSelectionMode));
         OnPropertyChanged(nameof(CanChangeSelection));
         OnPropertyChanged(nameof(SelectAccessibleName));
@@ -122,14 +141,37 @@ public sealed class HostCardViewModel : LocalizedObservableObject
         OnPropertyChanged(nameof(IsSelected));
     }
 
-    private static string BuildEndpoint(HostProfile profile)
+    internal void NotifySessionChanged()
     {
-        var address = profile.Address.Contains(':') &&
-                      !profile.Address.StartsWith("[", StringComparison.Ordinal)
-            ? $"[{profile.Address}]"
-            : profile.Address;
-        var defaultPort = HostProfileRules.GetDefaultPort(profile.Protocol);
-        var endpoint = $"{profile.Username}@{address}";
-        return profile.Port == defaultPort ? endpoint : $"{endpoint}:{profile.Port}";
+        OnPropertyChanged(nameof(IsConnected));
+        OnPropertyChanged(nameof(ConnectLabel));
+        OnPropertyChanged(nameof(ConnectAccessibleName));
     }
+
+    private static (Geometry Icon, IBrush Background) GetSymbol(HostProfile host)
+    {
+        if (host.Protocol == ConnectionProtocol.Rdp)
+        {
+            return (ArcIcons.Monitor, Desktop);
+        }
+
+        bool HasTag(string tag) => host.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase);
+        if (host.GroupPath.EndsWith("数据存储", StringComparison.Ordinal) || HasTag("NAS") || HasTag("PostgreSQL"))
+        {
+            return (ArcIcons.Database, Database);
+        }
+
+        if (host.GroupPath == "边缘节点" || HasTag("CDN"))
+        {
+            return (ArcIcons.Cloud, Cloud);
+        }
+
+        return HasTag("K8s") ? (ArcIcons.Package, Container) : (ArcIcons.Terminal, Terminal);
+    }
+
+    private static LinearGradientBrush Gradient(string top, string bottom) => new()
+    {
+        EndPoint = new Avalonia.RelativePoint(0, 1, Avalonia.RelativeUnit.Relative),
+        GradientStops = [new GradientStop(Color.Parse(top), 0), new GradientStop(Color.Parse(bottom), 1)]
+    };
 }

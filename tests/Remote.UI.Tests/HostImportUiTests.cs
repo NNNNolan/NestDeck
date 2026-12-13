@@ -1339,13 +1339,11 @@ public sealed class HostImportUiTests
 
     private static async Task<TKCode.Arc.Dialog> OpenImportAsync(Window window)
     {
-        var importButton = window
-            .GetVisualDescendants()
-            .OfType<TKCode.Arc.Button>()
-            .Single(button =>
-                AutomationProperties.GetName(button) ==
-                Strings.Get("ImportHosts"));
-        importButton.Command?.Execute(null);
+        var tools = FindNamed<TKCode.Arc.DropdownMenu>(window, "HostToolsMenu");
+        tools.IsOpen = true;
+        await WaitUntilAsync(() => tools.Menu.IsOpen, "Host actions did not open.");
+        tools.Items.OfType<TKCode.Arc.MenuEntry>().Single(entry =>
+            entry.Header?.ToString() == Strings.Get("ImportHosts")).PerformClick();
         await WaitUntilAsync(
             () => FindNamedOrDefault<TKCode.Arc.Dialog>(
                 window,

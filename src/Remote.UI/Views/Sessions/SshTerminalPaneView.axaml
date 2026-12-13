@@ -8,6 +8,19 @@
              x:DataType="vm:SshTerminalPaneViewModel"
              ClipToBounds="True">
   <UserControl.Styles>
+    <Style Selector="Grid#PaneHeader">
+      <Setter Property="Background" Value="{DynamicResource Canvas}" />
+    </Style>
+    <Style Selector="Grid#PaneHeader.active">
+      <Setter Property="Background" Value="{DynamicResource HostGlass}" />
+    </Style>
+    <Style Selector="TextBlock#PaneName">
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+    </Style>
+    <Style Selector="Grid#PaneHeader.active TextBlock#PaneName">
+      <Setter Property="Foreground" Value="{DynamicResource HostLink}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
     <Style Selector="arc|Button.completion-row">
       <Setter Property="Padding" Value="8,0" />
       <Setter Property="MinHeight" Value="37" />
@@ -19,47 +32,28 @@
   </UserControl.Styles>
 
   <Border Background="{DynamicResource TerminalSurface}"
-          BorderBrush="{DynamicResource GlassEdge}"
-          BorderThickness="1"
-          CornerRadius="10"
           ClipToBounds="True">
     <Grid RowDefinitions="Auto,*,Auto">
       <Grid x:Name="PaneHeader"
             IsVisible="{Binding IsHeaderVisible}"
-            Height="35"
-            RowDefinitions="*,1"
-            Background="{DynamicResource TitleGlass}">
+            Classes.active="{Binding IsActive}"
+            Height="26"
+            RowDefinitions="*,1">
         <Grid ColumnDefinitions="Auto,Auto,*,Auto"
               ColumnSpacing="7"
               Margin="11,0,5,0">
-          <Grid Width="8"
-                Height="8"
-                VerticalAlignment="Center"
-                IsHitTestVisible="False">
-            <Ellipse Width="7"
-                     Height="7"
-                     Fill="{DynamicResource Success}"
-                     IsVisible="{Binding IsConnected}" />
-            <Ellipse Width="6"
-                     Height="6"
-                     Fill="{DynamicResource Muted}"
-                     Opacity="0.55"
-                     IsVisible="{Binding !IsConnected}" />
-          </Grid>
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Terminal}" Size="13" Foreground="{Binding #PaneName.Foreground}" />
 
-          <TextBlock Grid.Column="1"
-                     Text="{Binding Name}"
-                     FontFamily="{DynamicResource TerminalFontFamily}"
-                     FontSize="{DynamicResource UiFontSize10}"
-                     FontWeight="SemiBold"
-                     Foreground="{DynamicResource TerminalInk}"
+          <TextBlock x:Name="PaneName" Grid.Column="1"
+                     Text="{Binding PaneLabel}"
+                     FontSize="{DynamicResource HostEndpointSize}"
                      TextTrimming="CharacterEllipsis"
                      VerticalAlignment="Center" />
 
           <TextBlock Grid.Column="2"
-                     Text="{Binding Endpoint}"
+                     Text="{Binding HeaderLocation}"
                      FontFamily="{DynamicResource TerminalFontFamily}"
-                     FontSize="{DynamicResource UiFontSize10}"
+                     FontSize="{DynamicResource UiFontSize11}"
                      Foreground="{DynamicResource TerminalMuted}"
                      TextTrimming="CharacterEllipsis"
                      VerticalAlignment="Center" />
@@ -92,8 +86,8 @@
                                Snapshot="{Binding Snapshot}"
                                FontFamily="{DynamicResource TerminalFontFamily}"
                                FontSize="{DynamicResource TerminalFontSize}"
-                               LineHeight="1.22"
-                               Padding="16"
+                               LineHeight="1.45"
+                               Padding="12"
                                OpacityMask="White"
                                CursorBlink="Never"
                                TextBlink="False"
@@ -360,12 +354,6 @@
           </Grid>
         </Border>
       </Grid>
-      <Border Grid.RowSpan="3"
-              Margin="1"
-              BorderBrush="{DynamicResource GlassLip}"
-              BorderThickness="1"
-              CornerRadius="9"
-              IsHitTestVisible="False" />
     </Grid>
   </Border>
 </UserControl>

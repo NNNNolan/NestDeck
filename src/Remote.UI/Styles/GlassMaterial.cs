@@ -14,15 +14,9 @@ internal static class GlassMaterial
 
     internal static void Apply(IResourceDictionary resources, bool dark)
     {
-        resources["AmbientGlass"] = dark
-            ? Sweep((0, "#58212C3C"), (.30, "#3A13202B"), (.68, "#4210171D"), (1, "#662B2934"))
-            : Sweep((0, "#5DB7CFE7"), (.32, "#49E9F2F8"), (.70, "#54F0F2F5"), (1, "#5BDCCFDA"));
-        resources["GlassDispersion"] = dark
-            ? Sweep((0, "#00184D78"), (.18, "#123E9BDD"), (.43, "#00101218"), (.64, "#1158B8D8"), (.82, "#00101B29"), (1, "#0EB37BCB"))
-            : Sweep((0, "#00FFFFFF"), (.18, "#1677C9FF"), (.43, "#00FFFFFF"), (.64, "#1086E7C9"), (.82, "#00FFFFFF"), (1, "#0F7D7BCA"));
-        resources["ChromeLight"] = dark
-            ? Sweep((0, "#653C4C60"), (.26, "#432A3440"), (.65, "#4C171B22"), (1, "#3D302D35"))
-            : Sweep((0, "#88F5FCFF"), (.28, "#5FE4EFF8"), (.66, "#74FAFBFD"), (1, "#55EEE7EF"));
+        var wash = new SolidColorBrush(((ISolidColorBrush)resources["OpaqueFallback"]!).Color);
+        resources["WorkspaceWash"] = wash;
+        resources["WorkspaceTint"] = CreateWorkspaceTint(dark, wash);
         resources["GlassEdge"] = dark
             ? Sweep((0, "#D8F6FEFF"), (.17, "#86B9E7FA"), (.45, "#182B3644"), (.73, "#3460B7DD"), (1, "#72D8B9E3"))
             : Sweep((0, "#FFFFFF"), (.18, "#D5F3FBFF"), (.44, "#56637A92"), (.73, "#477A8FA8"), (1, "#91DFC9DE"));
@@ -41,6 +35,43 @@ internal static class GlassMaterial
         resources[GlassPaneTokens.Key(GlassPaneTokenKind.LensFill)] = Color.Parse(dark ? "#2F83A6BC" : "#48FFFFFF");
         resources[GlassPaneTokens.Key(GlassPaneTokenKind.LensRim)] = Color.Parse(dark ? "#78BDEBFA" : "#BEFFFFFF");
         resources[GlassPaneTokens.Key(GlassPaneTokenKind.BlurRadius)] = 26d;
+    }
+
+    private static DrawingBrush CreateWorkspaceTint(bool dark, IBrush wash)
+    {
+        var sky = dark
+            ? Sweep((0, "#2262A3"), (.34, "#344684"), (.62, "#805184"), (.88, "#E07473"))
+            : Sweep((0, "#61AFE9"), (.32, "#B9E0FF"), (.63, "#FFE2C8"), (.85, "#FF9384"));
+        sky.EndPoint = new RelativePoint(1.14, .41, RelativeUnit.Relative);
+        var sea = dark ? "#0D2052" : "#2650A7";
+        var ridge = dark ? "#4D47A1" : "#9E9BE9";
+        var coast = dark ? "#1C6491" : "#53ADD1";
+        var area = new RectangleGeometry(new Rect(0, 0, 1, 1));
+        var tint = new DrawingGroup();
+        tint.Children.Add(new GeometryDrawing { Geometry = area, Brush = sky });
+        tint.Children.Add(new GeometryDrawing { Geometry = area, Brush = Glow(1.06, 1.06, sea, ridge, .46) });
+        tint.Children.Add(new GeometryDrawing { Geometry = area, Brush = Glow(-.12, 1.25, sea, coast, .32) });
+        tint.Children.Add(new GeometryDrawing { Geometry = area, Brush = wash });
+        return new DrawingBrush(tint) { Stretch = Stretch.Fill };
+    }
+
+    private static RadialGradientBrush Glow(double left, double top, string center, string edge, double innerRadius)
+    {
+        var origin = new RelativePoint(left, top, RelativeUnit.Relative);
+        var color = Color.Parse(edge);
+        return new RadialGradientBrush
+        {
+            Center = origin,
+            GradientOrigin = origin,
+            RadiusX = new RelativeScalar(1.1, RelativeUnit.Relative),
+            RadiusY = new RelativeScalar(1.06, RelativeUnit.Relative),
+            GradientStops =
+            [
+                new GradientStop(Color.Parse(center), innerRadius),
+                new GradientStop(color, .72),
+                new GradientStop(Color.FromArgb(0, color.R, color.G, color.B), .88)
+            ]
+        };
     }
 
     private static LinearGradientBrush Sweep(params (double Offset, string Color)[] stops)

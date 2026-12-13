@@ -56,6 +56,49 @@ public sealed class QuickLauncherUiTests
     }
 
     [TestMethod]
+    public async Task Search_ReusesMatchesAndScrollsToUnrealizedResult()
+    {
+        for (var index = 0; index < 80; index++)
+        {
+            await CreateHostAsync($"node-{index:D2}", $"node-{index}.test");
+        }
+
+        await RunUiAsync(async () =>
+        {
+            Palette.Apply(dark: true);
+            var model = new QuickLauncherViewModel(_service);
+            var window = new QuickLauncherWindow(model);
+            try
+            {
+                window.Show();
+                await WaitUntilAsync(() => model.Results.Count == 80, "Hosts did not load.");
+                var original = model.Results;
+                var watch = Stopwatch.StartNew();
+                foreach (var text in new[] { "n", "no", "nod", "node" })
+                {
+                    model.Query = text;
+                    Dispatcher.UIThread.RunJobs();
+                }
+
+                Console.WriteLine($"4 launcher searches with layout: {watch.ElapsedMilliseconds} ms");
+                Assert.AreSame(original, model.Results);
+                var list = FindNamed<ItemsControl>(window, "ResultsList");
+                Assert.IsNull(list.ContainerFromIndex(79));
+                model.MoveSelection(-1);
+                await WaitUntilAsync(() => list.ContainerFromIndex(79) is { IsEffectivelyVisible: true }, "Last match was not brought into view.");
+                Assert.AreEqual("node-79", model.SelectedResult?.Name);
+                model.Query = "node-0";
+                Assert.AreEqual(10, model.Results.Count);
+                Assert.AreSame(original[0], model.SelectedResult);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
     public async Task EmptyLibrary_FocusesSearchShowsEmptyStateAndEscapeDismisses()
     {
         await RunUiAsync(async () =>

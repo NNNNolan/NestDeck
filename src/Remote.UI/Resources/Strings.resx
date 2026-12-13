@@ -50,7 +50,8 @@
   <data name="AssistantArchived" xml:space="preserve"><value>Archived</value></data>
   <data name="AssistantArchivedNotice" xml:space="preserve"><value>This conversation is read-only</value></data>
   <data name="AssistantWelcome" xml:space="preserve"><value>What can I help you with?</value></data>
-  <data name="AssistantMessagePlaceholder" xml:space="preserve"><value>Type a message…</value></data>
+  <data name="AssistantMessagePlaceholder" xml:space="preserve"><value>Ask the AI assistant</value></data>
+  <data name="AssistantApprovalPending" xml:space="preserve"><value>Pending</value></data>
   <data name="AssistantAttachImage" xml:space="preserve"><value>Attach an image</value></data>
   <data name="AssistantImagePrompt" xml:space="preserve"><value>Please analyze this image.</value></data>
   <data name="AssistantImageUnavailable" xml:space="preserve"><value>Select one readable PNG or JPEG image up to 4 MiB.</value></data>
@@ -75,6 +76,7 @@
   <data name="AssistantStatusReady" xml:space="preserve"><value>Ready</value></data>
   <data name="AssistantStatusPreparing" xml:space="preserve"><value>Preparing to send</value></data>
   <data name="AssistantStatusSending" xml:space="preserve"><value>Waiting for the response</value></data>
+  <data name="AssistantThoughtFor" xml:space="preserve"><value>Thought for {0}s</value></data>
   <data name="AssistantStatusCancelled" xml:space="preserve"><value>Request canceled</value></data>
   <data name="AssistantStatusFailed" xml:space="preserve"><value>Request failed</value></data>
   <data name="AssistantSuggestionSshExplain" xml:space="preserve"><value>Explain a command</value></data>
@@ -255,7 +257,19 @@
   <data name="UnavailableFeature" xml:space="preserve"><value>Unavailable in this build</value></data>
   <data name="HostsTitle" xml:space="preserve"><value>Hosts</value></data>
   <data name="SearchHostsLabel" xml:space="preserve"><value>Search hosts</value></data>
-  <data name="SearchHostsPlaceholder" xml:space="preserve"><value>Search name, address or tag</value></data>
+  <data name="SearchHostsPlaceholder" xml:space="preserve"><value>Search hosts</value></data>
+  <data name="HostLibraryTitle" xml:space="preserve"><value>Host library</value></data>
+  <data name="HostCount" xml:space="preserve"><value>{0} hosts</value></data>
+  <data name="HostCountOne" xml:space="preserve"><value>1 host</value></data>
+  <data name="AllProtocols" xml:space="preserve"><value>All</value></data>
+  <data name="HostViewMode" xml:space="preserve"><value>Host view</value></data>
+  <data name="HostTable" xml:space="preserve"><value>List view</value></data>
+  <data name="HostActions" xml:space="preserve"><value>Host actions</value></data>
+  <data name="HostActionsColumn" xml:space="preserve"><value>Actions</value></data>
+  <data name="OtherHosts" xml:space="preserve"><value>Other hosts</value></data>
+  <data name="ShowInGroup" xml:space="preserve"><value>Show in group</value></data>
+  <data name="SwitchToSession" xml:space="preserve"><value>Switch</value></data>
+  <data name="SwitchToHost" xml:space="preserve"><value>Switch to {0}</value></data>
   <data name="ClearSearch" xml:space="preserve"><value>Clear search</value></data>
   <data name="SortHosts" xml:space="preserve"><value>Sort hosts</value></data>
   <data name="SortByName" xml:space="preserve"><value>By name</value></data>
@@ -280,6 +294,7 @@
   <data name="DeleteGroupDescription" xml:space="preserve"><value>The group and its subgroups will be removed. Their hosts stay in the library and move to no group.</value></data>
   <data name="GroupCreateFailed" xml:space="preserve"><value>The group could not be created.</value></data>
   <data name="GroupDeleteFailed" xml:space="preserve"><value>The group could not be deleted.</value></data>
+  <data name="GroupOrderFailed" xml:space="preserve"><value>Could not save the group order</value></data>
   <data name="GroupNotFound" xml:space="preserve"><value>The selected group was deleted or no longer exists. The group list was refreshed.</value></data>
   <data name="DeleteSelectedHostsTitle" xml:space="preserve"><value>Delete {0} hosts?</value></data>
   <data name="DeleteSelectedHostsDescription" xml:space="preserve"><value>The selected host profiles will be removed. This cannot be undone.</value></data>
@@ -287,7 +302,7 @@
   <data name="DeleteSelectedConflict" xml:space="preserve"><value>Deleted {0} hosts. {1} hosts changed outside this window and were not deleted. The list and selection were refreshed. Confirm and retry.</value></data>
   <data name="DeleteSelectedPartial" xml:space="preserve"><value>Deleted {0} hosts. {1} had revision conflicts and {2} could not be deleted. The list and selection were refreshed.</value></data>
   <data name="HostGroups" xml:space="preserve"><value>Host groups</value></data>
-  <data name="AllHosts" xml:space="preserve"><value>All</value></data>
+  <data name="AllHosts" xml:space="preserve"><value>All hosts</value></data>
   <data name="GroupWithCount" xml:space="preserve"><value>{0} {1}</value></data>
   <data name="ConnectionsUnavailable" xml:space="preserve"><value>Connections unavailable in this build</value></data>
   <data name="HostCards" xml:space="preserve"><value>Host cards</value></data>
@@ -415,6 +430,9 @@
   <data name="TerminalPaneAccessible" xml:space="preserve"><value>{0} terminal, {1}</value></data>
   <data name="CloseTerminal" xml:space="preserve"><value>Close {0} terminal</value></data>
   <data name="CloseTerminalAction" xml:space="preserve"><value>Close terminal</value></data>
+  <data name="TerminalPaneNumber" xml:space="preserve"><value>Terminal {0}</value></data>
+  <data name="TerminalOnePane" xml:space="preserve"><value>{0} pane</value></data>
+  <data name="TerminalPaneCount" xml:space="preserve"><value>{0} split panes</value></data>
   <data name="SplitSession" xml:space="preserve"><value>Split terminal</value></data>
   <data name="SplitRight" xml:space="preserve"><value>Split right</value></data>
   <data name="SplitDown" xml:space="preserve"><value>Split down</value></data>
@@ -443,7 +461,11 @@
   <data name="SessionMonitorCpu" xml:space="preserve"><value>CPU</value></data>
   <data name="SessionMonitorMemory" xml:space="preserve"><value>Memory</value></data>
   <data name="SessionMonitorSwap" xml:space="preserve"><value>Swap</value></data>
-  <data name="SessionMonitorCpuAndMemory" xml:space="preserve"><value>CPU and memory</value></data>
+  <data name="SessionMonitorCpuAndMemory" xml:space="preserve"><value>Resource trends</value></data>
+  <data name="SessionMonitorLoad" xml:space="preserve"><value>Load {0}</value></data>
+  <data name="SessionMonitorPeriod" xml:space="preserve"><value>{0} s</value></data>
+  <data name="SessionMonitorTop" xml:space="preserve"><value>Top {0}</value></data>
+  <data name="SessionMonitorUsedCores" xml:space="preserve"><value>{0} / {1} cores</value></data>
   <data name="SessionMonitorUptimeValue" xml:space="preserve"><value>{0} days {1} hours</value></data>
   <data name="SessionMonitorCores" xml:space="preserve"><value>{0} cores</value></data>
   <data name="SessionMonitorProcess" xml:space="preserve"><value>Processes</value></data>
@@ -566,9 +588,9 @@
   <data name="SshAuthentication" xml:space="preserve"><value>Authentication</value></data>
   <data name="AuthenticationPassword" xml:space="preserve"><value>Password</value></data>
   <data name="AuthenticationPrivateKey" xml:space="preserve"><value>Private key</value></data>
-  <data name="CredentialStrategyLabel" xml:space="preserve"><value>Credential</value></data>
+  <data name="CredentialStrategyLabel" xml:space="preserve"><value>Credential strategy</value></data>
   <data name="CredentialAskEveryTime" xml:space="preserve"><value>Ask every time</value></data>
-  <data name="CredentialStoredReference" xml:space="preserve"><value>Save password</value></data>
+  <data name="CredentialStoredReference" xml:space="preserve"><value>System credential store</value></data>
   <data name="CredentialReferenceLabel" xml:space="preserve"><value>Password reference</value></data>
   <data name="CredentialReferenceSaved" xml:space="preserve"><value>A saved password reference is in use</value></data>
   <data name="CredentialReferenceNotSaved" xml:space="preserve"><value>No saved password reference</value></data>
@@ -840,6 +862,7 @@
   <data name="SftpBack" xml:space="preserve"><value>Back</value></data>
   <data name="SftpForward" xml:space="preserve"><value>Forward</value></data>
   <data name="SftpUp" xml:space="preserve"><value>Parent directory</value></data>
+  <data name="SftpDrives" xml:space="preserve"><value>Switch drive</value></data>
   <data name="SftpAddPane" xml:space="preserve"><value>Add file pane</value></data>
   <data name="SftpClosePane" xml:space="preserve"><value>Close file pane</value></data>
   <data name="SftpPaneLimit" xml:space="preserve"><value>All file panes are in use</value></data>

@@ -70,8 +70,21 @@ public sealed class HostLibraryService : IDisposable
         HostLibraryQuery? query = null,
         CancellationToken cancellationToken = default)
     {
-        query ??= new HostLibraryQuery();
         var hosts = await _store.ListAsync(cancellationToken).ConfigureAwait(false);
+        return Filter(hosts, query ?? new HostLibraryQuery());
+    }
+
+    public static IReadOnlyList<HostProfile> Filter(IReadOnlyList<HostProfile> hosts, HostLibraryQuery query)
+    {
+        return FilterInSourceOrder(hosts, query, host => HostLibraryQuery.SearchFields(host, HostProfileRules.FormatEndpoint(host)))
+            .OrderBy(host => host.IsPinned ? 0 : 1)
+            .ThenBy(host => host, Comparer<HostProfile>.Create((left, right) => CompareHosts(left, right, query)))
+            .ToArray();
+    }
+
+    public static IEnumerable<HostProfile> FilterInSourceOrder(IReadOnlyList<HostProfile> hosts, HostLibraryQuery query,
+        Func<HostProfile, string> searchFields)
+    {
         IEnumerable<HostProfile> filtered = hosts;
 
         var groupPath = string.IsNullOrWhiteSpace(query.GroupPath)
@@ -79,25 +92,36 @@ public sealed class HostLibraryService : IDisposable
             : HostProfileRules.NormalizeGroupPath(query.GroupPath);
         if (groupPath.Length > 0)
         {
-            filtered = filtered.Where(host =>
-                string.Equals(host.GroupPath, groupPath, StringComparison.OrdinalIgnoreCase) ||
-                host.GroupPath.StartsWith(groupPath + "/", StringComparison.OrdinalIgnoreCase));
+            filtered = filtered.Where(host => HostLibraryQuery.IsInGroup(host, groupPath));
         }
 
-        var searchTerms = (query.SearchText ?? string.Empty)
-            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (query.Protocol is { } protocol)
+        {
+            filtered = filtered.Where(host => host.Protocol == protocol);
+        }
+
+        if (query.PinnedOnly)
+        {
+            filtered = filtered.Where(host => host.IsPinned);
+        }
+
+        if (query.RecentlyConnectedOnly)
+        {
+            filtered = filtered.Where(host => host.LastConnectedUtc.HasValue);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Tag))
+        {
+            filtered = filtered.Where(host => host.Tags.Contains(query.Tag.Trim(), StringComparer.OrdinalIgnoreCase));
+        }
+
+        var searchTerms = HostLibraryQuery.Terms(query.SearchText);
         if (searchTerms.Length > 0)
         {
-            filtered = filtered.Where(host => searchTerms.All(term =>
-                host.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                host.Address.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                host.Tags.Any(tag => tag.Contains(term, StringComparison.OrdinalIgnoreCase))));
+            filtered = filtered.Where(host => HostLibraryQuery.Matches(searchFields(host), searchTerms));
         }
 
-        return filtered
-            .OrderBy(host => host.IsPinned ? 0 : 1)
-            .ThenBy(host => host, Comparer<HostProfile>.Create((left, right) => CompareHosts(left, right, query)))
-            .ToArray();
+        return filtered;
     }
 
     public Task<HostProfile?> GetAsync(Guid id, CancellationToken cancellationToken = default)
@@ -282,6 +306,9 @@ public sealed class HostLibraryService : IDisposable
         var normalized = RequireGroupPath(groupPath);
         return _store.CreateGroupAsync(normalized, cancellationToken);
     }
+
+    public Task SetGroupOrderAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken = default) =>
+        _store.SetGroupOrderAsync(paths, cancellationToken);
 
     public Task DeleteGroupAsync(
         string groupPath,

@@ -63,6 +63,14 @@ public sealed class SftpPathRulesTests
     }
 
     [TestMethod]
+    public void ResolveTyped_DriveLetterSelectsWindowsRootOnly()
+    {
+        Assert.AreEqual(@"D:\", SftpPathRules.ResolveTyped("D:", @"C:\", @"C:\Users\ops", FilePathStyle.Windows));
+        Assert.AreEqual(@"D:\", SftpPathRules.ResolveTyped("D:", @"D:\work", @"C:\Users\ops", FilePathStyle.Windows));
+        Assert.AreEqual("/tmp/D:", SftpPathRules.ResolveTyped("D:", "/tmp", "/home/ops", FilePathStyle.Posix));
+    }
+
+    [TestMethod]
     public void ResolveTyped_Windows_ResolvesRelativeAndHomePaths()
     {
         Assert.AreEqual(

@@ -136,6 +136,32 @@ public sealed class HostLibraryServiceTests
     }
 
     [TestMethod]
+    public async Task ListAsync_CombinesScopeProtocolExactTagAndEndpointTerms()
+    {
+        var store = new FakeHostStore();
+        using var service = new HostLibraryService(store);
+        var host = CreateStoredHost("Primary", "2001:db8::1", "Ops/DB", ["Prod"], true, DateTimeOffset.UtcNow)
+            with { Port = 2222 };
+        store.Seed(host,
+            host with { Id = Guid.NewGuid(), Tags = ["Production"] },
+            host with { Id = Guid.NewGuid(), LastConnectedUtc = null },
+            host with { Id = Guid.NewGuid(), Protocol = ConnectionProtocol.Rdp },
+            host with { Id = Guid.NewGuid(), IsPinned = false });
+
+        var query = new HostLibraryQuery
+        {
+            SearchText = "DB operator@[2001:db8::1]:2222",
+            Protocol = ConnectionProtocol.Ssh,
+            GroupPath = "ops",
+            Tag = "prod",
+            PinnedOnly = true,
+            RecentlyConnectedOnly = true
+        };
+        Assert.AreEqual(host.Id, (await service.ListAsync(query)).Single().Id);
+        Assert.AreEqual(0, (await service.ListAsync(query with { SearchText = "other" })).Count);
+    }
+
+    [TestMethod]
     public async Task UpdateAsync_PreservesConnectionHistoryAndRevisionConflictIsExplicit()
     {
         var existing = CreateStoredHost(

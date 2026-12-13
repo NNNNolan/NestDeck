@@ -1,6 +1,5 @@
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Remote.Core.Hosts;
 using Remote.Services.Hosts;
 using Remote.UI.Models.Launcher;
 using Remote.UI.Resources;
@@ -10,7 +9,7 @@ namespace Remote.UI.ViewModels.Launcher;
 public sealed partial class QuickLauncherViewModel : LocalizedObservableObject
 {
     private readonly HostLibraryService _service;
-    private IReadOnlyList<HostProfile> _allHosts = Array.Empty<HostProfile>();
+    private LauncherHostSearch _search = new([]);
     private int _loadVersion;
 
     public QuickLauncherViewModel(HostLibraryService service)
@@ -71,13 +70,13 @@ public sealed partial class QuickLauncherViewModel : LocalizedObservableObject
                 return Strings.Get("QuickLauncherResultsHeading");
             }
 
-            return _allHosts.Any(host => host.LastConnectedUtc.HasValue)
+            return _search.HasRecent
                 ? Strings.Get("QuickLauncherRecentHeading")
                 : Strings.Get("QuickLauncherAllHostsHeading");
         }
     }
 
-    public string EmptyTitle => _allHosts.Count == 0
+    public string EmptyTitle => _search.IsEmpty
         ? Strings.Get("QuickLauncherNoHosts")
         : Strings.Get("QuickLauncherNoMatches");
 
@@ -86,7 +85,7 @@ public sealed partial class QuickLauncherViewModel : LocalizedObservableObject
         var version = Interlocked.Increment(ref _loadVersion);
         try
         {
-            var hosts = await Task.Run(() => _service.ListAsync()).ConfigureAwait(false);
+            var search = await Task.Run(async () => new LauncherHostSearch(await _service.ListAsync())).ConfigureAwait(false);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (version != Volatile.Read(ref _loadVersion))
@@ -94,7 +93,7 @@ public sealed partial class QuickLauncherViewModel : LocalizedObservableObject
                     return;
                 }
 
-                _allHosts = hosts;
+                _search = search;
                 SetErrorMessage(null);
                 SetNotice(null);
                 IsLoaded = true;
@@ -110,7 +109,7 @@ public sealed partial class QuickLauncherViewModel : LocalizedObservableObject
                     return;
                 }
 
-                _allHosts = Array.Empty<HostProfile>();
+                _search = new([]);
                 Results = Array.Empty<LauncherHostItemViewModel>();
                 SelectedResult = null;
                 SetErrorMessage(
@@ -221,11 +220,12 @@ public sealed partial class QuickLauncherViewModel : LocalizedObservableObject
 
     private void Rebuild()
     {
-        var selected = LauncherHostSearch
-            .Select(_allHosts, Query)
-            .Select(host => new LauncherHostItemViewModel(host))
-            .ToArray();
-        Results = selected;
-        SelectedResult = selected.FirstOrDefault();
+        var matches = _search.Find(Query);
+        if (!Results.SequenceEqual(matches))
+        {
+            Results = matches;
+        }
+
+        SelectedResult = Results.FirstOrDefault();
     }
 }

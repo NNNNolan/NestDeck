@@ -14,7 +14,7 @@ public sealed partial class SqliteHostStore
         command.CommandText = $"""
             SELECT Path
             FROM HostGroups
-            ORDER BY Path COLLATE {HostGroupPathCollation};
+            ORDER BY SortOrder NULLS LAST, Path COLLATE {HostGroupPathCollation};
             """;
 
         var groups = new List<string>();
@@ -25,6 +25,38 @@ public sealed partial class SqliteHostStore
         }
 
         return Array.AsReadOnly(groups.ToArray());
+    }
+
+    public async Task SetGroupOrderAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        var ordered = paths.Select(RequireGroupPath).ToArray();
+        if (ordered.Length < 2 || ordered.Distinct(StringComparer.OrdinalIgnoreCase).Count() != ordered.Length ||
+            ordered.Select(HostProfileRules.ParentGroup).Distinct(StringComparer.OrdinalIgnoreCase).Count() != 1)
+        {
+            throw new ArgumentException("Expected distinct sibling groups.", nameof(paths));
+        }
+
+        await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        using var transaction = connection.BeginTransaction(deferred: false);
+        using var update = connection.CreateCommand();
+        update.Transaction = transaction;
+        update.CommandText = "UPDATE HostGroups SET SortOrder = $position WHERE Path = $path;";
+        var path = update.Parameters.Add("$path", SqliteType.Text);
+        var position = update.Parameters.Add("$position", SqliteType.Integer);
+        for (var index = 0; index < ordered.Length; index++)
+        {
+            path.Value = ordered[index];
+            position.Value = index;
+            if (await update.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
+            {
+                throw new HostValidationException([new HostValidationError("groupPath", "not-found")]);
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        transaction.Commit();
     }
 
     public async Task CreateGroupAsync(

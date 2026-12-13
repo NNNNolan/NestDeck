@@ -1,7 +1,5 @@
 using System.Buffers;
 using System.Text;
-using Avalonia;
-using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -68,6 +66,10 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
     public string Name => _session.Host.Name;
 
     public string Endpoint => $"{_session.Host.Username}@{_session.Host.Address}";
+
+    public string HeaderLocation => GetShellWorkingDirectory() ?? Endpoint;
+
+    public string PaneLabel => Strings.Format("TerminalPaneNumber", _session.RootLayout.Panes.TakeWhile(pane => pane != this).Count() + 1);
 
     public string AccessibleName => Strings.Format("TerminalPaneAccessible", Name, Endpoint);
 
@@ -351,20 +353,15 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
             return;
         }
 
-        var palette = frame.Palette with
-        {
-            Foreground = ReadColor("TerminalInk", frame.Palette.Foreground),
-            Background = ReadColor("TerminalSurface", frame.Palette.Background),
-            Cursor = ReadColor("TerminalCursor", frame.Palette.Cursor ?? frame.Palette.Foreground)
-        };
         _terminal.SetDefaultColors(
-            palette,
+            SshTerminalColors.Apply(frame.Palette),
             Palette.IsDark ? ColorScheme.Dark : ColorScheme.Light);
         PublishFrame(force: true);
     }
 
     internal void RefreshSessionState()
     {
+        OnPropertyChanged(nameof(PaneLabel));
         StateLabel = _session.PaneStateLabel;
         OnPropertyChanged(nameof(IsConnected));
         CloseCommand.NotifyCanExecuteChanged();
@@ -647,7 +644,9 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
             }
         }
         _shellFrame = frame;
-        Snapshot = _prompts.Present(frame, modes);
+        var presented = _prompts.Present(frame, modes);
+        Snapshot = modes.AlternateScreen || modes.MouseTracking != MouseTracking.None || frame.Cursor.PasswordInput
+            ? presented : SshTerminalColors.Highlight(presented);
     }
 
     private void ObserveState() => RefreshSessionState();
@@ -666,17 +665,6 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
 
     private static TerminalSize ToTerminalSize(PtySize size) =>
         new((int)size.Columns, (int)size.Rows, 8, 16);
-
-    internal static TerminalRgb ReadColor(string key, TerminalRgb fallback)
-    {
-        if (Application.Current?.Resources.TryGetValue(key, out var resource) == true &&
-            resource is ISolidColorBrush brush)
-        {
-            return new TerminalRgb(brush.Color.R, brush.Color.G, brush.Color.B);
-        }
-
-        return fallback;
-    }
 
     private static Task RunOnUiThreadAsync(Func<Task> action)
     {

@@ -1,6 +1,8 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,6 +24,10 @@ public sealed partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
+        Control.LoadedEvent.AddClassHandler<ToolTip>(
+            (tip, _) => TextOptions.SetTextRenderingMode(tip, TextRenderingMode.Antialias));
+        Control.LoadedEvent.AddClassHandler<TKCode.Arc.Tooltip>(
+            (tip, _) => TextOptions.SetTextRenderingMode(tip, TextRenderingMode.Antialias));
     }
 
     public override void OnFrameworkInitializationCompleted()

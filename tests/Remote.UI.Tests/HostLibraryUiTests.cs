@@ -8,6 +8,8 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
@@ -111,6 +113,7 @@ public sealed class HostLibraryUiTests
                 Assert.IsTrue(input.Focus());
                 window.KeyTextInput("manual-path");
                 Assert.AreEqual(selectedPath, input.Text, "The file selection must remain read-only.");
+                Assert.AreEqual("Private key picker", editor.Name, "Loading the name field must not steal focus from the picker.");
 
                 view.ChoosePrivateKeyFile = _ => Task.FromResult<string?>(null);
                 await view.PickPrivateKeyFileAsync();
@@ -134,6 +137,7 @@ public sealed class HostLibraryUiTests
                 await view.PickPrivateKeyFileAsync();
                 Assert.IsNull(editor.PrivateKeyReferenceError);
                 await editor.SaveCommand.ExecuteAsync(null);
+                Assert.IsFalse(editor.IsOpen, $"{editor.SaveError} {editor.AddressError} {editor.GroupPathError} {editor.PrivateKeyReferenceError}");
                 var saved = (await _service.ListAsync()).Single(host => host.Name == "Private key picker");
                 Assert.AreEqual(selectedPath, saved.PrivateKeyReference);
                 Assert.AreEqual(SshAuthenticationMethod.PrivateKey, saved.SshOptions.AuthenticationMethod);
@@ -319,15 +323,14 @@ public sealed class HostLibraryUiTests
                     .Select(card => Strings.Format("SelectHost", card.Name))
                     .ToHashSet(StringComparer.Ordinal);
 
-                var selectButton = window.GetVisualDescendants()
-                    .OfType<TKCode.Arc.Button>()
-                    .Single(button =>
-                        button.IsEffectivelyVisible &&
-                        AutomationProperties.GetName(button) == Strings.Get("SelectHosts"));
-                selectButton.Command!.Execute(null);
+                var tools = FindNamed<DropdownMenu>(window, "HostToolsMenu");
+                tools.IsOpen = true;
+                await WaitUntilAsync(() => tools.Menu.IsOpen, "Host actions did not open.");
+                tools.Items.OfType<MenuEntry>().Single(entry =>
+                    entry.Header?.ToString() == Strings.Get("SelectHosts")).PerformClick();
                 await WaitUntilAsync(
                     () => library.IsSelectionMode &&
-                          !selectButton.IsEffectivelyVisible &&
+                          !tools.IsEffectivelyVisible &&
                           window.GetVisualDescendants()
                               .OfType<TKCode.Arc.Checkbox>()
                               .Count(checkbox =>
@@ -344,7 +347,7 @@ public sealed class HostLibraryUiTests
                             AutomationProperties.GetName(checkbox) ?? string.Empty))
                     .ToArray();
                 Assert.AreEqual(3, visibleCheckboxes.Length);
-                Assert.IsFalse(selectButton.IsEffectivelyVisible);
+                Assert.IsFalse(tools.IsEffectivelyVisible);
                 Assert.IsFalse(window.GetVisualDescendants()
                     .OfType<TKCode.Arc.Button>()
                     .Any(button =>
@@ -366,6 +369,8 @@ public sealed class HostLibraryUiTests
                     "Filtering did not limit the selected hosts to the visible result.");
 
                 var moveMenu = FindNamed<DropdownMenu>(window, "MoveGroupMenu");
+                await WaitUntilAsync(() => !tools.Menu.IsOpen && moveMenu.IsEffectivelyVisible && moveMenu.Bounds.Width > 0,
+                    "The batch toolbar did not become available.");
                 moveMenu.IsOpen = true;
                 await WaitUntilAsync(
                     () => moveMenu.Menu.IsOpen &&
@@ -838,8 +843,7 @@ public sealed class HostLibraryUiTests
                 Assert.AreEqual(host.Id, card.HostId);
                 Assert.IsTrue(
                     HasText(glassCard, Strings.Get("Connect", chinese)));
-                Assert.IsTrue(
-                    HasText(glassCard, Strings.Get("More", chinese)));
+                Assert.AreEqual(Strings.Get("More", chinese), ToolTip.GetTip(more));
 
                 var storedAfter = await _service.GetAsync(host.Id);
                 Assert.IsNotNull(storedBefore);
@@ -890,16 +894,16 @@ public sealed class HostLibraryUiTests
                 var dialog = FindNamed<TKCode.Arc.Dialog>(window, "HostEditorDialog");
                 var pageBlur = hostPage.Effect as BlurEffect;
                 Assert.IsNotNull(pageBlur);
-                Assert.AreEqual(22d, pageBlur.Radius);
+                Assert.AreEqual(6d, pageBlur.Radius);
                 Assert.AreEqual(0d, dialog.BackdropBlur);
                 var scrim = dialog.ScrimBrush as ISolidColorBrush;
                 Assert.IsNotNull(scrim);
-                Assert.AreEqual(Color.Parse("#36112132"), scrim.Color);
+                Assert.AreEqual(Color.Parse("#4D191E29"), scrim.Color);
 
                 var surface = dialog.Surface;
                 Assert.IsNotNull(surface);
-                Assert.IsNull(surface.BackdropEffect);
-                var glass = (ISolidColorBrush)Application.Current!.Resources["ImportGlass"]!;
+                Assert.AreEqual(32d, (surface.BackdropEffect as BlurEffect)?.Radius);
+                var glass = (ISolidColorBrush)Application.Current!.Resources["HostRaised"]!;
                 var surfaceBackground = (ISolidColorBrush)surface.Background!;
                 Assert.AreEqual(
                     glass.Color,
@@ -1643,6 +1647,347 @@ public sealed class HostLibraryUiTests
     }
 
     [TestMethod]
+    public async Task DragGroup_PreservesSelectionSubtreeAndOrderAfterRefresh()
+    {
+        await _service.CreateGroupAsync("A/child");
+        await _service.CreateGroupAsync("B");
+        await _service.CreateGroupAsync("C");
+        await RunUiAsync(async () =>
+        {
+            Palette.Apply(dark: false);
+            await using var workspace = new WorkspaceViewModel(_service, new UiSshConnectionFactory());
+            var window = new WorkspaceWindow(workspace);
+            try
+            {
+                window.Show();
+                var library = workspace.HostLibrary;
+                await WaitUntilAsync(() => library.GroupRoots.Count == 3 && !library.IsBusy, "Groups did not load.");
+                var tree = FindNamed<TKCode.Arc.TreeView>(window, "GroupTree");
+                tree.Collapse(library.GroupRoots[0]);
+                tree.SelectedItem = library.GroupRoots[1];
+                Dispatcher.UIThread.RunJobs();
+                Point Center(string path) => GetWindowBounds(tree.GetVisualDescendants().OfType<Grid>().Single(row =>
+                    row.Classes.Contains("scopeRow") && row.DataContext is HostGroupFilter group && group.Path == path), window).Center;
+                var start = Center("C");
+                var end = Center("A") - new Vector(0, 4);
+                window.MouseDown(start, MouseButton.Left, RawInputModifiers.None);
+                window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+                Assert.IsTrue(FindNamed<Border>(window, "GroupDropLine").IsVisible);
+                window.MouseUp(end, MouseButton.Left, RawInputModifiers.None);
+                await WaitUntilAsync(() => library.GroupRoots[0].Path == "C", "Drag did not reorder the groups.");
+                await library.RefreshCommand.ExecuteAsync(null);
+                CollectionAssert.AreEqual(new[] { "C", "A", "B" }, library.GroupRoots.Select(group => group.Path).ToArray());
+                Assert.AreEqual("A/child", library.GroupRoots[1].Children.Single().Path);
+                Assert.IsFalse(tree.IsItemExpanded(library.GroupRoots[1]));
+                Assert.AreEqual("B", library.SelectedGroup?.Path);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task GroupAndSearch_ReuseResultsAndRenderOnlyVisibleCards()
+    {
+        for (var index = 0; index < 80; index++)
+        {
+            await _service.CreateAsync(CreateHost($"node-{index:D2}", $"node-{index}.test", index < 40 ? "East" : "West"));
+        }
+
+        await RunUiAsync(async () =>
+        {
+            Palette.Apply(dark: false);
+            await using var workspace = new WorkspaceViewModel(_service, new UiSshConnectionFactory());
+            var window = new WorkspaceWindow(workspace) { Width = 1332, Height = 816 };
+            try
+            {
+                window.Show();
+                var library = workspace.HostLibrary;
+                await WaitUntilAsync(() => !library.IsBusy && library.Hosts.Count == 80, "The catalog did not load.");
+                var folders = FindNamed<TKCode.Arc.TreeView>(window, "GroupTree");
+                var watch = Stopwatch.StartNew();
+                for (var index = 0; index < 4; index++)
+                {
+                    folders.SelectedItem = library.GroupRoots[index % 2];
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.AreEqual(40, library.Hosts.Count);
+                }
+
+                TestContext.WriteLine($"4 switches with layout: {watch.ElapsedMilliseconds} ms");
+                var original = library.Hosts;
+                watch.Restart();
+                foreach (var text in new[] { "n", "no", "nod", "node" })
+                {
+                    library.SearchText = text;
+                    Dispatcher.UIThread.RunJobs();
+                }
+
+                TestContext.WriteLine($"4 searches with layout: {watch.ElapsedMilliseconds} ms");
+                Assert.AreSame(original, library.Hosts);
+                Assert.IsNull(FindNamed<Table>(window, "HostTable").ItemsSource);
+                var cards = window.GetVisualDescendants().OfType<GlassCard>().Where(card => card.IsEffectivelyVisible).ToArray();
+                Assert.IsTrue(cards.Length is > 0 and < 40);
+                Assert.IsTrue(cards.All(card => card.DataContext is HostCardViewModel { Profile.GroupPath: "West" }));
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task HostViews_ShareScopesSelectionAndLiveSessionState()
+    {
+        var host = await _service.CreateAsync(CreateHost("Atlas", "atlas.example.test", "Ops/DB", "Prod", "DB"));
+        await _service.CreateAsync(CreateRdpHost("Desktop", "desktop.example.test", "Office", "prod"));
+        await _service.CreateAsync(CreateHost("Agent", "agent.example.test", "Ops", "test"));
+        await _service.SetPinnedAsync(host.Id, host.Revision, true);
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(new FakeSshSessionConnection(new FakeSshTerminalChannel()));
+
+        await RunUiAsync(async () =>
+        {
+            Palette.Apply(dark: true);
+            await using var workspace = new WorkspaceViewModel(_service, factory);
+            var window = new WorkspaceWindow(workspace);
+            try
+            {
+                window.Show();
+                var library = workspace.HostLibrary;
+                await WaitUntilAsync(() => !library.IsBusy && library.Hosts.Count == 3, "Host library did not load.");
+                var folders = FindNamed<TKCode.Arc.TreeView>(window, "GroupTree");
+                var scopes = FindNamed<TKCode.Arc.TreeView>(window, "ScopeTree");
+                var tags = FindNamed<TKCode.Arc.TreeView>(window, "TagTree");
+                var protocol = FindNamed<SegmentedControl>(window, "ProtocolFilter");
+                var view = FindNamed<SegmentedControl>(window, "HostViewMode");
+                var folder = library.GroupRoots.Single(group => group.Path == "Ops");
+                Assert.AreEqual(2, folder.Count);
+                Assert.AreEqual("DB", folder.Children.Single().Label);
+                Assert.IsTrue(folders.IsItemExpanded(folder));
+                folders.Collapse(folder);
+                await library.RefreshCommand.ExecuteAsync(null);
+                folder = library.GroupRoots.Single(group => group.Path == "Ops");
+                Assert.IsFalse(folders.IsItemExpanded(folder));
+                folders.SelectedItem = folder;
+                Assert.AreEqual(2, library.Hosts.Count);
+                tags.SelectedItem = library.Tags.Single(tag => tag.Count == 2);
+                Assert.IsNull(folders.SelectedItem);
+                protocol.SelectedIndex = 1;
+                Assert.AreEqual(host.Id, library.Hosts.Single().HostId);
+                library.SearchText = "operator@atlas Ops/DB";
+                library.ToggleSelectionModeCommand.Execute(null);
+                library.Hosts.Single().IsSelected = true;
+                view.SelectedIndex = 1;
+                var table = FindNamed<Table>(window, "HostTable");
+                await WaitUntilAsync(() => table.IsEffectivelyVisible && table.GetVisualDescendants()
+                    .OfType<TKCode.Arc.Checkbox>().Any(box => box.IsChecked == true), "Table selection did not follow the cards.");
+                library.ToggleSelectionModeCommand.Execute(null);
+                protocol.SelectedIndex = 2;
+                Assert.IsTrue(library.ShowEmptyResults,
+                    $"Filter {library.ProtocolIndex}, query {library.SearchText}, visible {library.Hosts.Count}, busy {library.IsBusy}, error {library.ErrorMessage}");
+                scopes.SelectedItem = library.Scopes.Single(scope => scope.Scope == HostScope.Pinned);
+                Assert.AreEqual(string.Empty, library.SearchText);
+                Assert.AreEqual(0, protocol.SelectedIndex);
+                Assert.AreEqual(host.Id, library.Hosts.Single().HostId);
+                await library.Hosts.Single().ConnectCommand.ExecuteAsync(null);
+                var session = workspace.SelectedSession;
+                Assert.IsNotNull(session);
+                workspace.ShowHostsCommand.Execute(null);
+                scopes.SelectedItem = library.Scopes.Single(scope => scope.Scope == HostScope.Recent);
+                Assert.AreEqual(host.Id, library.Hosts.Single().HostId);
+                Assert.IsTrue(library.Hosts.Single().IsConnected);
+                await WaitUntilAsync(() => HasText(table, Strings.Get("SwitchToSession")), "The session action did not update.");
+                await library.Hosts.Single().ConnectCommand.ExecuteAsync(null);
+                Assert.AreSame(session, workspace.SelectedSession);
+                Assert.AreEqual(1, factory.ConnectCount);
+                await workspace.CloseSessionAsync(session);
+                Assert.IsFalse(library.Hosts.Single().IsConnected);
+                library.Hosts.Single().ShowInGroupCommand.Execute(null);
+                Assert.AreEqual("Ops/DB", library.SelectedGroup?.Path);
+                Assert.AreSame(library.SelectedGroup, folders.SelectedItem);
+                Assert.IsTrue(folders.IsItemExpanded(library.GroupRoots.Single(group => group.Path == "Ops")));
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task CompactLibrary_SidebarFloatsBesideAssistantAndPreservesActiveTag()
+    {
+        await _service.CreateAsync(CreateHost("Atlas", "atlas.test", "Ops", "a", "b", "c", "d", "e", "f"));
+        await _service.CreateAsync(CreateHost("Other", "other.test", "Office", "a"));
+        await RunUiAsync(async () =>
+        {
+            Strings.UseCulture(CultureInfo.GetCultureInfo("zh-Hans"));
+            Palette.Apply(dark: false);
+            await using var workspace = new WorkspaceViewModel(_service, new UiSshConnectionFactory());
+            var window = new WorkspaceWindow(workspace) { Width = 900, Height = 600 };
+            try
+            {
+                window.Show();
+                var library = workspace.HostLibrary;
+                await WaitUntilAsync(() => library.Hosts.Count == 2, "The two hosts did not load.");
+                var content = FindNamed<Grid>(window, "LibraryContent");
+                var tags = FindNamed<TKCode.Arc.TreeView>(window, "TagTree");
+                library.ToggleTagsCommand.Execute(null);
+                tags.SelectedItem = library.Tags.Last();
+                library.ToggleTagsCommand.Execute(null);
+                await library.RefreshCommand.ExecuteAsync(null);
+                Assert.AreEqual("f", library.SelectedGroup?.Value);
+                Assert.IsTrue(library.VisibleTags.Contains(library.SelectedGroup));
+                Assert.AreEqual("Atlas", library.Hosts.Single().Name);
+                await workspace.ToggleAssistantCommand.ExecuteAsync(null);
+                await WaitUntilAsync(() => !library.IsSidebarOpen && content.Bounds.Width >= 500, "The sidebar did not collapse beside AI.");
+                var bounds = GetWindowBounds(content, window);
+                var tools = FindNamed<Grid>(window, "HostTools");
+                foreach (var control in tools.Children.Where(control => control.IsEffectivelyVisible))
+                {
+                    AssertRectInside(GetWindowBounds(control, window), bounds, control.Name ?? control.GetType().Name);
+                }
+
+                library.ToggleSidebarCommand.Execute(null);
+                Dispatcher.UIThread.RunJobs();
+                Assert.AreEqual(bounds, GetWindowBounds(content, window));
+                FindNamed<TKCode.Arc.TreeView>(window, "ScopeTree").SelectedItem = library.Scopes[0];
+                Assert.IsFalse(library.IsSidebarOpen);
+                await workspace.ToggleAssistantCommand.ExecuteAsync(null);
+                await WaitUntilAsync(() => library.IsSidebarOpen && content.Bounds.Width >= 620, "The wide host layout did not return.");
+                library.ViewIndex = 1;
+                await WaitUntilAsync(() => HasText(FindNamed<Table>(window, "HostTable"), "Other"), "The narrow list did not load.");
+                var shots = Path.Combine(FindRepositoryRoot(), "artifacts", "ui-snapshots");
+                Directory.CreateDirectory(shots);
+                CaptureScreenshot(window, shots, "hosts-minimum-list-light.png", 600, 900);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task CompactLibrary_RendersFourPinnedColumnsAndTwentyTableRows()
+    {
+        HostProfile[] profiles =
+        [
+            CreateHost("prod-api-01", "api.test", "生产集群/核心网关", "网关", "华东一区"),
+            CreateHost("prod-db-primary", "db.test", "生产集群/数据存储", "PostgreSQL", "主库"),
+            CreateRdpHost("win-bastion-02", "bastion.test", "生产集群/跳板审计", "Windows 2025", "跳板"),
+            CreateHost("edge-sg-01", "sg.edge.test", "边缘节点", "新加坡", "CDN"),
+            CreateHost("prod-redis-cluster", "cache.test", "生产集群/数据存储", "缓存", "分片"),
+            CreateHost("stage-k8s-node1", "node1.test", "预发环境", "K8s", "容器"),
+            CreateHost("stage-worker-gpu", "gpu.test", "预发环境", "推理节点", "A100"),
+            CreateRdpHost("fin-report-desk", "reports.test", "内网办公", "报表终端", "隔离区"),
+            CreateHost("edge-hk-relay", "hk.edge.test", "边缘节点", "香港", "BGP"),
+            CreateHost("build-macos-runner", "macos.build.test", "构建基础设施", "AOT", "签名机"),
+            CreateHost("prod-api-02", "api2.prod.test", "生产集群/核心网关", "网关", "华东一区"),
+            CreateHost("prod-db-replica", "db2.prod.test", "生产集群/数据存储", "PostgreSQL", "只读"),
+            CreateHost("prod-audit-01", "logs.prod.test", "生产集群/跳板审计", "审计"),
+            CreateRdpHost("stage-win-01", "win.stage.test", "预发环境", "Windows 2025", "测试"),
+            CreateHost("stage-k8s-node2", "node2.stage.test", "预发环境", "K8s", "容器"),
+            CreateHost("edge-tokyo", "jp.edge.test", "边缘节点", "东京", "CDN"),
+            CreateRdpHost("design-desk", "design.test", "内网办公", "图形工作站", "GPU"),
+            CreateHost("office-nas", "nas.test", "内网办公", "NAS", "备份"),
+            CreateHost("build-linux-x64", "linux.build.test", "构建基础设施", "构建", "x64"),
+            CreateRdpHost("build-windows", "win.build.test", "构建基础设施", "构建", "签名机")
+        ];
+        for (var index = 0; index < profiles.Length; index++)
+        {
+            profiles[index] = await _service.CreateAsync(profiles[index] with { IsPinned = index < 4, Username = "ops" });
+            if (index is >= 4 and < 10)
+            {
+                await _service.RecordSuccessfulConnectionAsync(profiles[index], DateTimeOffset.UtcNow.AddHours(-index));
+            }
+        }
+
+        var shots = Path.Combine(FindRepositoryRoot(), "artifacts", "ui-snapshots");
+        Directory.CreateDirectory(shots);
+        await RunUiAsync(async () =>
+        {
+            Strings.UseCulture(CultureInfo.GetCultureInfo("zh-Hans"));
+            Palette.Apply(dark: false);
+            var ssh = new UiSshConnectionFactory();
+            ssh.EnqueueConnection(new FakeSshSessionConnection(new FakeSshTerminalChannel()));
+            ssh.EnqueueConnection(new FakeSshSessionConnection(new FakeSshTerminalChannel()));
+            var rdp = new UiRdpConnectionFactory();
+            rdp.EnqueueConnection(new FakeRdpSessionConnection());
+            await using var workspace = new WorkspaceViewModel(_service, ssh, rdpFactory: rdp);
+            var window = new WorkspaceWindow(workspace, new FakeKeyboardGrab()) { Width = 1332, Height = 816 };
+            try
+            {
+                window.Show();
+                var library = workspace.HostLibrary;
+                await WaitUntilAsync(() => !library.IsBusy && library.Hosts.Count == 20, "The catalog did not load.");
+                foreach (var profile in profiles.Take(3))
+                {
+                    await workspace.ConnectHostAsync(profile);
+                }
+
+                workspace.ShowHostsCommand.Execute(null);
+                await WaitUntilAsync(() => library.Hosts.Count(card => card.IsConnected) == 3 &&
+                    library.Scopes.Single(scope => scope.Scope == HostScope.Recent).Count == 9, "Connection state did not refresh.");
+                for (var index = 0; index < 3; index++)
+                {
+                    await _service.RecordSuccessfulConnectionAsync(profiles[index], DateTimeOffset.UtcNow.AddMinutes(-index));
+                }
+
+                await library.RefreshCommand.ExecuteAsync(null);
+                Assert.AreEqual(4, library.PinnedHosts.Count);
+                Assert.AreEqual(16, library.OtherHosts.Count);
+                Assert.AreEqual(5, library.VisibleTags.Count);
+                library.ToggleTagsCommand.Execute(null);
+                Assert.AreEqual(library.Tags.Count, library.VisibleTags.Count);
+                library.ToggleTagsCommand.Execute(null);
+                Dispatcher.UIThread.RunJobs();
+                var cards = window.GetVisualDescendants().OfType<GlassCard>().Where(card => card.IsEffectivelyVisible).ToArray();
+                Assert.AreEqual(20, cards.Length);
+                var bounds = cards.Select(card => GetWindowBounds(card, window)).ToArray();
+                Assert.AreEqual(4, bounds.Count(rect => rect.Y == bounds[0].Y));
+                Assert.IsTrue(bounds.All(rect => rect.Bottom <= window.ClientSize.Height && rect.Width >= 245));
+                Assert.AreEqual(91d, bounds[0].Height, 1d);
+                Assert.AreEqual(10d, bounds[1].X - bounds[0].Right, 1d);
+                Assert.AreEqual(196d, FindNamed<Border>(window, "HostSidebar").Bounds.Width);
+                Assert.AreEqual(28d, FindNamed<SegmentedControl>(window, "ProtocolFilter").Bounds.Height);
+                CaptureScreenshot(window, shots, "02-hosts-light.png", 816, 1332);
+                Palette.Apply(dark: true);
+                CaptureScreenshot(window, shots, "01-hosts-dark.png", 816, 1332);
+                library.ViewIndex = 1;
+                var table = FindNamed<Table>(window, "HostTable");
+                await WaitUntilAsync(() => HasText(table, library.Hosts.Last().Name), "The last host row was not rendered.");
+                CaptureScreenshot(window, shots, "03-hosts-table-dark.png", 816, 1332);
+                var dialog = await OpenNewHostEditorAsync(window, workspace);
+                var editor = library.Editor!;
+                editor.Name = "prod-cache-03";
+                editor.TagsText = "Redis, 华东一区";
+                editor.Address = "cache03.test";
+                editor.Username = "deploy";
+                editor.SetGroupPath("生产集群/数据存储");
+                editor.SshAuthenticationMethod = SshAuthenticationMethod.PrivateKey;
+                editor.CredentialStrategy = CredentialStrategy.StoredReference;
+                editor.PrivateKeyReference = "~/.ssh/id_ed25519_prod";
+                CaptureScreenshot(window, shots, "04-host-editor-dark.png", 816, 1332);
+                Assert.AreEqual(506d, dialog.Surface!.Bounds.Width, 1d);
+                editor.CancelCommand.Execute(null);
+                await WaitUntilAsync(() => !dialog.IsOpen, "Host editor did not close.");
+                var desktop = library.Hosts.Single(card => card.HostId == profiles[2].Id);
+                await desktop.ConnectCommand.ExecuteAsync(null);
+                Assert.AreEqual(1, rdp.CreateCount);
+                Assert.AreEqual(desktop.HostId, workspace.SelectedRdpSession?.Host.Id);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
     public async Task Screenshots_LightAndDarkWorkspaceAndDialogs()
     {
         var screenshotDirectory = Path.Combine(FindRepositoryRoot(), "artifacts", "ui-snapshots");
@@ -1686,9 +2031,14 @@ public sealed class HostLibraryUiTests
                           HasText(window, rdpHost.Name),
                     "The populated workspace did not render.");
                 CaptureScreenshot(window, screenshotDirectory, "workspace-light.png");
+                var hostGrid = window.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.UniformGrid>()
+                    .First(grid => grid.Classes.Contains("hostGrid"));
+                Assert.AreEqual(4, hostGrid.Columns);
 
                 var defaultWindowSize = new Size(window.Width, window.Height);
                 var minimumClientSize = await SetWindowToMinimumAsync(window);
+                CaptureScreenshot(window, screenshotDirectory, "hosts-minimum-light.png", 600, 900);
+                Assert.AreEqual(2, hostGrid.Columns);
                 viewModel.HostLibrary.NewHostCommand.Execute(null);
                 var editor = viewModel.HostLibrary.Editor;
                 Assert.IsNotNull(editor);
@@ -1742,6 +2092,11 @@ public sealed class HostLibraryUiTests
                           HasText(window, sshHost.Name),
                     "The dark workspace did not render.");
                 CaptureScreenshot(window, screenshotDirectory, "workspace-dark.png");
+                viewModel.HostLibrary.ViewIndex = 1;
+                var table = FindNamed<Table>(window, "HostTable");
+                await WaitUntilAsync(() => HasText(table, sshHost.Name), "The host table did not render.");
+                CaptureScreenshot(window, screenshotDirectory, "hosts-table-dark.png");
+                viewModel.HostLibrary.ViewIndex = 0;
 
                 viewModel.HostLibrary.Hosts
                     .Single(card => card.Profile.Id == rdpHost.Id)
@@ -1886,7 +2241,17 @@ public sealed class HostLibraryUiTests
         Assert.AreEqual(expectedHeight, frame.PixelSize.Height, $"{fileName} height");
 
         var path = Path.Combine(directory, fileName);
-        frame.Save(path);
+        using var buffer = frame.Lock();
+        using var glass = new Bitmap(buffer.Format, AlphaFormat.Premul, buffer.Address, buffer.Size, buffer.Dpi, buffer.RowBytes);
+        using var preview = new RenderTargetBitmap(frame.PixelSize, frame.Dpi);
+        using (var drawing = preview.CreateDrawingContext())
+        {
+            var bounds = new Rect(preview.Size);
+            drawing.FillRectangle(window.TransparencyBackgroundFallback!, bounds);
+            drawing.DrawImage(glass, bounds);
+        }
+
+        preview.Save(path);
         Assert.IsTrue(
             new FileInfo(path).Length > 1024,
             $"{fileName} should contain rendered content.");
@@ -2186,6 +2551,7 @@ public sealed class HostLibraryUiTests
                 Strings.Get("Edit", culture),
                 Strings.Get("Duplicate", culture),
                 Strings.Get("Pin", culture),
+                Strings.Get("ShowInGroup", culture),
                 Strings.Get("Delete", culture),
             },
             menu.Items

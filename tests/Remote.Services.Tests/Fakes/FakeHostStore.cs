@@ -44,11 +44,24 @@ internal sealed class FakeHostStore : IHostStore
         return Task.FromResult(_hosts.GetValueOrDefault(id));
     }
 
+    private readonly Dictionary<string, int> _order = new(StringComparer.OrdinalIgnoreCase);
+
+    public Task SetGroupOrderAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        for (var index = 0; index < paths.Count; index++)
+        {
+            _order[paths[index]] = index;
+        }
+
+        return Task.CompletedTask;
+    }
+
     public Task<IReadOnlyList<string>> ListGroupsAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult<IReadOnlyList<string>>(
-            _groups.Order(StringComparer.OrdinalIgnoreCase).ToArray());
+            _groups.OrderBy(path => _order.GetValueOrDefault(path, int.MaxValue)).ThenBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray());
     }
 
     public Task CreateGroupAsync(

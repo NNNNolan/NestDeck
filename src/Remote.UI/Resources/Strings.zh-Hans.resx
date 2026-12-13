@@ -50,7 +50,8 @@
   <data name="AssistantArchived" xml:space="preserve"><value>已归档</value></data>
   <data name="AssistantArchivedNotice" xml:space="preserve"><value>此对话为只读归档</value></data>
   <data name="AssistantWelcome" xml:space="preserve"><value>可以帮你做什么？</value></data>
-  <data name="AssistantMessagePlaceholder" xml:space="preserve"><value>输入消息…</value></data>
+  <data name="AssistantMessagePlaceholder" xml:space="preserve"><value>询问 AI 助手</value></data>
+  <data name="AssistantApprovalPending" xml:space="preserve"><value>待确认</value></data>
   <data name="AssistantAttachImage" xml:space="preserve"><value>添加图片</value></data>
   <data name="AssistantImagePrompt" xml:space="preserve"><value>请分析这张图片。</value></data>
   <data name="AssistantImageUnavailable" xml:space="preserve"><value>请选择一张可读取的 PNG 或 JPEG 图片，最大 4 MiB。</value></data>
@@ -75,9 +76,10 @@
   <data name="AssistantStatusReady" xml:space="preserve"><value>就绪</value></data>
   <data name="AssistantStatusPreparing" xml:space="preserve"><value>正在准备发送</value></data>
   <data name="AssistantStatusSending" xml:space="preserve"><value>正在等待回复</value></data>
+  <data name="AssistantThoughtFor" xml:space="preserve"><value>已思考 {0} 秒</value></data>
   <data name="AssistantStatusCancelled" xml:space="preserve"><value>请求已取消</value></data>
   <data name="AssistantStatusFailed" xml:space="preserve"><value>请求失败</value></data>
-  <data name="AssistantSuggestionSshExplain" xml:space="preserve"><value>解释一条命令</value></data>
+  <data name="AssistantSuggestionSshExplain" xml:space="preserve"><value>解释当前命令</value></data>
   <data name="AssistantSuggestionSshStatus" xml:space="preserve"><value>查看服务器状态</value></data>
   <data name="AssistantSshApprove" xml:space="preserve"><value>批准</value></data>
   <data name="AssistantSshApproveOnce" xml:space="preserve"><value>仅批准此次</value></data>
@@ -255,7 +257,19 @@
   <data name="UnavailableFeature" xml:space="preserve"><value>当前版本暂不可用</value></data>
   <data name="HostsTitle" xml:space="preserve"><value>主机</value></data>
   <data name="SearchHostsLabel" xml:space="preserve"><value>搜索主机</value></data>
-  <data name="SearchHostsPlaceholder" xml:space="preserve"><value>搜索名称、地址或标签</value></data>
+  <data name="SearchHostsPlaceholder" xml:space="preserve"><value>搜索主机</value></data>
+  <data name="HostLibraryTitle" xml:space="preserve"><value>主机库</value></data>
+  <data name="HostCount" xml:space="preserve"><value>{0} 台</value></data>
+  <data name="HostCountOne" xml:space="preserve"><value>1 台</value></data>
+  <data name="AllProtocols" xml:space="preserve"><value>全部</value></data>
+  <data name="HostViewMode" xml:space="preserve"><value>主机视图</value></data>
+  <data name="HostTable" xml:space="preserve"><value>列表视图</value></data>
+  <data name="HostActions" xml:space="preserve"><value>主机操作</value></data>
+  <data name="HostActionsColumn" xml:space="preserve"><value>操作</value></data>
+  <data name="OtherHosts" xml:space="preserve"><value>其他主机</value></data>
+  <data name="ShowInGroup" xml:space="preserve"><value>在分组中显示</value></data>
+  <data name="SwitchToSession" xml:space="preserve"><value>切换</value></data>
+  <data name="SwitchToHost" xml:space="preserve"><value>切换到 {0}</value></data>
   <data name="ClearSearch" xml:space="preserve"><value>清除搜索</value></data>
   <data name="SortHosts" xml:space="preserve"><value>主机排序</value></data>
   <data name="SortByName" xml:space="preserve"><value>按名称排序</value></data>
@@ -280,6 +294,7 @@
   <data name="DeleteGroupDescription" xml:space="preserve"><value>将移除该分组及其子分组，其中的主机会保留并移到未分组。</value></data>
   <data name="GroupCreateFailed" xml:space="preserve"><value>无法创建分组。</value></data>
   <data name="GroupDeleteFailed" xml:space="preserve"><value>无法删除分组。</value></data>
+  <data name="GroupOrderFailed" xml:space="preserve"><value>无法保存分组顺序</value></data>
   <data name="GroupNotFound" xml:space="preserve"><value>所选分组已删除或不存在，分组列表已刷新</value></data>
   <data name="DeleteSelectedHostsTitle" xml:space="preserve"><value>删除 {0} 台主机？</value></data>
   <data name="DeleteSelectedHostsDescription" xml:space="preserve"><value>将移除所选主机配置，且无法撤销。</value></data>
@@ -287,7 +302,7 @@
   <data name="DeleteSelectedConflict" xml:space="preserve"><value>已删除 {0} 台主机。{1} 台主机已在窗口外更改，未执行删除。列表和选择已刷新，请确认后重试。</value></data>
   <data name="DeleteSelectedPartial" xml:space="preserve"><value>已删除 {0} 台主机。{1} 台存在版本冲突，{2} 台未能删除。列表和选择已刷新。</value></data>
   <data name="HostGroups" xml:space="preserve"><value>主机分组</value></data>
-  <data name="AllHosts" xml:space="preserve"><value>全部</value></data>
+  <data name="AllHosts" xml:space="preserve"><value>全部主机</value></data>
   <data name="GroupWithCount" xml:space="preserve"><value>{0} {1}</value></data>
   <data name="ConnectionsUnavailable" xml:space="preserve"><value>当前版本暂不提供连接</value></data>
   <data name="HostCards" xml:space="preserve"><value>主机卡片</value></data>
@@ -415,6 +430,9 @@
   <data name="TerminalPaneAccessible" xml:space="preserve"><value>{0} 终端，{1}</value></data>
   <data name="CloseTerminal" xml:space="preserve"><value>关闭 {0} 终端</value></data>
   <data name="CloseTerminalAction" xml:space="preserve"><value>关闭终端</value></data>
+  <data name="TerminalPaneNumber" xml:space="preserve"><value>终端 {0}</value></data>
+  <data name="TerminalOnePane" xml:space="preserve"><value>{0} 个窗格</value></data>
+  <data name="TerminalPaneCount" xml:space="preserve"><value>{0} 个分屏窗格</value></data>
   <data name="SplitSession" xml:space="preserve"><value>终端分屏</value></data>
   <data name="SplitRight" xml:space="preserve"><value>向右分屏</value></data>
   <data name="SplitDown" xml:space="preserve"><value>向下分屏</value></data>
@@ -440,11 +458,15 @@
   <data name="SessionMonitorTimedOut" xml:space="preserve"><value>请求超时</value></data>
   <data name="SessionMonitorMalformed" xml:space="preserve"><value>返回数据异常</value></data>
   <data name="SessionMonitorUnavailable" xml:space="preserve"><value>不可用</value></data>
-  <data name="SessionMonitorCpu" xml:space="preserve"><value>CPU</value></data>
+  <data name="SessionMonitorCpu" xml:space="preserve"><value>处理器</value></data>
   <data name="SessionMonitorMemory" xml:space="preserve"><value>内存</value></data>
-  <data name="SessionMonitorSwap" xml:space="preserve"><value>交换</value></data>
-  <data name="SessionMonitorCpuAndMemory" xml:space="preserve"><value>CPU 和内存</value></data>
-  <data name="SessionMonitorUptimeValue" xml:space="preserve"><value>{0} 天 {1} 小时</value></data>
+  <data name="SessionMonitorSwap" xml:space="preserve"><value>交换区</value></data>
+  <data name="SessionMonitorCpuAndMemory" xml:space="preserve"><value>资源趋势</value></data>
+  <data name="SessionMonitorUptimeValue" xml:space="preserve"><value>在线 {0} 天 {1} 小时</value></data>
+  <data name="SessionMonitorLoad" xml:space="preserve"><value>负载 {0}</value></data>
+  <data name="SessionMonitorPeriod" xml:space="preserve"><value>{0} 秒</value></data>
+  <data name="SessionMonitorTop" xml:space="preserve"><value>前 {0} 项</value></data>
+  <data name="SessionMonitorUsedCores" xml:space="preserve"><value>{0} / {1} 核</value></data>
   <data name="SessionMonitorCores" xml:space="preserve"><value>{0} 核</value></data>
   <data name="SessionMonitorProcess" xml:space="preserve"><value>进程</value></data>
   <data name="SessionMonitorNetwork" xml:space="preserve"><value>网络</value></data>
@@ -565,10 +587,10 @@
   <data name="PreviousHostKeyFingerprint" xml:space="preserve"><value>原指纹</value></data>
   <data name="SshAuthentication" xml:space="preserve"><value>认证方式</value></data>
   <data name="AuthenticationPassword" xml:space="preserve"><value>密码</value></data>
-  <data name="AuthenticationPrivateKey" xml:space="preserve"><value>私钥</value></data>
-  <data name="CredentialStrategyLabel" xml:space="preserve"><value>凭据</value></data>
+  <data name="AuthenticationPrivateKey" xml:space="preserve"><value>私钥文件</value></data>
+  <data name="CredentialStrategyLabel" xml:space="preserve"><value>凭据策略</value></data>
   <data name="CredentialAskEveryTime" xml:space="preserve"><value>每次询问</value></data>
-  <data name="CredentialStoredReference" xml:space="preserve"><value>保存密码</value></data>
+  <data name="CredentialStoredReference" xml:space="preserve"><value>系统凭据库</value></data>
   <data name="CredentialReferenceLabel" xml:space="preserve"><value>密码引用</value></data>
   <data name="CredentialReferenceSaved" xml:space="preserve"><value>正在使用已保存的密码引用</value></data>
   <data name="CredentialReferenceNotSaved" xml:space="preserve"><value>尚未保存密码引用</value></data>
@@ -578,7 +600,7 @@
   <data name="PrivateKeyPassphraseNotSaved" xml:space="preserve"><value>尚未保存口令引用</value></data>
   <data name="CredentialReferenceRequired" xml:space="preserve"><value>请选择已保存的密码引用。</value></data>
   <data name="PrivateKeyReferenceRequired" xml:space="preserve"><value>请选择私钥文件。</value></data>
-  <data name="PrivateKeyFilePick" xml:space="preserve"><value>选择文件</value></data>
+  <data name="PrivateKeyFilePick" xml:space="preserve"><value>选择</value></data>
   <data name="PrivateKeyFilePickerTitle" xml:space="preserve"><value>选择 SSH 私钥</value></data>
   <data name="PrivateKeyFilePickerError" xml:space="preserve"><value>无法选择本地私钥文件。</value></data>
   <data name="RdpUnavailable" xml:space="preserve"><value>当前版本暂不提供 RDP 会话。</value></data>
@@ -840,6 +862,7 @@
   <data name="SftpBack" xml:space="preserve"><value>后退</value></data>
   <data name="SftpForward" xml:space="preserve"><value>前进</value></data>
   <data name="SftpUp" xml:space="preserve"><value>上级目录</value></data>
+  <data name="SftpDrives" xml:space="preserve"><value>切换磁盘</value></data>
   <data name="SftpAddPane" xml:space="preserve"><value>添加文件栏</value></data>
   <data name="SftpClosePane" xml:space="preserve"><value>关闭文件栏</value></data>
   <data name="SftpPaneLimit" xml:space="preserve"><value>文件栏已全部占用</value></data>
