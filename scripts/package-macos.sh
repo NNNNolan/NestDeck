@@ -31,9 +31,23 @@ output=$(cd "$output" && pwd -P)
 work=$(mktemp -d "$output/.macos-$rid.XXXXXX")
 [[ "$work" == "$output"/.macos-"$rid".* ]] || { echo 'Invalid packaging workspace.' >&2; exit 2; }
 mounted=''
+detach_dmg() {
+  local delay status
+  for delay in 0 1 2 4; do
+    if (( delay > 0 )); then
+      echo "DMG is busy, retrying in ${delay}s." >&2
+      sleep "$delay"
+    fi
+    hdiutil detach "$mounted" && return 0
+    status=$?
+    if (( status != 16 )); then return "$status"; fi
+  done
+  echo 'DMG is still busy, forcing detach of the read-only image.' >&2
+  hdiutil detach -force "$mounted"
+}
 cleanup() {
   if [[ -n "$mounted" ]]; then
-    hdiutil detach "$mounted"
+    detach_dmg || exit $?
   fi
   rm -rf -- "$work"
 }
@@ -121,8 +135,9 @@ mounted=$mountpoint
 codesign --verify --strict --verbose=2 "$mounted/Remote.app"
 cmp "$app/Contents/MacOS/$executable" "$mounted/Remote.app/Contents/MacOS/$executable"
 cmp "$stage/LICENSES.txt" "$mounted/LICENSES.txt"
-smoke_package "$mounted/Remote.app/Contents/MacOS/$executable" "$work/cache-dmg"
-hdiutil detach "$mounted"
-mounted=''
+cp -R "$mounted/Remote.app" "$work/Remote.app"
+smoke_package "$work/Remote.app/Contents/MacOS/$executable" "$work/cache-dmg"
+trap - EXIT
+cleanup
 
 printf '%s\n' "$output/$name.dmg" "$output/$name.tar.gz"
