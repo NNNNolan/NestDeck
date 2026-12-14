@@ -104,7 +104,7 @@ internal static class SftpFileOperationText
         }
 
         return new(
-            ActionTitle(command),
+            result.WasCanceled ? Strings.Get("TransferCanceled") : ActionTitle(command),
             string.Join('\n', details));
     }
 

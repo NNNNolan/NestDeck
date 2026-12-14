@@ -166,6 +166,63 @@ public sealed class SftpBrowserUiTests
     }
 
     [TestMethod]
+    public async Task PendingPane_FiltersSshHostsThenFiltersFilesAfterConnecting()
+    {
+        var host = await _service.CreateAsync(CreateSshHost("Build server", "192.0.2.45") with { Port = 2222 });
+        await _service.CreateAsync(CreateSshHost("Database", "192.0.2.46"));
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var factory = new RecordingSftpConnectionFactory();
+            await using var browser = new SftpBrowserViewModel(_service, new LocalFileSystem(), factory, _testDirectory);
+            var pane = browser.Panes[1];
+            using var view = new SftpPaneView(browser, pane);
+            var window = new Window { Content = view, Width = 720, Height = 500 };
+            try
+            {
+                window.Show();
+                await browser.RefreshEndpointsAsync();
+                Dispatcher.UIThread.RunJobs();
+                var filter = view.GetVisualDescendants().OfType<Arc.SearchField>().Single();
+                var picker = view.GetVisualDescendants().OfType<Arc.ScrollArea>().Single(area => area.Name == "EndpointPicker");
+                var choices = (StackPanel)picker.Content!;
+                int VisibleEndpoints() => choices.Children.OfType<Arc.Button>().Count(button => button.IsVisible);
+                void Filter(string text)
+                {
+                    filter.Text = text;
+                    Dispatcher.UIThread.RunJobs();
+                }
+
+                Assert.IsTrue(filter.IsEnabled);
+                Assert.AreEqual(3, VisibleEndpoints());
+                Filter("BUILD operator@192.0.2.45 2222");
+                Assert.AreEqual(1, VisibleEndpoints());
+                await browser.RefreshEndpointsAsync();
+                Assert.AreEqual(1, VisibleEndpoints());
+                Filter("missing");
+                Assert.AreEqual(0, VisibleEndpoints());
+                Filter(string.Empty);
+                Assert.AreEqual(3, VisibleEndpoints());
+                Assert.AreEqual(0, factory.ConnectCount);
+                Filter("build");
+                await browser.OpenEndpointAsync(pane, host);
+                Assert.IsTrue(pane.IsReady);
+                Assert.IsTrue(string.IsNullOrEmpty(filter.Text));
+                Assert.AreEqual("readme.md", pane.VisibleFiles.Single().Name);
+                Filter("build");
+                Assert.IsEmpty(pane.VisibleFiles);
+                Filter("readme");
+                Assert.AreEqual(1, pane.VisibleFiles.Count);
+                Assert.AreEqual(1, factory.ConnectCount);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
     public async Task WindowClose_ReleasesReadyRemoteSession()
     {
         var localDirectory = Path.Combine(_testDirectory, "close-local");

@@ -626,15 +626,34 @@ public partial class SshTerminalPaneView
                     continue;
                 }
 
-                var left = FreeSpaceStart(row);
                 var cell = Terminal.CellBounds(0, row, 1);
-                if (left > maxX || cell.Height <= 0 || cell.Height + 3 < size.Height)
+                var hintTop = cell.Center.Y - size.Height / 2;
+                if (size.Height > cell.Height && row != anchorRow)
+                {
+                    hintTop = row < anchorRow ? cell.Bottom - size.Height : cell.Top;
+                }
+
+                var hintBottom = hintTop + size.Height;
+                if (size.Height > cell.Height * 2 || hintTop < 0 || hintBottom > viewport.Height)
                 {
                     continue;
                 }
 
-                position = new Point(Math.Clamp(anchorX, left, maxX),
-                    Math.Clamp(cell.Center.Y - size.Height / 2, 0, viewport.Height - size.Height));
+                var left = FreeSpaceStart(row);
+                if (hintTop < cell.Top && row > 0)
+                {
+                    left = Math.Max(left, FreeSpaceStart(row - 1));
+                }
+                if (hintBottom > cell.Bottom && row + 1 < frame.Rows.Length)
+                {
+                    left = Math.Max(left, FreeSpaceStart(row + 1));
+                }
+                if (left > maxX)
+                {
+                    continue;
+                }
+
+                position = new Point(Math.Clamp(anchorX, left, maxX), hintTop);
                 inTerminal = true;
                 break;
             }

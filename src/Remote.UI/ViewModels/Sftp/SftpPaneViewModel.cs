@@ -35,6 +35,7 @@ public sealed partial class SftpPaneViewModel : LocalizedObservableObject, IAsyn
     private readonly SemaphoreSlim _remoteGate = new(1, 1);
     private CancellationTokenSource _remoteCancellation = new();
     private CancellationTokenSource? _operationCancellation;
+    private CancellationTokenSource? _deleteCancellation;
     private TaskCompletionSource? _operationCompletion;
     private ISftpDirectorySession? _remoteSession;
     private int _historyIndex = -1;
@@ -47,6 +48,8 @@ public sealed partial class SftpPaneViewModel : LocalizedObservableObject, IAsyn
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsPending))]
     [NotifyPropertyChangedFor(nameof(IsLoading))]
+    [NotifyPropertyChangedFor(nameof(ShowFileTable))]
+    [NotifyPropertyChangedFor(nameof(ShowProgress))]
     [NotifyPropertyChangedFor(nameof(IsReady))]
     [NotifyPropertyChangedFor(nameof(HasError))]
     [NotifyPropertyChangedFor(nameof(IsLocal))]
@@ -155,11 +158,11 @@ public sealed partial class SftpPaneViewModel : LocalizedObservableObject, IAsyn
 
     internal int RemoteGeneration => Volatile.Read(ref _remoteGeneration);
 
+    internal CancellationToken RemoteSessionToken => _remoteCancellation.Token;
+
     internal string? RemoteWorkingDirectory => _remoteSession is { IsConnected: true } session
         ? session.WorkingDirectory
         : null;
-    internal CancellationToken RemoteSessionToken => _remoteCancellation.Token;
-
 
     internal int NavigationRevision =>
         Volatile.Read(ref _navigationRevision);
@@ -178,6 +181,9 @@ public sealed partial class SftpPaneViewModel : LocalizedObservableObject, IAsyn
 
     public ObservableCollection<SftpFileItemViewModel> SelectedItems { get; } = [];
 
+    internal IEnumerable<SftpFileItemViewModel> CurrentDirectories =>
+        _allFiles.Where(file => file.IsDirectory);
+
     public SshConnectionInteractionViewModel Interaction { get; } = new();
 
     public bool IsPending => State == SftpPaneState.Pending;
@@ -185,6 +191,32 @@ public sealed partial class SftpPaneViewModel : LocalizedObservableObject, IAsyn
     public bool IsLoading => State == SftpPaneState.Loading;
 
     public bool IsReady => State == SftpPaneState.Ready;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowFileTable))]
+    [NotifyPropertyChangedFor(nameof(ShowProgress))]
+    [NotifyPropertyChangedFor(nameof(LoadingMessage))]
+    [NotifyPropertyChangedFor(nameof(CanCancelDelete))]
+    [NotifyPropertyChangedFor(nameof(IsDeleting))]
+    private string? _deleteProgress;
+
+    public bool ShowFileTable => IsReady && DeleteProgress is null;
+
+    public bool ShowProgress => IsLoading || DeleteProgress is not null;
+
+    public bool IsDeleting => DeleteProgress is not null;
+
+    public bool CanCancelDelete => _deleteCancellation is { IsCancellationRequested: false };
+
+    public void CancelDelete()
+    {
+        _deleteCancellation?.Cancel();
+        OnPropertyChanged(nameof(CanCancelDelete));
+        if (DeleteProgress is not null)
+        {
+            DeleteProgress = Strings.Get("SftpDeleteCanceling");
+        }
+    }
 
     public bool HasError => State == SftpPaneState.Failed;
 
@@ -198,7 +230,7 @@ public sealed partial class SftpPaneViewModel : LocalizedObservableObject, IAsyn
         HasError &&
         (Host is not null || !string.IsNullOrWhiteSpace(CurrentPath));
 
-    public string LoadingMessage => _loadingMessage.Text;
+    public string LoadingMessage => DeleteProgress ?? _loadingMessage.Text;
 
     public string ErrorTitle => _error?.Title ?? string.Empty;
 
@@ -709,16 +741,35 @@ public sealed partial class SftpPaneViewModel : LocalizedObservableObject, IAsyn
         Func<bool>? isViewCurrent = null)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return await ExecuteFileOperationAsync(
+        if (DeleteProgress is not null || !context.HasFileOrDirectoryItems || !IsFileOperationContextCurrent(context))
+        {
+            return null;
+        }
+
+        var deleted = 0;
+        var index = 0;
+        string? deletingPath = null;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _remoteCancellation.Token);
+        _deleteCancellation = cancellation;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+        timer.Tick += (_, _) => UpdateProgress();
+        UpdateProgress();
+        timer.Start();
+        try
+        {
+            var result = await ExecuteFileOperationAsync(
                 context,
                 async (operations, session, file, token) =>
                 {
+                    index++;
                     await operations
                         .DeleteFileAsync(
                             session,
                             context.SourceDirectory,
                             file,
-                            token)
+                            token,
+                            _ => Interlocked.Increment(ref deleted),
+                            path => Volatile.Write(ref deletingPath, path))
                         .ConfigureAwait(false);
                     return new SftpOperationItemResult(
                         file.Name,
@@ -726,9 +777,35 @@ public sealed partial class SftpPaneViewModel : LocalizedObservableObject, IAsyn
                         SftpOperationItemState.Succeeded,
                         null);
                 },
-                cancellationToken,
+                cancellation.Token,
                 isViewCurrent)
-            .ConfigureAwait(true);
+                .ConfigureAwait(true);
+            if (result is not null && result.ConfirmedCount == 0 &&
+                (Volatile.Read(ref deleted) > 0 || cancellation.IsCancellationRequested || result.UnconfirmedCount > 0) &&
+                IsFileOperationContextCurrent(context) && IsViewCurrent(isViewCurrent))
+            {
+                await ReloadCurrentAsync(CancellationToken.None);
+                if (!IsReady)
+                {
+                    result = result with { RefreshFailed = true };
+                }
+            }
+            return result is null ? null : result with { WasCanceled = cancellation.IsCancellationRequested };
+        }
+        finally
+        {
+            timer.Stop();
+            _deleteCancellation = null;
+            DeleteProgress = null;
+        }
+
+        void UpdateProgress()
+        {
+            var current = Math.Max(index, 1);
+            DeleteProgress = cancellation.IsCancellationRequested ? Strings.Get("SftpDeleteCanceling")
+                : Strings.Format("SftpDeleteProgress", current, context.Items.Count,
+                    Volatile.Read(ref deletingPath) ?? context.Items[current - 1].Path, Volatile.Read(ref deleted));
+        }
     }
 
     internal async Task<SftpOperationResult?> CopyFileOperationAsync(
@@ -1911,7 +1988,6 @@ public sealed partial class SftpPaneViewModel : LocalizedObservableObject, IAsyn
         ClearFiles();
         State = SftpPaneState.Loading;
         SetLoadingMessage(loadingMessage);
-        FilterText = string.Empty;
         ClearError();
         RefreshNavigationAvailability(canNavigate: false);
         SetEmptyMessage(new LocalizedMessage("SftpDirectoryEmpty"));
@@ -1983,6 +2059,7 @@ public sealed partial class SftpPaneViewModel : LocalizedObservableObject, IAsyn
         ClearSelectedItems();
         VisibleFiles = [];
         _allFiles.Clear();
+        FilterText = string.Empty;
     }
 
     private void ClearSelectedItems()

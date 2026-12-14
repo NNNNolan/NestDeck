@@ -48,7 +48,7 @@ internal sealed class ArcFileOperationPrompt : IFileOperationPrompt
         var content = BuildContextContent(context, includeItems: true);
         content.Children.Add(new TextBlock
         {
-            Text = Strings.Get("SftpFileDeleteImpact"),
+            Text = Strings.Get(context.HasOnlyFiles ? "SftpFileDeleteImpact" : "SftpDeleteTreeImpact"),
             TextWrapping = TextWrapping.Wrap,
         });
 

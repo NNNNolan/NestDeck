@@ -220,7 +220,7 @@ public sealed class SftpStorageBoundaryTests
     }
 
     [TestMethod]
-    public async Task CreateNew_UsesExclusiveWithoutTruncate()
+    public async Task CreateNew_PipelinesExclusiveWritesWithoutTruncate()
     {
         var backend = new FakeSftpBackend();
         backend.AddDirectory("/downloads");
@@ -238,12 +238,12 @@ public sealed class SftpStorageBoundaryTests
             SftpOpenModes.None,
             backend.LastOpen.Value.Modes & SftpOpenModes.Truncate);
         Assert.AreEqual(
-            SftpWriteMode.Sequential,
+            SftpWriteMode.Pipelined,
             backend.LastOpen.Value.WriteMode);
     }
 
     [TestMethod]
-    public async Task Checkpoint_UsesReadWriteWithoutTruncate()
+    public async Task Checkpoint_PipelinesResumedWritesWithoutTruncate()
     {
         var backend = new FakeSftpBackend();
         backend.AddDirectory("/downloads");
@@ -262,7 +262,7 @@ public sealed class SftpStorageBoundaryTests
             SftpOpenModes.None,
             backend.LastOpen.Value.Modes & SftpOpenModes.Truncate);
         Assert.AreEqual(
-            SftpWriteMode.Sequential,
+            SftpWriteMode.Pipelined,
             backend.LastOpen.Value.WriteMode);
     }
 

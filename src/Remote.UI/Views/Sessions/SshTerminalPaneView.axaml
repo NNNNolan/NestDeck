@@ -86,7 +86,6 @@
                                Snapshot="{Binding Snapshot}"
                                FontFamily="{DynamicResource TerminalFontFamily}"
                                FontSize="{DynamicResource TerminalFontSize}"
-                               LineHeight="1.45"
                                Padding="12"
                                OpacityMask="White"
                                CursorBlink="Never"
@@ -110,6 +109,7 @@
           <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Sparkles}" Size="12" />
           <arc:Popover.Attach>
             <arc:Popover x:Name="InlineTaskPopover"
+                         TriggerMode="Manual"
                          Placement="Bottom"
                          Alignment="Start"
                          Offset="7"

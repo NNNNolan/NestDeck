@@ -18,6 +18,7 @@ public partial class SshSessionView : UserControl
     private SessionLayoutNode? _builtLayout;
     private readonly ConditionalWeakTable<SessionLayoutNode, Control> _layoutCache = new();
     private readonly List<Visual> _visibilityAncestors = [];
+    private IReadOnlyList<double>? _fileDockShares;
     private bool _attached;
 
     public SshSessionView()
@@ -27,6 +28,14 @@ public partial class SshSessionView : UserControl
         AttachedToVisualTree += OnAttachedToVisualTree;
         DetachedFromVisualTree += OnDetachedFromVisualTree;
         LayoutScroll.SizeChanged += OnLayoutScrollSizeChanged;
+        FileDockSplit.SizeChanged += (_, _) => UpdateFileDockSize();
+        FileDockSplit.LayoutChanged += (_, args) =>
+        {
+            if (ReferenceEquals(args.Source, FileDockSplit) && args.Sizes.Count == 2)
+            {
+                _fileDockShares = args.Sizes;
+            }
+        };
         SizeChanged += OnViewSizeChanged;
     }
 
@@ -41,6 +50,7 @@ public partial class SshSessionView : UserControl
         DetachSession();
         _session?.Monitor.SetHostActive(false);
         _session = session;
+        _fileDockShares = null;
         AttachSession();
         RebuildLayout();
         UpdateMonitorActivity();
@@ -115,6 +125,11 @@ public partial class SshSessionView : UserControl
         {
             UpdateMonitorActivity();
         }
+
+        if (e.PropertyName == nameof(SshSessionTabViewModel.IsFileDockVisible))
+        {
+            UpdateFileDock();
+        }
     }
 
     private void RebuildLayout()
@@ -135,16 +150,41 @@ public partial class SshSessionView : UserControl
 
     private void OnViewSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        var windowHeight =
-            TopLevel.GetTopLevel(this)?.ClientSize.Height ??
-            e.NewSize.Height;
         var windowWidth =
             TopLevel.GetTopLevel(this)?.ClientSize.Width ??
             e.NewSize.Width;
         MonitorDockHost.Width =
             windowWidth is > 0 and <= 1300 ? 210 : 244;
-        FileDockHost.Height =
-            SshFileDockView.CalculateHeight(windowHeight);
+    }
+
+    private void UpdateFileDock()
+    {
+        FileDockView.IsVisible = _session?.IsFileDockVisible == true;
+        if (!FileDockView.IsVisible)
+        {
+            FileDockSplit.Panels.Remove(FileDockPanel);
+            return;
+        }
+
+        if (!FileDockSplit.Panels.Contains(FileDockPanel))
+        {
+            FileDockSplit.Panels.Add(FileDockPanel);
+        }
+
+        UpdateFileDockSize();
+    }
+
+    private void UpdateFileDockSize()
+    {
+        var available = FileDockSplit.Bounds.Height - FileDockSplit.Gap;
+        if (_session?.IsFileDockVisible != true || available <= 0)
+        {
+            return;
+        }
+
+        var height = SshFileDockView.CalculateHeight(TopLevel.GetTopLevel(this)?.ClientSize.Height ?? Bounds.Height);
+        var share = Math.Min(100, height / available * 100);
+        FileDockSplit.Sizes = _fileDockShares ?? [100 - share, share];
     }
 
     private void UpdateLayoutExtent()
@@ -177,6 +217,7 @@ public partial class SshSessionView : UserControl
 
         _session.PropertyChanged += OnSessionPropertyChanged;
         _subscribedSession = _session;
+        UpdateFileDock();
     }
 
     private void DetachSession()

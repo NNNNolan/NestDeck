@@ -51,7 +51,7 @@ public partial class SshTerminalPaneView : UserControl
         Terminal.KeyPressed += OnKeyPressed;
         Terminal.TextEntered += OnTextEntered;
         Terminal.PointerChanged += OnPointerChanged;
-        Terminal.AddHandler(PointerPressedEvent, OnTerminalSelectionPressed, RoutingStrategies.Bubble);
+        Terminal.AddHandler(PointerPressedEvent, OnTerminalSelectionPressed, RoutingStrategies.Tunnel);
         Terminal.PointerCaptureLost += (_, _) => _selectionStart = null;
         Terminal.PointerExited += (_, _) => CancelInlineCompletion();
         Terminal.GotFocus += OnTerminalGotFocus;
@@ -67,19 +67,42 @@ public partial class SshTerminalPaneView : UserControl
                 QueueInlineTaskCloseFocus();
             }
         };
-        AttachTranslationMenu();
+        AttachTerminalMenu();
     }
 
-    private void AttachTranslationMenu()
+    private void AttachTerminalMenu()
     {
+        var copy = new Arc.MenuEntry();
+        var paste = new Arc.MenuEntry();
         var item = new Arc.MenuEntry();
         var menu = new Arc.MenuSurface { FocusReturnTarget = Terminal };
+        menu.Items.Add(copy);
+        menu.Items.Add(paste);
         menu.Items.Add(item);
         menu.Opened += (_, _) =>
         {
+            copy.Header = Strings.Get("SshTerminalCopy");
+            copy.IsEnabled = !string.IsNullOrEmpty(_pane?.GetSelectedText());
+            paste.Header = Strings.Get("SshTerminalPaste");
+            paste.IsEnabled = _pane is { IsConnected: true };
             item.Header = Strings.Get("SshTranslateSelection");
             item.IsEnabled = _pane is { IsConnected: true } pane &&
                              !string.IsNullOrWhiteSpace(pane.GetSelectedText());
+        };
+        copy.Click += async (_, _) =>
+        {
+            if (_pane is { } pane)
+            {
+                await CopySelectionAsync(pane);
+            }
+        };
+        paste.Click += (_, _) =>
+        {
+            if (_pane is { } pane)
+            {
+                menu.Close(false);
+                BeginPaste(pane);
+            }
         };
         item.Click += async (_, _) =>
         {
@@ -88,7 +111,26 @@ public partial class SshTerminalPaneView : UserControl
                 await workspace.TranslateTerminalSelectionAsync(pane);
             }
         };
+        Terminal.AddHandler(ContextRequestedEvent, OnTerminalContextRequested, RoutingStrategies.Tunnel);
         Arc.ContextMenu.SetMenu(Terminal, menu);
+    }
+
+    private void OnTerminalContextRequested(object? sender, ContextRequestedEventArgs args)
+    {
+        if (_pane is not { IsConnected: true } pane || !args.TryGetPosition(Terminal, out _))
+        {
+            return;
+        }
+
+        if (pane.IsMouseTracking)
+        {
+            args.Handled = true;
+        }
+        else if (string.IsNullOrEmpty(pane.GetSelectedText()))
+        {
+            args.Handled = true;
+            BeginPaste(pane);
+        }
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -339,9 +381,12 @@ public partial class SshTerminalPaneView : UserControl
             return;
         }
 
+        var modifiers = GetShortcutModifiers(input);
         if (input.Action != KeyAction.Release &&
-            (input.Key == TerminalKey.C && GetShortcutModifiers(input) == (KeyMods.Ctrl | KeyMods.Shift) ||
-             input.Key == TerminalKey.Insert && GetShortcutModifiers(input) == KeyMods.Ctrl))
+            (input.Key == TerminalKey.C && (modifiers == (KeyMods.Ctrl | KeyMods.Shift) ||
+                OperatingSystem.IsMacOS() && modifiers == KeyMods.Super ||
+                modifiers == KeyMods.Ctrl && !string.IsNullOrEmpty(pane.GetSelectedText())) ||
+             input.Key == TerminalKey.Insert && modifiers == KeyMods.Ctrl))
         {
             _localKeys.Add(input.Key);
             e.Handled = true;
@@ -351,17 +396,11 @@ public partial class SshTerminalPaneView : UserControl
 
         if (IsPasteKey(input))
         {
-            CancelInlineCompletion();
             e.Handled = true;
-            if (input.Action == KeyAction.Press && !_readingClipboard)
+            if (input.Action == KeyAction.Press)
             {
                 _localKeys.Add(input.Key);
-                if (IsInlineTaskInProgress(_inlineTaskState))
-                {
-                    InvalidateInlineTask();
-                }
-
-                _ = PasteAsync(pane, ++_inputRevision);
+                BeginPaste(pane);
             }
 
             return;
@@ -798,7 +837,8 @@ public partial class SshTerminalPaneView : UserControl
     private static bool IsPasteKey(KeyInput input)
     {
         var modifiers = GetShortcutModifiers(input);
-        return (input.Key == TerminalKey.V && modifiers == (KeyMods.Ctrl | KeyMods.Shift)) ||
+        return (input.Key == TerminalKey.V && (modifiers == KeyMods.Ctrl ||
+                modifiers == (KeyMods.Ctrl | KeyMods.Shift) || OperatingSystem.IsMacOS() && modifiers == KeyMods.Super)) ||
                (input.Key == TerminalKey.Insert && modifiers == KeyMods.Shift);
     }
 
@@ -819,6 +859,23 @@ public partial class SshTerminalPaneView : UserControl
         {
             pane.Session.ReportPaneFailure(pane, exception);
         }
+    }
+
+    private void BeginPaste(SshTerminalPaneViewModel pane)
+    {
+        if (_readingClipboard || !pane.IsConnected || !string.IsNullOrEmpty(Terminal.Preedit))
+        {
+            return;
+        }
+
+        Terminal.Focus();
+        CancelInlineCompletion();
+        if (IsInlineTaskInProgress(_inlineTaskState))
+        {
+            InvalidateInlineTask();
+        }
+
+        _ = PasteAsync(pane, ++_inputRevision);
     }
 
     private async Task PasteAsync(SshTerminalPaneViewModel pane, long revision)
@@ -908,12 +965,36 @@ public partial class SshTerminalPaneView : UserControl
             return;
         }
 
+        if (_selectionStart.HasValue && e.Kind != TerminalPointerKind.Wheel)
+        {
+            SelectTerminalText(_pane, e);
+            return;
+        }
+
         var mouse = e.Mouse;
+        if (e.Kind == TerminalPointerKind.Wheel && e.WheelDelta != 0 && _pane.IsMouseTracking)
+        {
+            mouse = mouse with
+            {
+                Action = MouseAction.Press,
+                Button = e.WheelDelta > 0
+                    ? TKCode.Terminal.Core.MouseButton.WheelUp
+                    : TKCode.Terminal.Core.MouseButton.WheelDown
+            };
+        }
         var geometry = e.Geometry;
         var data = _pane.EncodeMouse(
             in mouse,
             in geometry,
             e.Mouse.Button != TKCode.Terminal.Core.MouseButton.None);
+        if (data.Length == 0 && e.Kind == TerminalPointerKind.Wheel && e.WheelDelta != 0 &&
+            _pane.IsAlternateScreenActive && !_pane.IsMouseTracking)
+        {
+            var key = e.WheelDelta > 0 ? TerminalKey.ArrowUp : TerminalKey.ArrowDown;
+            var arrow = _pane.EncodeKey(new KeyInput(key, KeyAction.Press, KeyMods.None));
+            var count = (int)Math.Clamp(Math.Round(Math.Abs(e.WheelDelta) * 3), 1, 30);
+            data = Enumerable.Repeat(arrow, count).SelectMany(bytes => bytes).ToArray();
+        }
         if (data.Length == 0)
         {
             if (e.Kind == TerminalPointerKind.Wheel && !_pane.IsAlternateScreenActive && e.WheelDelta != 0)
@@ -925,7 +1006,6 @@ public partial class SshTerminalPaneView : UserControl
                 return;
             }
 
-            SelectTerminalText(_pane, e);
             return;
         }
 
@@ -944,6 +1024,7 @@ public partial class SshTerminalPaneView : UserControl
     private void OnTerminalSelectionPressed(object? sender, PointerPressedEventArgs e)
     {
         if (e.Handled || _pane is not { } pane || !e.GetCurrentPoint(Terminal).Properties.IsLeftButtonPressed ||
+            pane.IsMouseTracking && !e.KeyModifiers.HasFlag(KeyModifiers.Shift) ||
             Terminal.CellAt(e.GetPosition(Terminal)) is not { } start)
         {
             return;
@@ -963,12 +1044,7 @@ public partial class SshTerminalPaneView : UserControl
 
     private void SelectTerminalText(SshTerminalPaneViewModel pane, TerminalPointerEventArgs e)
     {
-        if (_selectionStart is not { } start)
-        {
-            return;
-        }
-
-        if ((e.Kind is TerminalPointerKind.Move or TerminalPointerKind.Release) && start != e.Cell)
+        if (_selectionStart is { } start && (e.Kind is TerminalPointerKind.Move or TerminalPointerKind.Release) && start != e.Cell)
         {
             pane.SelectText(start, e.Cell);
             e.Handled = true;

@@ -10,6 +10,7 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Remote.Core.Files;
+using Remote.Services.Hosts;
 using Remote.UI.Models.Sftp;
 using Remote.UI.Models.Transfers;
 using Remote.UI.Resources;
@@ -53,7 +54,6 @@ public sealed class SftpPaneView : UserControl, IDisposable
     };
     private readonly Arc.SearchField _filter = new()
     {
-        Label = SftpText.FilterFiles,
         IsLabelVisible = false,
         Size = Arc.ControlSize.Small,
         Placeholder = SftpText.Filter,
@@ -82,6 +82,7 @@ public sealed class SftpPaneView : UserControl, IDisposable
     private readonly FileOperationMenu.Attachment _fileMenu;
     private readonly ViewActivationTracker _activation;
     private readonly Arc.ScrollArea _picker;
+    private readonly TextBlock _noHostMatches = Label(string.Empty, 12, "Muted");
     private readonly StackPanel _choices = new()
     {
         Margin = new Thickness(8, 5),
@@ -89,6 +90,7 @@ public sealed class SftpPaneView : UserControl, IDisposable
     };
     private readonly Border _loadingPanel;
     private readonly TextBlock _loadingLabel;
+    private readonly Arc.Button _cancelDelete;
     private readonly Border _errorPanel;
     private readonly TextBlock _errorTitle;
     private readonly TextBlock _errorMessage;
@@ -199,7 +201,7 @@ public sealed class SftpPaneView : UserControl, IDisposable
         Grid.SetRow(_picker, 1);
         root.Children.Add(_picker);
 
-        _table.ItemsSource = _pane.VisibleFiles;
+        _table.SetFiles(_pane.VisibleFiles);
         _table.Resources[TableToken.CompactBreakpoint] = 0d;
         _table.Resources[TableToken.HeaderHeight] = 31d;
         _table.Resources[TableToken.RowHeight] = 32d;
@@ -229,6 +231,17 @@ public sealed class SftpPaneView : UserControl, IDisposable
         root.Children.Add(_table);
 
         _loadingLabel = Label(string.Empty, 13, "Muted");
+        _loadingLabel.MaxWidth = 560;
+        _loadingLabel.TextTrimming = TextTrimming.CharacterEllipsis;
+        _cancelDelete = new Arc.Button
+        {
+            Name = "CancelDeleteButton",
+            Content = Strings.Get("Cancel"),
+            Variant = Arc.ButtonVariant.Secondary,
+            IsVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        _cancelDelete.Click += (_, _) => _pane.CancelDelete();
         var loadingContent = new StackPanel
         {
             Spacing = 12,
@@ -245,6 +258,7 @@ public sealed class SftpPaneView : UserControl, IDisposable
                     HorizontalAlignment = HorizontalAlignment.Center,
                 },
                 _loadingLabel,
+                _cancelDelete,
             },
         };
         _loadingPanel = new Border { Child = loadingContent, IsVisible = false };
@@ -294,13 +308,13 @@ public sealed class SftpPaneView : UserControl, IDisposable
         _browser.PropertyChanged += OnBrowserPropertyChanged;
         _browser.EndpointsChanged += OnEndpointsChanged;
         _browser.TransferDestinationsChanged += OnTransferDestinationsChanged;
+        _filter.Text = _pane.FilterText;
         _filter.TextChanged += (_, _) =>
         {
             _pane.FilterText = _filter.Text ?? string.Empty;
         };
         SizeChanged += OnSizeChanged;
 
-        RebuildEndpointPicker();
         UpdateHeader();
         UpdateBreadcrumbs();
         UpdateStateSurfaces();
@@ -369,6 +383,12 @@ public sealed class SftpPaneView : UserControl, IDisposable
 
         switch (e.PropertyName)
         {
+            case nameof(SftpPaneViewModel.CanCancelDelete):
+                _cancelDelete.IsEnabled = _pane.CanCancelDelete;
+                break;
+            case nameof(SftpPaneViewModel.ShowProgress):
+                UpdateStateSurfaces();
+                break;
             case nameof(SftpPaneViewModel.State):
                 UpdateStateSurfaces();
                 UpdateNavigationState();
@@ -380,7 +400,6 @@ public sealed class SftpPaneView : UserControl, IDisposable
                 _activation.Invalidate();
                 UpdateHeader();
                 RebuildColumns();
-                RebuildEndpointPicker();
                 UpdateTransferAction();
                 break;
             case nameof(SftpPaneViewModel.CurrentPath):
@@ -393,7 +412,7 @@ public sealed class SftpPaneView : UserControl, IDisposable
                 UpdateTransferAction();
                 break;
             case nameof(SftpPaneViewModel.VisibleFiles):
-                _table.ItemsSource = _pane.VisibleFiles;
+                _table.SetFiles(_pane.VisibleFiles);
                 break;
             case nameof(SftpPaneViewModel.Breadcrumbs):
                 UpdateBreadcrumbs();
@@ -412,12 +431,17 @@ public sealed class SftpPaneView : UserControl, IDisposable
                     _filter.Text = _pane.FilterText;
                 }
 
+                if (_pane.IsPending)
+                {
+                    FilterEndpointPicker();
+                }
                 break;
             case nameof(SftpPaneViewModel.EmptyMessage):
                 _table.EmptyMessage = _pane.EmptyMessage;
                 break;
             case nameof(SftpPaneViewModel.LoadingMessage):
                 _loadingLabel.Text = _pane.LoadingMessage;
+                ToolTip.SetTip(_loadingLabel, _pane.LoadingMessage);
                 break;
             case nameof(SftpPaneViewModel.ErrorTitle):
                 _errorTitle.Text = _pane.ErrorTitle;
@@ -525,11 +549,24 @@ public sealed class SftpPaneView : UserControl, IDisposable
     private void UpdateStateSurfaces()
     {
         _picker.IsVisible = _pane.IsPending;
-        _table.IsVisible = _pane.IsReady;
+        if (_pane.IsPending)
+        {
+            RebuildEndpointPicker();
+        }
+        else
+        {
+            _choices.Children.Clear();
+        }
+
+        _table.IsVisible = _pane.ShowFileTable;
         _table.EmptyMessage = _pane.EmptyMessage;
-        _loadingPanel.IsVisible = _pane.IsLoading;
+        _loadingPanel.IsVisible = _pane.ShowProgress;
+        _cancelDelete.IsVisible = _pane.IsDeleting;
+        _cancelDelete.IsEnabled = _pane.CanCancelDelete;
+        _cancelDelete.Content = Strings.Get("Cancel");
         _errorPanel.IsVisible = _pane.HasError;
-        _filter.IsEnabled = _pane.IsReady;
+        _filter.IsEnabled = _pane.ShowFileTable || _pane.IsPending;
+        _filter.Label = _pane.IsPending ? Strings.Get("SearchHostsLabel") : SftpText.FilterFiles;
         _loadingLabel.Text = _pane.LoadingMessage;
         _errorTitle.Text = _pane.ErrorTitle;
         _errorMessage.Text = _pane.ErrorMessage;
@@ -543,7 +580,6 @@ public sealed class SftpPaneView : UserControl, IDisposable
     private void ApplyLocalization()
     {
         _endpoints.Label = SftpText.SwitchEndpoint;
-        _filter.Label = SftpText.FilterFiles;
         _filter.Placeholder = SftpText.Filter;
         _filter.ClearText = SftpText.ClearFilter;
         _path.Label = SftpText.CurrentDirectory;
@@ -570,10 +606,6 @@ public sealed class SftpPaneView : UserControl, IDisposable
         UpdateHeader();
         UpdateStateSurfaces();
         UpdateTransferAction();
-        if (_pane.IsPending)
-        {
-            RebuildEndpointPicker();
-        }
 
         if (_endpoints.IsOpen)
         {
@@ -621,7 +653,7 @@ public sealed class SftpPaneView : UserControl, IDisposable
 
     private void UpdateNavigationState()
     {
-        var canNavigate = !_pane.IsLoading && !_pane.IsNavigating;
+        var canNavigate = !_pane.IsLoading && !_pane.IsNavigating && !_pane.IsDeleting;
         _back.IsEnabled = canNavigate && _pane.CanGoBack;
         _forward.IsEnabled = canNavigate && _pane.CanGoForward;
         _up.IsEnabled = canNavigate && _pane.CanGoUp;
@@ -786,6 +818,26 @@ public sealed class SftpPaneView : UserControl, IDisposable
             empty.Margin = new Thickness(9, 8, 9, 4);
             _choices.Children.Add(empty);
         }
+
+        _noHostMatches.Text = Strings.Get("NoMatches");
+        _choices.Children.Add(_noHostMatches);
+        FilterEndpointPicker();
+    }
+
+    private void FilterEndpointPicker()
+    {
+        var terms = HostLibraryQuery.Terms(_pane.FilterText);
+        var any = false;
+        foreach (var child in _choices.Children)
+        {
+            if (child is Arc.Button { Tag: string fields } button)
+            {
+                button.IsVisible = HostLibraryQuery.Matches(fields, terms);
+                any |= button.IsVisible;
+            }
+        }
+
+        _noHostMatches.IsVisible = !any && !_browser.HasEndpointError && _browser.SshHosts.Count > 0;
     }
 
     private Control EndpointRow(Remote.Core.Hosts.HostProfile? host)
@@ -818,6 +870,7 @@ public sealed class SftpPaneView : UserControl, IDisposable
         var button = new Arc.Button
         {
             Content = body,
+            Tag = host is null ? title : HostLibraryQuery.SearchFields(host, EndpointText(host)),
             Variant = Arc.ButtonVariant.Ghost,
             Size = Arc.ControlSize.Small,
             Padding = new Thickness(9, 4),
@@ -1356,6 +1409,15 @@ public sealed class SftpPaneView : UserControl, IDisposable
             _pane.IsFileOperationResultContextCurrent(context);
         switch (command)
         {
+            case FileOperationCommand.Edit:
+            case FileOperationCommand.EditSystem:
+            case FileOperationCommand.EditExternal:
+            case FileOperationCommand.ChooseEditor:
+                await FileOperationActions.EditAsync(this, _pane, context, command, isViewCurrent, _browser.ReportNotice);
+                return;
+            case FileOperationCommand.ConfigureEditor:
+                await FileOperationActions.ConfigureEditorAsync(this, _browser.ReportNotice);
+                return;
             case FileOperationCommand.Delete:
                 await FileOperationActions.DeleteAsync(
                     this,
@@ -1408,15 +1470,6 @@ public sealed class SftpPaneView : UserControl, IDisposable
                         isViewCurrent() &&
                         contextCurrent(),
                     _browser.ReportNotice);
-                return;
-            case FileOperationCommand.Edit:
-            case FileOperationCommand.EditSystem:
-            case FileOperationCommand.EditExternal:
-            case FileOperationCommand.ChooseEditor:
-                await FileOperationActions.EditAsync(this, _pane, context, command, isViewCurrent, _browser.ReportNotice);
-                return;
-            case FileOperationCommand.ConfigureEditor:
-                await FileOperationActions.ConfigureEditorAsync(this, _browser.ReportNotice);
                 return;
             case FileOperationCommand.Open:
                 await OpenFileOperationAsync(

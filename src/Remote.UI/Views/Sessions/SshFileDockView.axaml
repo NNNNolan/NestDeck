@@ -164,7 +164,7 @@
       <Grid Grid.Column="1">
         <arc:Table x:Name="FileTable"
                    Background="Transparent"
-                   IsVisible="{Binding Pane.IsReady}"
+                   IsVisible="{Binding Pane.ShowFileTable}"
                    IsSelectable="True"
                    SelectsOnRowClick="True"
                    ItemNameOne="{res:Loc Key=SftpItemOne}"
@@ -175,7 +175,7 @@
                    EmptyMessage="{Binding Pane.EmptyMessage}" />
 
         <Border x:Name="LoadingPanel"
-                IsVisible="{Binding Pane.IsLoading}">
+                IsVisible="{Binding Pane.ShowProgress}">
           <StackPanel Spacing="12"
                       HorizontalAlignment="Center"
                       VerticalAlignment="Center">
@@ -185,9 +185,19 @@
                               Height="24"
                               HorizontalAlignment="Center" />
             <TextBlock Text="{Binding Pane.LoadingMessage}"
+                       TextTrimming="CharacterEllipsis"
+                       MaxWidth="560"
+                       ToolTip.Tip="{Binding Pane.LoadingMessage}"
                        FontSize="{DynamicResource UiFontSize13}"
                        Foreground="{DynamicResource Muted}"
                        HorizontalAlignment="Center" />
+            <arc:Button x:Name="CancelDeleteButton"
+                        Content="{res:Loc Key=Cancel}"
+                        IsVisible="{Binding Pane.IsDeleting}"
+                        IsEnabled="{Binding Pane.CanCancelDelete}"
+                        Click="OnCancelDeleteClick"
+                        HorizontalAlignment="Center"
+                        Variant="Secondary" />
           </StackPanel>
         </Border>
 

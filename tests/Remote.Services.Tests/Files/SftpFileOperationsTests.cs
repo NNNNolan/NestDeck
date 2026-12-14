@@ -544,6 +544,92 @@ public sealed class SftpFileOperationsTests
     }
 
     [TestMethod]
+    public async Task DeleteFileAsync_PipelinesFourFilesAndReportsEachPath()
+    {
+        var session = CreateSession();
+        session.AddDirectory("/dir/tree");
+        foreach (var index in Enumerable.Range(0, 12))
+        {
+            session.AddFile($"/dir/tree/{index}.txt", [1]);
+        }
+        session.AddDirectory("/dir/tree/nested");
+        session.AddFile("/dir/tree/nested/last.txt", [1]);
+        var selected = await session.GetEntryAsync("/dir/tree", CancellationToken.None);
+        var active = 0;
+        var peak = 0;
+        session.BeforeDelete = async (path, token) =>
+        {
+            var count = Interlocked.Increment(ref active);
+            InterlockedMax(ref peak, count);
+            await Task.Delay(50, token);
+            Interlocked.Decrement(ref active);
+        };
+        session.DirectoryListed = path => Assert.AreEqual(0, Volatile.Read(ref active));
+        var started = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var deleted = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+
+        await _operations.DeleteFileAsync(session, "/dir", selected!, CancellationToken.None,
+            deleted.Add, started.Add);
+
+        elapsed.Stop();
+        Console.WriteLine($"Deleted 13 files and 2 directories in {elapsed.ElapsedMilliseconds} ms with peak {peak} concurrent file requests (50 ms simulated latency per file).");
+        Assert.AreEqual(4, peak);
+        Assert.AreEqual(15, started.Count);
+        Assert.AreEqual(15, deleted.Count);
+        CollectionAssert.AreEquivalent(started.ToArray(), deleted.ToArray());
+        CollectionAssert.AreEquivalent(session.DeletedPaths.Concat(session.DeletedDirectoryPaths).ToArray(), deleted.ToArray());
+        Assert.IsNull(await session.GetEntryAsync("/dir/tree", CancellationToken.None));
+
+        static void InterlockedMax(ref int value, int candidate)
+        {
+            int current;
+            do
+            {
+                current = Volatile.Read(ref value);
+                if (current >= candidate)
+                {
+                    return;
+                }
+            }
+            while (Interlocked.CompareExchange(ref value, candidate, current) != current);
+        }
+    }
+
+    [TestMethod]
+    public async Task DeleteFileAsync_CancellationDrainsIssuedRequestsWithoutStartingMore()
+    {
+        var session = CreateSession();
+        session.AddDirectory("/dir/tree");
+        foreach (var index in Enumerable.Range(0, 8))
+        {
+            session.AddFile($"/dir/tree/{index}.txt", [1]);
+        }
+        var selected = await session.GetEntryAsync("/dir/tree", CancellationToken.None);
+        var started = 0;
+        var issued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.BeforeDelete = async (_, _) =>
+        {
+            if (Interlocked.Increment(ref started) == 4)
+            {
+                issued.SetResult();
+            }
+            await release.Task;
+        };
+        using var cancellation = new CancellationTokenSource();
+        var deletion = _operations.DeleteFileAsync(session, "/dir", selected!, cancellation.Token).AsTask();
+        await issued.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        cancellation.Cancel();
+        Assert.IsFalse(deletion.IsCompleted);
+        release.SetResult();
+        await Assert.ThrowsExactlyAsync<RemoteFileException>(async () => await deletion.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.AreEqual(4, started);
+        Assert.AreEqual(0, session.DeletedPaths.Count);
+        Assert.AreEqual(0, session.DeletedDirectoryPaths.Count);
+    }
+
+    [TestMethod]
     public async Task DeleteFileAsync_RejectsAnUntrustedChildPathBeforeMutation()
     {
         var session = CreateSession();
@@ -1276,6 +1362,7 @@ public sealed class SftpFileOperationsTests
             new(StringComparer.Ordinal);
         private readonly Dictionary<string, byte[]> _files =
             new(StringComparer.Ordinal);
+        private readonly object _mutationGate = new();
 
         public MemorySftpSession()
         {
@@ -1307,6 +1394,8 @@ public sealed class SftpFileOperationsTests
         public Exception? PermissionExceptionAfterApply { get; set; }
 
         public Action? DeleteCommitted { get; set; }
+
+        public Func<string, CancellationToken, Task>? BeforeDelete { get; set; }
 
         public Action? DeleteDirectoryCommitted { get; set; }
 
@@ -1408,23 +1497,26 @@ public sealed class SftpFileOperationsTests
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            ListedPaths.Add(path);
             IReadOnlyList<FileEntry> listed;
-            if (_listOverrides.TryGetValue(path, out var overridden))
+            lock (_mutationGate)
             {
-                listed = overridden;
-            }
-            else
-            {
-                listed = _entries.Values
-                    .Where(entry =>
-                        string.Equals(
-                            FilePathRules.GetDirectoryName(
-                                entry.Path,
-                                FilePathStyle.Posix),
-                            path,
-                            StringComparison.Ordinal))
-                    .ToArray();
+                ListedPaths.Add(path);
+                if (_listOverrides.TryGetValue(path, out var overridden))
+                {
+                    listed = overridden;
+                }
+                else
+                {
+                    listed = _entries.Values
+                        .Where(entry =>
+                            string.Equals(
+                                FilePathRules.GetDirectoryName(
+                                    entry.Path,
+                                    FilePathStyle.Posix),
+                                path,
+                                StringComparison.Ordinal))
+                        .ToArray();
+                }
             }
 
             DirectoryListed?.Invoke(path);
@@ -1437,7 +1529,10 @@ public sealed class SftpFileOperationsTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             EntryRead?.Invoke(path);
-            return ValueTask.FromResult(_entries.GetValueOrDefault(path));
+            lock (_mutationGate)
+            {
+                return ValueTask.FromResult(_entries.GetValueOrDefault(path));
+            }
         }
 
         public ValueTask<Stream> OpenReadAsync(
@@ -1685,29 +1780,34 @@ public sealed class SftpFileOperationsTests
             return ValueTask.CompletedTask;
         }
 
-        public ValueTask DeleteFileAsync(
+        public async ValueTask DeleteFileAsync(
             string path,
             CancellationToken cancellationToken)
         {
+            if (BeforeDelete is { } beforeDelete)
+            {
+                await beforeDelete(path, cancellationToken);
+            }
             cancellationToken.ThrowIfCancellationRequested();
-            DeletedPaths.Add(path);
-            if (!_entries.TryGetValue(path, out var entry) ||
-                entry.Kind is not (FileEntryKind.File or FileEntryKind.SymbolicLink))
+            lock (_mutationGate)
             {
-                throw new RemoteFileException(
-                    RemoteFileError.NotFound,
-                    "The file or link does not exist.");
-            }
+                DeletedPaths.Add(path);
+                if (!_entries.TryGetValue(path, out var entry) ||
+                    entry.Kind is not (FileEntryKind.File or FileEntryKind.SymbolicLink))
+                {
+                    throw new RemoteFileException(
+                        RemoteFileError.NotFound,
+                        "The file or link does not exist.");
+                }
 
-            _files.Remove(path);
-            _entries.Remove(path);
-            DeleteCommitted?.Invoke();
-            if (DeleteExceptionAfterApply is not null)
-            {
-                throw DeleteExceptionAfterApply;
+                _files.Remove(path);
+                _entries.Remove(path);
+                DeleteCommitted?.Invoke();
+                if (DeleteExceptionAfterApply is not null)
+                {
+                    throw DeleteExceptionAfterApply;
+                }
             }
-
-            return ValueTask.CompletedTask;
         }
 
         public ValueTask DisposeAsync()

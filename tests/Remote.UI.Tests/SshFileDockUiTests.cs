@@ -2049,6 +2049,55 @@ public sealed class SshFileDockUiTests
     }
 
     [TestMethod]
+    public async Task FileDock_ShrinkingDirectoryCanReattachBeforeNextLayout()
+    {
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var host = CreateHost("Delete folder", "192.0.2.230", openFiles: true, startupPath: "/work");
+            var remote = new UiSftpDirectorySession { WorkingDirectory = "/work" };
+            var keep = FileEntryFor("/work/keep.txt", "keep.txt", 10);
+            remote.SetEntries("/", DirectoryEntryFor("/work", "work"));
+            remote.SetEntries("/work", DirectoryEntryFor("/work/folder", "folder"), keep);
+            var factory = new UiSftpConnectionFactory();
+            factory.EnqueueSession(remote);
+            await using var dock = new SshFileDockViewModel(host, factory,
+                fileOperations: new SftpFileOperations(new FileCopier()));
+            var view = new SshFileDockView { DataContext = dock };
+            var window = new Window { Width = 900, Height = 500, Content = view };
+            try
+            {
+                window.Show();
+                await dock.EnsureOpenAsync(1);
+                await WaitUntilAsync(() => HasText(view.FileTableControl, "keep.txt"), "Missing initial rows.");
+                var work = dock.Root.Children.Single();
+                await dock.ExpandNodeAsync(work);
+                Assert.AreEqual("folder", work.Children.Single().Name);
+                dock.Pane.SelectedItems.Add(dock.Pane.VisibleFiles.Single(item => item.IsDirectory));
+                remote.SetEntries("/work", keep);
+                await dock.Pane.ReloadAsync();
+                window.Content = null;
+                window.Content = view;
+                await WaitUntilAsync(() => HasText(view.FileTableControl, "keep.txt") &&
+                    !HasText(view.FileTableControl, "folder"), "Deleted folder is still displayed.");
+                Assert.IsTrue(dock.Pane.IsReady);
+                Assert.IsEmpty(work.Children);
+                Assert.IsEmpty(dock.Pane.SelectedItems);
+                dock.Pane.FilterText = "missing";
+                window.Content = null;
+                window.Content = view;
+                dock.Pane.FilterText = "";
+                dock.Pane.SelectedItems.Add(dock.Pane.VisibleFiles.Single());
+                Assert.AreEqual(1, view.FileTableControl.SelectedItems!.Count);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
     public async Task FileContextMenu_RenamesDeletesFilesAndDirectories()
     {
         await RunUiAsync(async () =>
@@ -3031,7 +3080,7 @@ public sealed class SshFileDockUiTests
                         SftpText.Owner);
                     Assert.AreEqual(
                         216,
-                        FindNamed<Border>(window, "FileDockHost").Height,
+                        FindNamed<Border>(window, "FileDockHost").Bounds.Height,
                         1);
                     CaptureScreenshot(
                         window,
@@ -3046,7 +3095,7 @@ public sealed class SshFileDockUiTests
                         () => Math.Abs(window.ClientSize.Width - 900) <= 0.5 &&
                               Math.Abs(window.ClientSize.Height - 600) <= 0.5 &&
                               Math.Abs(
-                                  FindNamed<Border>(window, "FileDockHost").Height -
+                                  FindNamed<Border>(window, "FileDockHost").Bounds.Height -
                                   200) <= 1,
                         "The SSH file dock did not reach 900x600.");
                     Dispatcher.UIThread.RunJobs();
@@ -3069,6 +3118,25 @@ public sealed class SshFileDockUiTests
                         900,
                         600);
                     AssertFileDockMaterialTransmitsBackground(window, theme);
+
+                    var dock = FindNamed<Border>(window, "FileDockHost");
+                    var terminal = FindNamed<Control>(window, "LayoutScroll");
+                    var terminalHeight = terminal.Bounds.Height;
+                    var start = dock.TranslatePoint(new Point(dock.Bounds.Width / 2, 0), window)!.Value;
+                    var end = start - new Vector(0, 80);
+                    window.MouseDown(start, MouseButton.Left);
+                    window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+                    window.MouseUp(end, MouseButton.Left);
+                    await WaitUntilAsync(() => Math.Abs(dock.Bounds.Height - 280) <= 1 &&
+                                              Math.Abs(terminal.Bounds.Height - terminalHeight + 80) <= 1,
+                        "Dragging the file dock divider did not resize both panes.");
+                    await session.CloseFileDockCommand.ExecuteAsync(null);
+                    await WaitUntilAsync(() => terminal.Bounds.Height >= terminalHeight + 200,
+                        "Closing the file dock did not release its space.");
+                    await session.ToggleFilesCommand.ExecuteAsync(null);
+                    await WaitUntilAsync(() => dock.IsEffectivelyVisible && Math.Abs(dock.Bounds.Height - 280) <= 1 &&
+                                              Math.Abs(terminal.Bounds.Height - terminalHeight + 80) <= 1,
+                        "Reopening the file dock lost the resized layout.");
 
                     var contentWidth = FindNamed<Grid>(
                         window,

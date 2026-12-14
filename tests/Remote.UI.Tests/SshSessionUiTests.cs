@@ -27,6 +27,7 @@ using Remote.Security;
 using Remote.Services.Ai;
 using Remote.Services.Hosts;
 using Remote.Services.Sessions;
+using Remote.Ssh.OhMyPosh;
 using Remote.UI.Models.Settings;
 using Remote.UI.Models.Sessions;
 using Remote.UI.Platform;
@@ -1034,10 +1035,20 @@ public sealed class SshSessionUiTests
                 window.MouseUp(terminal.TranslatePoint(end, window)!.Value, Avalonia.Input.MouseButton.Left);
                 Assert.AreEqual("first\nsecond", pane.GetSelectedText());
 
+                var clipboard = TopLevel.GetTopLevel(window)!.Clipboard!;
+                await clipboard.SetTextAsync("before");
+                var beforeCopy = channel.Writes.Count;
+                window.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, string.Empty);
+                window.KeyRelease(Key.C, RawInputModifiers.Control, PhysicalKey.C, string.Empty);
+                using (var copied = await clipboard.TryGetDataAsync())
+                {
+                    Assert.AreEqual("first\nsecond", await copied!.TryGetTextAsync());
+                }
+                Assert.AreEqual(beforeCopy, channel.Writes.Count);
+                await clipboard.SetTextAsync("before");
                 var modifiers = RawInputModifiers.Control | RawInputModifiers.Shift;
                 window.KeyPress(Key.C, modifiers, PhysicalKey.C, string.Empty);
                 window.KeyRelease(Key.C, modifiers, PhysicalKey.C, string.Empty);
-                var clipboard = TopLevel.GetTopLevel(window)!.Clipboard!;
                 using (var content = await clipboard.TryGetDataAsync())
                 {
                     Assert.IsNotNull(content);
@@ -1050,6 +1061,52 @@ public sealed class SshSessionUiTests
                 await WaitUntilAsync(() => channel.Writes.Count > initialWrites, "Clipboard text did not reach the SSH pane.");
                 Assert.AreEqual("\u001b[200~first\nsecond\u001b[201~",
                     Encoding.UTF8.GetString(channel.Writes.Skip(initialWrites).SelectMany(bytes => bytes).ToArray()));
+
+                pane.ClearSelection();
+                await clipboard.SetTextAsync("粘贴");
+                initialWrites = channel.Writes.Count;
+                window.KeyPress(Key.V, RawInputModifiers.Control, PhysicalKey.V, string.Empty);
+                window.KeyRelease(Key.V, RawInputModifiers.Control, PhysicalKey.V, string.Empty);
+                await WaitUntilAsync(() => channel.Writes.Count > initialWrites, "Ctrl+V did not paste.");
+                var point = terminal.TranslatePoint(start, window)!.Value;
+                window.MouseDown(point, Avalonia.Input.MouseButton.Right);
+                window.MouseUp(point, Avalonia.Input.MouseButton.Right);
+                await WaitUntilAsync(() => channel.Writes.Count > initialWrites + 1, "Right click did not paste.");
+                Assert.IsFalse(Arc.ContextMenu.GetMenu(terminal)!.IsOpen);
+                Assert.AreEqual("\u001b[200~粘贴\u001b[201~\u001b[200~粘贴\u001b[201~",
+                    Encoding.UTF8.GetString(channel.Writes.Skip(initialWrites).SelectMany(bytes => bytes).ToArray()));
+
+                initialWrites = channel.Writes.Count;
+                window.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, string.Empty);
+                window.KeyRelease(Key.C, RawInputModifiers.Control, PhysicalKey.C, string.Empty);
+                await WaitUntilAsync(() => channel.Writes.Count > initialWrites, "Interrupt was swallowed.");
+                Assert.AreEqual("\u0003", Encoding.UTF8.GetString(channel.Writes.Last()));
+
+                channel.EmitOutput("\u001b[?1049h\u001b[?1h\u001b[Hnano");
+                await WaitUntilAsync(() => pane.IsAlternateScreenActive, "Alternate screen did not open.");
+                initialWrites = channel.Writes.Count;
+                await pane.Session.SendFocusAsync(pane, false);
+                await pane.Session.SendFocusAsync(pane, true);
+                Assert.AreEqual(initialWrites, channel.Writes.Count);
+                window.MouseWheel(point, new Vector(0, -1), RawInputModifiers.None);
+                await WaitUntilAsync(() => channel.Writes.Count > initialWrites, "Wheel did not reach nano.");
+                Assert.AreEqual("\u001bOB\u001bOB\u001bOB", Encoding.UTF8.GetString(channel.Writes.Last()));
+                channel.EmitOutput("\u001b[?1000h\u001b[?1006h");
+                await WaitUntilAsync(() => pane.IsMouseTracking, "Mouse reporting did not start.");
+                initialWrites = channel.Writes.Count;
+                window.MouseWheel(point, new Vector(0, 1), RawInputModifiers.None);
+                await WaitUntilAsync(() => channel.Writes.Count > initialWrites, "Wheel report was swallowed.");
+                StringAssert.StartsWith(Encoding.UTF8.GetString(channel.Writes.Last()), "\u001b[<64;");
+                initialWrites = channel.Writes.Count;
+                var last = terminal.TranslatePoint(terminal.CellBounds(3, 0, 1).Center, window)!.Value;
+                window.MouseDown(point, Avalonia.Input.MouseButton.Left, RawInputModifiers.Shift);
+                window.MouseMove(last, RawInputModifiers.Shift | RawInputModifiers.LeftMouseButton);
+                window.MouseUp(last, Avalonia.Input.MouseButton.Left, RawInputModifiers.Shift);
+                Assert.AreEqual("nano", pane.GetSelectedText());
+                Assert.AreEqual(initialWrites, channel.Writes.Count);
+                channel.EmitOutput("\u001b[?1004h");
+                await WaitUntilAsync(() => pane.EncodeFocus(true).Length != 0, "Focus tracking did not start.");
+                Assert.AreEqual("\u001b[I", Encoding.UTF8.GetString(pane.EncodeFocus(true)));
             }
             finally
             {
@@ -1926,9 +1983,7 @@ public sealed class SshSessionUiTests
                 Assert.IsTrue(window.GetVisualDescendants()
                     .OfType<SshTerminalPaneView>()
                     .All(view => FindNamed<Control>(view, "PaneHeader").IsVisible));
-                var horizontal = window.GetVisualDescendants()
-                    .OfType<ResizablePanels>()
-                    .Single();
+                var horizontal = TerminalSplits(window).Single();
                 Assert.AreEqual(Orientation.Horizontal, horizontal.Orientation);
                 Assert.AreEqual(1, horizontal.Gap);
 
@@ -1948,9 +2003,7 @@ public sealed class SshSessionUiTests
                     () => window.GetVisualDescendants()
                         .OfType<SshTerminalPaneView>()
                         .Count() == 3 &&
-                          window.GetVisualDescendants()
-                              .OfType<ResizablePanels>()
-                              .Count() == 2,
+                          TerminalSplits(window).Count() == 2,
                     "The nested terminal panes did not render.");
 
                 var lowerLeftPane = session.ActivePane;
@@ -1965,9 +2018,7 @@ public sealed class SshSessionUiTests
                 Assert.AreSame(lowerLeftPane, left.Second.Panes.Single());
                 Assert.AreSame(rightPane, root.Second.Panes.Single());
 
-                var panels = window.GetVisualDescendants()
-                    .OfType<ResizablePanels>()
-                    .ToArray();
+                var panels = TerminalSplits(window).ToArray();
                 Assert.IsTrue(panels.All(panel => panel.Gap == 1));
                 var vertical = panels.Single(
                     panel => panel.Orientation == Orientation.Vertical);
@@ -2283,6 +2334,95 @@ public sealed class SshSessionUiTests
     }
 
     [TestMethod]
+    [DataRow(1.0)]
+    [DataRow(1.25)]
+    [DataRow(1.5)]
+    public Task TerminalPrompts_AlignMixedTextBackgroundAndFocusedCursor(double scale) => RunUiAsync(() =>
+    {
+        Palette.Apply(dark: true);
+        var pane = new SshTerminalPaneView();
+        pane.FindControl<Grid>("PaneHeader")!.IsVisible = false;
+        var window = new Window
+        {
+            Content = pane, Width = 520, Height = 100,
+            Background = (IBrush)Application.Current!.Resources["OpaqueFallback"]!
+        };
+        try
+        {
+            window.Show();
+            window.SetRenderScaling(scale);
+            Dispatcher.UIThread.RunJobs();
+            var terminal = FindTerminalView(pane);
+            terminal.FontSize = 16;
+            Assert.IsTrue(terminal.Focus());
+            var themes = OhMyPoshThemeStore.CreateDefault(_testDirectory);
+            var powerline = themes.TryLoad(AppearancePreferences.PowerlinePromptTheme);
+            var simple = themes.TryLoad(AppearancePreferences.SimplePromptTheme);
+            Assert.IsNotNull(powerline);
+            Assert.IsNotNull(simple);
+            var prompt = new OhMyPoshPromptContext("甲骨文212 首尔", "root", "/root", 0);
+            using var core = TerminalCore.Create(new TerminalCoreOptions(new TerminalSize(40, 3, 8, 16)));
+            core.SetDefaultColors(SshTerminalColors.Apply(core.CaptureFrame(force: true)!.Palette), ColorScheme.Dark);
+            core.Write(powerline.Render(prompt));
+            core.Write("\r\n\r\n"u8);
+            core.Write(simple.Render(prompt with { ExitCode = 127 }));
+            terminal.Snapshot = core.CaptureFrame(force: true)!;
+            var cells = terminal.Snapshot.Rows[0].Cells;
+            var separator = Array.FindIndex(cells, cell => TCell.Codepoint(cell) == 0xE0B0);
+            var lastSeparator = Array.FindLastIndex(cells, cell => TCell.Codepoint(cell) == 0xE0B0);
+            Assert.IsTrue(separator > 1 && lastSeparator > separator + 1);
+
+            using var frame = new RenderTargetBitmap(PixelSize.FromSize(window.ClientSize, scale), new Vector(96, 96) * scale);
+            frame.Render(window);
+            var screenshot = Path.Combine(GetSnapshotDirectory(), $"terminal-prompts-{scale * 100}.png");
+            frame.Save(screenshot, PngBitmapEncoderOptions.Default);
+            using var bitmap = SKBitmap.Decode(screenshot);
+            Assert.IsNotNull(bitmap);
+            AssertSegment(0, separator, new SKColor(23, 109, 100));
+            AssertSegment(separator + 1, lastSeparator - separator - 1, new SKColor(53, 85, 104));
+            var cursor = terminal.Snapshot.Cursor;
+            Assert.AreEqual(2, cursor.Row);
+            Assert.AreEqual("$", terminal.Snapshot.Rows[cursor.Row].TextAt(cursor.Column - 2));
+            var block = PixelRect.FromRect(terminal.CursorRectangle, scale);
+            var cursorColor = ((ISolidColorBrush)Application.Current.Resources["TerminalCursor"]!).Color;
+            var blue = new SKColor(cursorColor.R, cursorColor.G, cursorColor.B);
+            var pixels = Enumerable.Range(0, bitmap.Height)
+                .Where(row => bitmap.GetPixel(block.X + block.Width / 2, row) == blue).ToArray();
+            Assert.IsNotEmpty(pixels);
+            var text = InkRows(PixelRect.FromRect(terminal.CellBounds(0, cursor.Row, cursor.Column), scale));
+            Assert.IsNotEmpty(text);
+            var offset = (pixels[0] + pixels[^1] - text[0] - text[^1]) / 2d;
+            Assert.IsTrue(Math.Abs(offset) <= 2 * scale, $"Cursor center offset {offset}px at {scale}x.");
+            Assert.IsTrue(pixels.Length <= Math.Ceiling(terminal.FontSize * scale * 1.2),
+                $"Cursor is {pixels.Length}px tall at {scale}x.");
+
+            int[] InkRows(PixelRect bounds) => Enumerable.Range(bounds.Y, bounds.Height)
+                .Where(row => Enumerable.Range(bounds.X, bounds.Width).Any(column =>
+                    bitmap.GetPixel(column, row) is { Alpha: > 128, Red: > 185, Green: > 185, Blue: > 185 }))
+                .ToArray();
+
+            void AssertSegment(int start, int length, SKColor background)
+            {
+                var bounds = PixelRect.FromRect(terminal.CellBounds(start, 0, length), scale);
+                Assert.AreEqual(background, bitmap.GetPixel(bounds.X + 2, bounds.Y + bounds.Height / 2));
+                var ink = InkRows(bounds);
+                Assert.IsNotEmpty(ink);
+                Assert.IsEmpty(InkRows(PixelRect.FromRect(terminal.CellBounds(start, 1, length), scale)),
+                    $"Text at column {start} spills into the next row.");
+                var offset = (ink[0] + ink[^1] + 1 - bounds.Y - bounds.Bottom) / 2d;
+                Assert.IsTrue(Math.Abs(offset) <= bounds.Height * 0.2,
+                    $"Text at column {start} was offset by {offset}px within a {bounds.Height}px background.");
+            }
+        }
+        finally
+        {
+            window.Close();
+            Palette.Apply(dark: false);
+        }
+        return Task.CompletedTask;
+    });
+
+    [TestMethod]
     public async Task TerminalGlass_KeepsDefaultTransparentAndPreservesAnsiBackground()
     {
         var host = await _service.CreateAsync(
@@ -2489,13 +2629,9 @@ public sealed class SshSessionUiTests
                         workspace,
                         3,
                         "ops@atlas-prod-01") &&
-                          window.GetVisualDescendants()
-                              .OfType<ResizablePanels>()
-                              .Count() == 2,
+                          TerminalSplits(window).Count() == 2,
                     "The nested split panes did not render for the screenshot.");
-                var nestedPanels = window.GetVisualDescendants()
-                    .OfType<ResizablePanels>()
-                    .ToArray();
+                var nestedPanels = TerminalSplits(window).ToArray();
                 Assert.IsTrue(nestedPanels.All(panel => panel.Gap == 1));
                 Assert.AreEqual(
                     1,
@@ -2564,13 +2700,9 @@ public sealed class SshSessionUiTests
                         workspace,
                         3,
                         "ops@atlas-prod-01") &&
-                          window.GetVisualDescendants()
-                              .OfType<ResizablePanels>()
-                              .Count() == 2,
+                          TerminalSplits(window).Count() == 2,
                     "The nested split panes did not render for the dark screenshot.");
-                var darkNestedPanels = window.GetVisualDescendants()
-                    .OfType<ResizablePanels>()
-                    .ToArray();
+                var darkNestedPanels = TerminalSplits(window).ToArray();
                 Assert.IsTrue(darkNestedPanels.All(panel => panel.Gap == 1));
                 Assert.AreEqual(
                     1,
@@ -2698,6 +2830,9 @@ public sealed class SshSessionUiTests
         var brush = (ISolidColorBrush)Application.Current!.Resources[key]!;
         return new TerminalRgb(brush.Color.R, brush.Color.G, brush.Color.B);
     }
+
+    private static IEnumerable<ResizablePanels> TerminalSplits(Window window) =>
+        FindNamed<ContentControl>(window, "LayoutHost").GetVisualDescendants().OfType<ResizablePanels>();
 
     private static T FindNamed<T>(Control root, string name)
         where T : Control

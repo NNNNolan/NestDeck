@@ -61,4 +61,6 @@ internal sealed record SftpOperationResult(
     public bool HasFailures => FailedCount > 0;
 
     public bool RefreshFailed { get; init; }
+
+    public bool WasCanceled { get; init; }
 }

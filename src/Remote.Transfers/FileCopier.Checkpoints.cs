@@ -103,7 +103,6 @@ public sealed partial class FileCopier
                             throw SourceChanged(request.SourcePath);
                         }
 
-                        // Wait for the write result before observing a deliberate pause on the next read.
                         await staging.WriteAsync(buffer.AsMemory(0, read), CancellationToken.None).ConfigureAwait(false);
                         digest.AppendData(buffer, 0, read);
                         bytes += read;

@@ -219,6 +219,8 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
         return outcome;
     }
 
+    internal bool IsMouseTracking => _terminal.ReadInputModes().MouseTracking != MouseTracking.None;
+
     internal string? GetSelectedText()
     {
         var current = _terminal.GetSelectionText();
@@ -273,8 +275,12 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
 
     public byte[] EncodeFocus(bool focused)
     {
+        if (!_terminal.ReadInputModes().FocusEvents)
+        {
+            return [];
+        }
+
         Span<byte> destination = stackalloc byte[32];
-        _input.Apply(_terminal.ReadInputModes());
         var length = InputEncoder.EncodeFocus(focused, destination);
         return length == 0 ? Array.Empty<byte>() : destination[..length].ToArray();
     }

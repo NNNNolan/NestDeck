@@ -33,7 +33,9 @@ public sealed class SftpFileOperations
         ISftpDirectorySession session,
         string directoryPath,
         FileEntry selectedFile,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action<string>? onDeleted = null,
+        Action<string>? onDeleting = null)
     {
         var storage = GetStorage(session);
         var sourcePath = ValidateSelection(directoryPath, selectedFile);
@@ -57,6 +59,8 @@ public sealed class SftpFileOperations
             await DeleteDirectoryTreeAsync(
                     directoryStorage,
                     sourcePath,
+                    onDeleted,
+                    onDeleting,
                     cancellationToken)
                 .ConfigureAwait(false);
             await VerifyDeletedAsync(
@@ -76,8 +80,10 @@ public sealed class SftpFileOperations
         EnsureConnected(session);
         cancellationToken.ThrowIfCancellationRequested();
 
+        onDeleting?.Invoke(sourcePath);
         await DeleteFileEntryAsync(storage, sourcePath, cancellationToken)
             .ConfigureAwait(false);
+        onDeleted?.Invoke(sourcePath);
         await VerifyDeletedAsync(
                 storage,
                 sourcePath,
@@ -626,9 +632,11 @@ public sealed class SftpFileOperations
     private static async ValueTask DeleteDirectoryTreeAsync(
         IFileDirectoryStorage storage,
         string directoryPath,
+        Action<string>? onDeleted,
+        Action<string>? onDeleting,
         CancellationToken cancellationToken)
     {
-        var budget = new DeleteBudget(MaximumDeleteEntries);
+        var budget = new DeleteBudget(MaximumDeleteEntries, onDeleted, onDeleting);
         try
         {
             await DeleteDirectoryContentsAsync(
@@ -641,7 +649,9 @@ public sealed class SftpFileOperations
         }
         catch (Exception exception)
         {
-            if (!budget.MutationStarted ||
+            if ((!budget.MutationStarted &&
+                 !(exception is AggregateException aggregate && aggregate.Flatten().InnerExceptions.Any(
+                     failure => failure is RemoteFileException { Error: RemoteFileError.Unconfirmed }))) ||
                 exception is RemoteFileException
                 {
                     Error: RemoteFileError.Unconfirmed,
@@ -714,15 +724,118 @@ public sealed class SftpFileOperations
             }
         }
 
-        foreach (var listed in children)
+        var pending = new List<Task>(4);
+        Exception? failure = null;
+        try
+        {
+            foreach (var listed in children)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (pending.FirstOrDefault(task => task.IsCompleted && !task.IsCompletedSuccessfully) is { } completed)
+                {
+                    pending.Remove(completed);
+                    await completed.ConfigureAwait(false);
+                }
+                switch (listed.Kind)
+                {
+                    case FileEntryKind.Directory:
+                        await WaitPendingAsync().ConfigureAwait(false);
+                        await ReadCurrentChildAsync(listed).ConfigureAwait(false);
+                        if (depth >= MaximumDeleteDepth)
+                        {
+                            throw new RemoteFileException(
+                                RemoteFileError.Unsupported,
+                                "The SFTP directory tree is too deep.");
+                        }
+
+                        await DeleteDirectoryContentsAsync(
+                                storage,
+                                listed.Path,
+                                depth + 1,
+                                budget,
+                                cancellationToken)
+                            .ConfigureAwait(false);
+                        break;
+                    case FileEntryKind.File:
+                    case FileEntryKind.SymbolicLink:
+                        var deletion = DeleteChildAsync(listed);
+                        if (deletion.IsCompleted)
+                        {
+                            await deletion.ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            pending.Add(deletion);
+                            if (pending.Count == 4)
+                            {
+                                await WaitPendingAsync().ConfigureAwait(false);
+                            }
+                        }
+                        break;
+                    default:
+                        throw new RemoteFileException(
+                            RemoteFileError.Unsupported,
+                            $"The SFTP entry '{listed.Path}' has an unsupported type.");
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            failure = exception;
+        }
+
+        try
+        {
+            await WaitPendingAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            failure = failure is null ? exception : new AggregateException(failure, exception);
+        }
+        if (failure is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        budget.StartDeletion(directoryPath);
+        await DeleteDirectoryEntryAsync(
+                storage,
+                directoryPath,
+                cancellationToken)
+            .ConfigureAwait(false);
+        budget.RecordDeletion(directoryPath);
+
+        async Task WaitPendingAsync()
+        {
+            var completion = Task.WhenAll(pending);
+            pending.Clear();
+            try
+            {
+                await completion.ConfigureAwait(false);
+            }
+            catch when (completion.Exception is { InnerExceptions.Count: > 1 })
+            {
+                throw completion.Exception;
+            }
+        }
+
+        async Task DeleteChildAsync(FileEntry listed)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            budget.StartDeletion(listed.Path);
+            await ReadCurrentChildAsync(listed).ConfigureAwait(false);
+            var path = listed.Path;
+            await DeleteFileEntryAsync(storage, path, cancellationToken).ConfigureAwait(false);
+            budget.RecordDeletion(path);
+        }
+
+        async Task ReadCurrentChildAsync(FileEntry listed)
+        {
             FileEntry? actual;
             try
             {
-                actual = await storage
-                    .GetEntryAsync(listed.Path, cancellationToken)
-                    .ConfigureAwait(false);
+                actual = await storage.GetEntryAsync(listed.Path, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -734,61 +847,17 @@ public sealed class SftpFileOperations
             }
             catch (Exception exception)
             {
-                throw new RemoteFileException(
-                    RemoteFileError.Io,
-                    $"The SFTP entry '{listed.Path}' could not be re-read.",
-                    exception);
+                throw new RemoteFileException(RemoteFileError.Io,
+                    $"The SFTP entry '{listed.Path}' could not be re-read.", exception);
             }
 
-            if (actual is null ||
-                !string.Equals(actual.Path, listed.Path, StringComparison.Ordinal) ||
+            if (actual is null || !string.Equals(actual.Path, listed.Path, StringComparison.Ordinal) ||
                 actual.Kind != listed.Kind)
             {
-                throw new RemoteFileException(
-                    RemoteFileError.Conflict,
+                throw new RemoteFileException(RemoteFileError.Conflict,
                     $"The SFTP entry '{listed.Path}' changed during deletion.");
             }
-
-            switch (actual.Kind)
-            {
-                case FileEntryKind.Directory:
-                    if (depth >= MaximumDeleteDepth)
-                    {
-                        throw new RemoteFileException(
-                            RemoteFileError.Unsupported,
-                            "The SFTP directory tree is too deep.");
-                    }
-
-                    await DeleteDirectoryContentsAsync(
-                            storage,
-                            actual.Path,
-                            depth + 1,
-                            budget,
-                            cancellationToken)
-                        .ConfigureAwait(false);
-                    break;
-                case FileEntryKind.File:
-                case FileEntryKind.SymbolicLink:
-                    await DeleteFileEntryAsync(
-                            storage,
-                            actual.Path,
-                            cancellationToken)
-                        .ConfigureAwait(false);
-                    budget.MutationStarted = true;
-                    break;
-                default:
-                    throw new RemoteFileException(
-                        RemoteFileError.Unsupported,
-                        $"The SFTP entry '{actual.Path}' has an unsupported type.");
-            }
         }
-
-        await DeleteDirectoryEntryAsync(
-                storage,
-                directoryPath,
-                cancellationToken)
-            .ConfigureAwait(false);
-        budget.MutationStarted = true;
     }
 
     private static void ValidateListedChild(
@@ -1028,10 +1097,18 @@ public sealed class SftpFileOperations
             innerException);
     }
 
-    private sealed class DeleteBudget(int remaining)
+    private sealed class DeleteBudget(int remaining, Action<string>? onDeleted, Action<string>? onDeleting)
     {
         public int Remaining { get; set; } = remaining;
 
-        public bool MutationStarted { get; set; }
+        public bool MutationStarted { get; private set; }
+
+        public void StartDeletion(string path) => onDeleting?.Invoke(path);
+
+        public void RecordDeletion(string path)
+        {
+            MutationStarted = true;
+            onDeleted?.Invoke(path);
+        }
     }
 }

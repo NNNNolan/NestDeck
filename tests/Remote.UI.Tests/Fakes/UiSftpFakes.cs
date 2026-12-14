@@ -572,10 +572,16 @@ internal sealed class UiSftpDirectorySession :
         return ValueTask.CompletedTask;
     }
 
-    public ValueTask DeleteFileAsync(
+    public Func<string, Task>? BeforeFileDelete { get; init; }
+
+    public async ValueTask DeleteFileAsync(
         string path,
         CancellationToken cancellationToken)
     {
+        if (BeforeFileDelete is { } beforeDelete)
+        {
+            await beforeDelete(path).WaitAsync(cancellationToken);
+        }
         cancellationToken.ThrowIfCancellationRequested();
         lock (_gate)
         {
@@ -591,14 +597,18 @@ internal sealed class UiSftpDirectorySession :
             RemoveEntryLocked(path);
             _fileContents.Remove(path);
         }
-
-        return ValueTask.CompletedTask;
     }
 
-    public ValueTask DeleteDirectoryAsync(
+    public Task? DirectoryDeleteGate { get; init; }
+
+    public async ValueTask DeleteDirectoryAsync(
         string path,
         CancellationToken cancellationToken)
     {
+        if (DirectoryDeleteGate is { } gate)
+        {
+            await gate.WaitAsync(cancellationToken);
+        }
         cancellationToken.ThrowIfCancellationRequested();
         lock (_gate)
         {
@@ -651,8 +661,6 @@ internal sealed class UiSftpDirectorySession :
 
             RemoveEntryLocked(path);
         }
-
-        return ValueTask.CompletedTask;
     }
 
     public async ValueTask SetPermissionsAsync(

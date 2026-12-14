@@ -304,7 +304,7 @@ public partial class SshFileDockView : UserControl, IDisposable
         _viewModel.Root.Children.CollectionChanged += OnRootChildrenChanged;
         var pane = _viewModel.Pane;
         PathBar.NavigateAsync = path => NavigateFromPathBarAsync(pane, path);
-        FileTable.ItemsSource = _viewModel.Pane.VisibleFiles;
+        FileTable.SetFiles(_viewModel.Pane.VisibleFiles);
         FileTable.Bind(
             Arc.Table.SelectedItemsProperty,
             new Binding(nameof(SftpPaneViewModel.SelectedItems))
@@ -328,7 +328,7 @@ public partial class SshFileDockView : UserControl, IDisposable
         PathBar.CancelEdit();
         PathBar.NavigateAsync = null;
         PathBar.SetPath(string.Empty, []);
-        FileTable.ItemsSource = null;
+        FileTable.SetFiles(null);
     }
 
     private void OnViewModelPropertyChanged(
@@ -353,12 +353,24 @@ public partial class SshFileDockView : UserControl, IDisposable
 
         switch (e.PropertyName)
         {
+            case nameof(SftpPaneViewModel.IsDeleting):
+                UpdateStateSurfaces();
+                break;
             case nameof(SftpPaneViewModel.State):
                 UpdateStateSurfaces();
                 UpdateNavigation();
                 UpdateHeader();
                 if (_viewModel?.Pane is { IsReady: true })
+                {
+                    foreach (var node in _nodes.Keys.ToArray())
+                    {
+                        if (node.Path == _viewModel.Pane.CurrentPath)
+                        {
+                            RefreshNode(node);
+                        }
+                    }
                     ScheduleTreeSync();
+                }
 
                 break;
             case nameof(SftpPaneViewModel.Host):
@@ -373,7 +385,7 @@ public partial class SshFileDockView : UserControl, IDisposable
                 ScheduleTreeSync();
                 break;
             case nameof(SftpPaneViewModel.VisibleFiles):
-                FileTable.ItemsSource = _viewModel?.Pane.VisibleFiles;
+                FileTable.SetFiles(_viewModel?.Pane.VisibleFiles);
                 break;
             case nameof(SftpPaneViewModel.Breadcrumbs):
                 UpdateBreadcrumbs();
@@ -422,15 +434,19 @@ public partial class SshFileDockView : UserControl, IDisposable
     private void UpdateStateSurfaces()
     {
         var pane = _viewModel?.Pane;
+        DirectoryTree.IsEnabled = pane?.IsDeleting != true;
         FilterField.IsEnabled = pane is
         {
             IsReady: true,
             IsNavigating: false,
+            IsDeleting: false,
         };
         UpdateNavigation();
         UpdateErrorVisibility();
         UpdateTreeVisibility();
     }
+
+    private void OnCancelDeleteClick(object? sender, RoutedEventArgs e) => _viewModel?.Pane.CancelDelete();
 
     private void UpdateErrorVisibility()
     {
@@ -450,6 +466,7 @@ public partial class SshFileDockView : UserControl, IDisposable
         {
             IsLoading: false,
             IsNavigating: false,
+            IsDeleting: false,
         };
         BackButton.IsEnabled = canNavigate && pane?.CanGoBack == true;
         ForwardButton.IsEnabled = canNavigate && pane?.CanGoForward == true;
@@ -458,6 +475,7 @@ public partial class SshFileDockView : UserControl, IDisposable
         {
             IsReady: true,
             IsNavigating: false,
+            IsDeleting: false,
         };
         RetryButton.IsVisible = pane?.CanRetry == true;
     }
@@ -1188,6 +1206,15 @@ public partial class SshFileDockView : UserControl, IDisposable
                 viewModel.Pane.IsFileOperationResultContextCurrent(context);
             switch (command)
             {
+                case FileOperationCommand.Edit:
+                case FileOperationCommand.EditSystem:
+                case FileOperationCommand.EditExternal:
+                case FileOperationCommand.ChooseEditor:
+                    await FileOperationActions.EditAsync(this, viewModel.Pane, context, command, isViewCurrent, viewModel.ReportFileOperationNotice);
+                    break;
+                case FileOperationCommand.ConfigureEditor:
+                    await FileOperationActions.ConfigureEditorAsync(this, viewModel.ReportFileOperationNotice);
+                    break;
                 case FileOperationCommand.Open:
                     await OpenFileOperationAsync(
                         viewModel,
@@ -1206,15 +1233,6 @@ public partial class SshFileDockView : UserControl, IDisposable
                         viewModel.ReportFileOperationNotice);
                     break;
                 case FileOperationCommand.Rename:
-                case FileOperationCommand.Edit:
-                case FileOperationCommand.EditSystem:
-                case FileOperationCommand.EditExternal:
-                case FileOperationCommand.ChooseEditor:
-                    await FileOperationActions.EditAsync(this, viewModel.Pane, context, command, isViewCurrent, viewModel.ReportFileOperationNotice);
-                    break;
-                case FileOperationCommand.ConfigureEditor:
-                    await FileOperationActions.ConfigureEditorAsync(this, viewModel.ReportFileOperationNotice);
-                    break;
                     await FileOperationActions.RenameAsync(
                         this,
                         viewModel.Pane,

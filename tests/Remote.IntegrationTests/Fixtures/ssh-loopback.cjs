@@ -41,6 +41,7 @@ let ptyRequestCount = 0;
 let sftpAttemptCount = 0;
 let acceptedSftpCount = 0;
 let activeSftpCount = 0;
+let peakPendingWrites = 0;
 let execCount = 0;
 let activeExecCount = 0;
 let execMode = 'normal';
@@ -848,7 +849,7 @@ function attachSftpServer(sftp) {
         fixtureFileContents.set(normalized, contents);
         const handle = Buffer.alloc(4);
         handle.writeUInt32BE(nextHandle, 0);
-        files.set(nextHandle, { path: normalized, contents });
+        files.set(nextHandle, { path: normalized, contents, pendingWrites: 0 });
         nextHandle += 1;
         sftp.handle(reqid, handle);
         return;
@@ -921,7 +922,12 @@ function attachSftpServer(sftp) {
         entry.size = contents.length;
       }
 
-      sftp.status(reqid, STATUS_CODE.OK);
+      file.pendingWrites += 1;
+      peakPendingWrites = Math.max(peakPendingWrites, file.pendingWrites);
+      setTimeout(() => {
+        file.pendingWrites -= 1;
+        sftp.status(reqid, STATUS_CODE.OK);
+      }, 40);
     })
     .on('SETSTAT', onSetStat)
     .on('FSETSTAT', writeRejected)
@@ -1201,6 +1207,7 @@ function writeStats() {
     sftpAttemptCount,
     acceptedSftpCount,
     activeSftpCount,
+    peakPendingWrites,
     execCount,
     activeExecCount,
     completionProbeCount,

@@ -186,7 +186,7 @@ public sealed class SftpSession :
                     normalizedPath,
                     SftpOpenModes.Write | SftpOpenModes.Create | SftpOpenModes.Exclusive,
                     SftpFileAttributes.Empty,
-                    SftpWriteMode.Sequential,
+                    SftpWriteMode.Pipelined,
                     cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -222,7 +222,7 @@ public sealed class SftpSession :
                     normalizedPath,
                     SftpOpenModes.Read | SftpOpenModes.Write,
                     SftpFileAttributes.Empty,
-                    SftpWriteMode.Sequential,
+                    SftpWriteMode.Pipelined,
                     cancellationToken)
                 .ConfigureAwait(false);
         }

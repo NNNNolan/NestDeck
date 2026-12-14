@@ -200,7 +200,8 @@ public sealed class SshLoopbackIntegrationTests
         Directory.CreateDirectory(Path.Combine(sourceDirectory, "nested"));
         Directory.CreateDirectory(Path.Combine(sourceDirectory, "empty"));
         var sourceFile = Path.Combine(sourceDirectory, "nested", "alpha-upload.txt");
-        var uploadBytes = Encoding.UTF8.GetBytes("uploaded through the queue");
+        var uploadBytes = new byte[1_150_013];
+        new Random(42).NextBytes(uploadBytes);
         await File.WriteAllBytesAsync(sourceFile, uploadBytes);
         try
         {
@@ -220,6 +221,7 @@ public sealed class SshLoopbackIntegrationTests
                 Decision = HostKeyDecision.Trust
             };
             var queue = provider.GetRequiredService<ITransferQueue>();
+            var timer = Stopwatch.StartNew();
             var tasks = queue.EnqueueUploadBatch(
                 new TransferUploadBatchRequest(
                     host,
@@ -254,7 +256,11 @@ public sealed class SshLoopbackIntegrationTests
                     interaction));
             await queue.WaitForIdleAsync(timeout.Token);
 
+            timer.Stop();
+            var stats = await fixture.GetStatsAsync(timeout.Token);
+            TestContext.WriteLine($"Upload batch {timer.ElapsedMilliseconds} ms, peak pending writes {stats.PeakPendingWrites}");
             Assert.AreEqual(4, tasks.Count);
+            Assert.AreEqual(1, stats.AcceptedSftpCount);
             Assert.IsTrue(tasks.All(static task => task.Direction == TransferDirection.Upload));
             var completed = queue.GetTasks();
             Assert.IsTrue(completed.All(static task => task.State == TransferState.Succeeded));
@@ -287,6 +293,7 @@ public sealed class SshLoopbackIntegrationTests
                 using var contents = new MemoryStream();
                 await uploaded.CopyToAsync(contents, timeout.Token);
                 Assert.IsTrue(contents.ToArray().AsSpan().SequenceEqual(uploadBytes));
+                Assert.IsTrue(stats.PeakPendingWrites > 1, "The client waited for each WRITE acknowledgement.");
             }
 
             var skipped = queue.EnqueueUploadBatch(
@@ -2807,6 +2814,7 @@ public sealed class SshLoopbackIntegrationTests
         int PtyRequestCount,
         int SftpAttemptCount,
         int AcceptedSftpCount,
+        int PeakPendingWrites,
         int ActiveSftpCount,
         int ExecCount,
         int ActiveExecCount,
@@ -3001,6 +3009,7 @@ public sealed class SshLoopbackIntegrationTests
                 response.GetProperty("ptyRequestCount").GetInt32(),
                 response.GetProperty("sftpAttemptCount").GetInt32(),
                 response.GetProperty("acceptedSftpCount").GetInt32(),
+                response.GetProperty("peakPendingWrites").GetInt32(),
                 response.GetProperty("activeSftpCount").GetInt32(),
                 response.GetProperty("execCount").GetInt32(),
                 response.GetProperty("activeExecCount").GetInt32(),

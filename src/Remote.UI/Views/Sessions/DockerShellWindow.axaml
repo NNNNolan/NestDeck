@@ -26,7 +26,6 @@
     <terminal:TerminalView x:Name="ShellTerminal"
                            FontFamily="{DynamicResource TerminalFontFamily}"
                            FontSize="{DynamicResource TerminalFontSize}"
-                           LineHeight="1.22"
                            Padding="16"
                            OpacityMask="White"
                            CursorBlink="Never"

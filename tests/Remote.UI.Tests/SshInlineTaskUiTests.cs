@@ -227,10 +227,15 @@ public sealed class SshInlineTaskUiTests
                         "ssh-inline-press-enter.png", 1200, 800);
                     var terminal = view.FindControl<TerminalView>("Terminal")!;
                     var actions = view.FindControl<Grid>("InlineTaskActions")!;
+                    bool GridFitsViewport()
+                    {
+                        var grid = terminal.GridSizeFor(terminal.Bounds.Size);
+                        return Math.Abs(terminal.Bounds.Width - window.ClientSize.Width) <= 0.5 &&
+                               terminal.Snapshot!.Columns == grid.Columns && terminal.Snapshot.Rows.Length == grid.Rows;
+                    }
+
                     window.Width = 300;
-                    await WaitUntilAsync(() => Math.Abs(terminal.Bounds.Width - (window.ClientSize.Width - 2)) <= 0.5 &&
-                        terminal.Snapshot!.Columns == terminal.GridSizeFor(terminal.Bounds.Size).Columns,
-                        "The narrow terminal did not finish resizing.");
+                    await WaitUntilAsync(GridFitsViewport, "The narrow terminal did not finish resizing.");
                     Dispatcher.UIThread.RunJobs();
                     var origin = actions.TranslatePoint(default, terminal);
                     Assert.IsNotNull(origin);
@@ -239,9 +244,7 @@ public sealed class SshInlineTaskUiTests
                     Assert.IsFalse(hint.Intersects(commandRow), $"The hint {hint} covers the command row {commandRow}.");
                     AssertRectInside(hint, new Rect(terminal.Bounds.Size), "narrow terminal hint");
                     window.Width = 1200;
-                    await WaitUntilAsync(() => Math.Abs(terminal.Bounds.Width - (window.ClientSize.Width - 2)) <= 0.5 &&
-                        terminal.Snapshot!.Columns == terminal.GridSizeFor(terminal.Bounds.Size).Columns,
-                        "The terminal did not expand again.");
+                    await WaitUntilAsync(GridFitsViewport, "The terminal did not expand again.");
                     AssertInlineStatusAtLine(view, "$ docker stats --no-stream", "AiSshInlineTaskWaiting", thinking: false);
                 }
                 var recordId = pane.GetInlineTaskCommandRecordId();
@@ -1130,20 +1133,17 @@ public sealed class SshInlineTaskUiTests
                 await WaitUntilAsync(
                     () => terminal.IsFocused,
                     "The terminal did not regain focus for reopening the inline task.");
-                window.KeyPress(
-                    Key.Enter,
-                    RawInputModifiers.Alt,
-                    PhysicalKey.Enter,
-                    string.Empty);
-                window.KeyRelease(
-                    Key.Enter,
-                    RawInputModifiers.Alt,
-                    PhysicalKey.Enter,
-                    string.Empty);
+                var trigger = view.FindControl<TKCode.Arc.Button>("InlineTaskButton")!;
+                Assert.IsTrue(trigger.IsEffectivelyVisible);
+                var center = trigger.TranslatePoint(new Point(trigger.Bounds.Width / 2, trigger.Bounds.Height / 2), window);
+                Assert.IsNotNull(center);
+                window.MouseDown(center.Value, MouseButton.Left);
+                window.MouseUp(center.Value, MouseButton.Left);
                 await WaitUntilAsync(
                     () => view.IsInlineTaskInputOpen &&
                           view.IsInlineTaskInputFocused,
-                    "The inline task input did not reopen after closing.");
+                    "Clicking the terminal sparkles did not reopen and focus the inline task input.");
+                Assert.AreEqual(0, streamer.Requests.Count);
             }
             finally
             {

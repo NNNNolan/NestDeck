@@ -16,8 +16,10 @@ using Remote.UI.Platform;
 using Remote.UI.Resources;
 using Remote.UI.Styles;
 using Remote.UI.ViewModels.Sftp;
+using Remote.UI.ViewModels.Sessions;
 using Remote.UI.Views;
 using Remote.UI.Views.Sftp;
+using Remote.UI.Views.Sessions;
 using Arc = TKCode.Arc;
 
 namespace Remote.UI.Tests;
@@ -99,6 +101,86 @@ public sealed class SftpFileActionUiTests
             Environment.SetEnvironmentVariable("VSCODE_DEV", previousDevMode);
             directory.Delete(true);
         }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task DirectoryDelete_RequiresConfirmationAndShowsRecursiveProgress(bool cancel)
+    {
+        await UiTestRunner.RunAsync(async () =>
+        {
+            UseTestTheme();
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var fileGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var remote = new UiSftpDirectorySession
+            {
+                WorkingDirectory = "/one",
+                DirectoryDeleteGate = gate.Task,
+                BeforeFileDelete = _ => fileGate.Task,
+            };
+            remote.SetEntries("/one", new FileEntry("/one/docs", "docs", FileEntryKind.Directory, 0, DateTimeOffset.UnixEpoch));
+            remote.SetEntries("/one/docs", FileEntry("/one/docs/readme", "readme"));
+            var factory = new UiSftpConnectionFactory();
+            factory.EnqueueSession(remote);
+            await using var dock = new SshFileDockViewModel(CreateHost(), factory,
+                fileOperations: new SftpFileOperations(new FileCopier()));
+            var pane = dock.Pane;
+            var window = new Window
+            {
+                Width = 900,
+                Height = 600,
+                Content = new SshFileDockView { DataContext = dock },
+            };
+            try
+            {
+                window.Show();
+                await pane.OpenHostAsync(CreateHost());
+                pane.SelectedItems.Add(pane.VisibleFiles.Single());
+                var context = pane.CaptureFileOperationContext();
+                var action = FileOperationActions.DeleteAsync(window, pane, context, () => true,
+                    () => pane.IsFileOperationContextCurrent(context), () => true,
+                    ArcFileOperationPrompt.Instance, (_, _) => { });
+                var dialog = await WaitForDialogAsync(window);
+                Assert.IsTrue(dialog.GetVisualDescendants().OfType<TextBlock>()
+                    .Any(block => block.Text == Strings.Get("SftpDeleteTreeImpact")));
+                Assert.IsEmpty(remote.DeletedPaths);
+                Assert.IsFalse(pane.ShowProgress);
+                await ClickAsync(window, FindButton(dialog, SftpText.Delete));
+                await WaitUntilAsync(() => pane.ShowProgress &&
+                    pane.LoadingMessage == Strings.Format("SftpDeleteProgress", 1, 1, "/one/docs/readme", 0),
+                    "The current nested file path was not displayed.");
+                fileGate.SetResult();
+                await WaitUntilAsync(() => pane.ShowProgress &&
+                    pane.LoadingMessage == Strings.Format("SftpDeleteProgress", 1, 1, "/one/docs", 1),
+                    "The nested file deletion was not reported.");
+                Assert.IsFalse(pane.ShowFileTable);
+                if (cancel)
+                {
+                    var button = window.GetVisualDescendants().OfType<Arc.Button>()
+                        .Single(item => item.Name == "CancelDeleteButton");
+                    Assert.IsTrue(button.IsEffectivelyVisible && button.IsEnabled);
+                    await ClickAsync(window, button);
+                    Assert.IsFalse(pane.CanCancelDelete);
+                }
+                else
+                {
+                    gate.SetResult();
+                }
+                await action.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.IsTrue(pane.ShowFileTable);
+                Assert.IsFalse(pane.ShowProgress);
+                Assert.AreEqual(cancel ? 1 : 0, pane.VisibleFiles.Count);
+                CollectionAssert.AreEqual(cancel ? new[] { "/one/docs/readme" }
+                    : new[] { "/one/docs/readme", "/one/docs" }, remote.DeletedPaths.ToArray());
+            }
+            finally
+            {
+                gate.TrySetResult();
+                fileGate.TrySetResult();
+                window.Close();
+            }
+        });
     }
 
     [TestMethod]

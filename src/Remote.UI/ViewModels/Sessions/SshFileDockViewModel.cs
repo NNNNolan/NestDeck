@@ -734,6 +734,10 @@ public sealed partial class SshFileDockViewModel : LocalizedObservableObject, IA
                 OnPropertyChanged(nameof(CanUpload));
                 break;
             case nameof(SftpPaneViewModel.State):
+                if (Pane.IsReady)
+                {
+                    SyncCurrentDirectory(Root);
+                }
                 if (Pane.IsReady && !Root.IsLoaded && !Root.IsLoading)
                 {
                     StartRootLoad();
@@ -750,6 +754,30 @@ public sealed partial class SshFileDockViewModel : LocalizedObservableObject, IA
         System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
     {
         OnPropertyChanged(nameof(CanDownload));
+    }
+
+    private void SyncCurrentDirectory(SshDirectoryNodeViewModel node)
+    {
+        if (node.Path == Pane.CurrentPath)
+        {
+            if (node.IsLoaded)
+            {
+                var paths = Pane.CurrentDirectories.Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
+                foreach (var removed in node.Children.Where(child => !paths.Contains(child.Path)).ToArray())
+                {
+                    node.Children.Remove(removed);
+                }
+            }
+            return;
+        }
+
+        foreach (var child in node.Children)
+        {
+            if (Pane.CurrentPath.StartsWith(child.Path + "/", StringComparison.Ordinal) || child.Path == Pane.CurrentPath)
+            {
+                SyncCurrentDirectory(child);
+            }
+        }
     }
 
     private void StartRootLoad()

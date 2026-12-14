@@ -315,6 +315,7 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
         }
 
         var tasks = new List<TransferTask>(entries.Count);
+        Guid? uploadBatchId = direction == TransferDirection.Upload ? Guid.NewGuid() : null;
         var tasksByRelativePath = new Dictionary<string, TransferTask>(StringComparer.Ordinal);
         foreach (var entry in entries)
         {
@@ -403,6 +404,7 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
                 destinationPathStyle)
             {
                 Parent = parent,
+                UploadBatchId = uploadBatchId,
             };
             if (!tasksByRelativePath.TryAdd(entry.RelativePath, task))
             {
@@ -881,31 +883,64 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
 
     private async Task PumpAsync()
     {
-        await foreach (var id in _work.Reader.ReadAllAsync().ConfigureAwait(false))
+        while (await _work.Reader.WaitToReadAsync().ConfigureAwait(false))
         {
-            TransferTask? task = null;
-            lock (_gate)
+            var task = TakeQueuedTask();
+            var leases = new TransferLeases();
+            while (task is not null)
             {
-                if (_tasksById.TryGetValue(id, out var queued) && queued.State == TransferState.Queued)
+                TransferTask? next = null;
+                try
                 {
-                    task = queued;
-                    task.State = TransferState.Connecting;
+                    await ExecuteTaskAsync(task, leases).ConfigureAwait(false);
+                    if (task.UploadBatchId is { } batchId &&
+                        task.State is TransferState.Succeeded or TransferState.Skipped &&
+                        leases.Destination is not null && !leases.Disconnected)
+                    {
+                        next = TakeQueuedTask(batchId);
+                    }
                 }
-            }
+                finally
+                {
+                    var releaseFailed = await ReleaseTransferStorageAsync(task.Id, leases.Source).ConfigureAwait(false);
+                    if (next is null)
+                    {
+                        releaseFailed |= await ReleaseTransferStorageAsync(task.Id, leases.Destination).ConfigureAwait(false);
+                    }
+                    FinishTask(task, releaseFailed);
+                }
 
-            if (task is null)
-            {
-                continue;
+                task = next;
             }
-
-            await ExecuteTaskAsync(task).ConfigureAwait(false);
         }
     }
 
-    private async ValueTask ExecuteTaskAsync(TransferTask task)
+    private TransferTask? TakeQueuedTask(Guid? uploadBatchId = null)
     {
-        TransferStorageLease? sourceLease = null;
-        TransferStorageLease? destinationLease = null;
+        lock (_gate)
+        {
+            while (_work.Reader.TryPeek(out var id))
+            {
+                var task = _tasksById.GetValueOrDefault(id);
+                if (uploadBatchId.HasValue && task?.UploadBatchId != uploadBatchId)
+                {
+                    return null;
+                }
+
+                _work.Reader.TryRead(out _);
+                if (task?.State == TransferState.Queued)
+                {
+                    task.State = TransferState.Connecting;
+                    return task;
+                }
+            }
+
+            return null;
+        }
+    }
+
+    private async ValueTask ExecuteTaskAsync(TransferTask task, TransferLeases leases)
+    {
         var cancellationToken = task.Cancellation.Token;
         var restarted = task.RestartCheckpoint;
         try
@@ -955,26 +990,26 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
                 SetState(task, TransferState.Connecting);
                 if (task.SourceHost is not null)
                 {
-                    sourceLease = await OpenTransferStorageAsync(
+                    leases.Source = await OpenTransferStorageAsync(
                             task.SourceHost,
                             task.SourceInteraction, task.IsRestored,
                             cancellationToken)
                         .ConfigureAwait(false);
                 }
 
-                var sourceStorage = sourceLease?.Storage ?? _localStorage;
+                var sourceStorage = leases.Source?.Storage ?? _localStorage;
                 await ValidateBatchSourceAsync(task, sourceStorage, cancellationToken)
                     .ConfigureAwait(false);
                 if (task.DestinationHost is not null)
                 {
-                    destinationLease = await OpenTransferStorageAsync(
+                    leases.Destination ??= await OpenTransferStorageAsync(
                             task.DestinationHost,
                             task.DestinationInteraction, task.IsRestored,
                             cancellationToken)
                         .ConfigureAwait(false);
                 }
 
-                var destinationStorage = destinationLease?.Storage ?? _localStorage;
+                var destinationStorage = leases.Destination?.Storage ?? _localStorage;
                 await TransferDirectoryGuard
                     .EnsurePosixDestinationParentDirectoryAsync(
                         destinationStorage,
@@ -1015,14 +1050,14 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
             SetState(task, TransferState.Connecting);
             if (task.DestinationHost is not null)
             {
-                destinationLease = await OpenTransferStorageAsync(
+                leases.Destination ??= await OpenTransferStorageAsync(
                         task.DestinationHost,
                         task.DestinationInteraction, task.IsRestored,
                         cancellationToken)
                     .ConfigureAwait(false);
             }
 
-            var fileDestinationStorage = destinationLease?.Storage ?? _localStorage;
+            var fileDestinationStorage = leases.Destination?.Storage ?? _localStorage;
             await TransferDirectoryGuard
                 .EnsurePosixDestinationParentDirectoryAsync(
                     fileDestinationStorage,
@@ -1096,14 +1131,14 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
 
             if (task.SourceHost is not null)
             {
-                sourceLease = await OpenTransferStorageAsync(
+                leases.Source = await OpenTransferStorageAsync(
                         task.SourceHost,
                         task.SourceInteraction, task.IsRestored,
                         cancellationToken)
                     .ConfigureAwait(false);
             }
 
-            var fileSourceStorage = sourceLease?.Storage ?? _localStorage;
+            var fileSourceStorage = leases.Source?.Storage ?? _localStorage;
             if (restarted)
             {
                 var replacement = await fileSourceStorage.GetEntryAsync(task.SourcePath, cancellationToken).ConfigureAwait(false);
@@ -1134,8 +1169,7 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
             var operation = new FileCopier.CheckpointOperation(
                 task.Checkpoint, checkpoint => SaveCheckpoint(task, checkpoint),
                 () => task.PauseRequested,
-                () => sourceLease?.Storage is ISftpDirectorySession { IsConnected: false } ||
-                      destinationLease?.Storage is ISftpDirectorySession { IsConnected: false });
+                () => leases.Disconnected);
             var result = await _copier.CopyResumableAsync(request, new QueueProgress(this, task), operation,
                 cancellationToken).ConfigureAwait(false);
             SetState(
@@ -1232,9 +1266,8 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
         catch (Exception exception)
         {
             TraceFailure(task.Id, exception);
-            if (task.CancelCheckpoint || task.Checkpoint is { Publishing: true } || task.PauseRequested || (task.EntryKind == TransferEntryKind.File &&
-                (sourceLease?.Storage is ISftpDirectorySession { IsConnected: false } ||
-                 destinationLease?.Storage is ISftpDirectorySession { IsConnected: false })))
+            if (task.CancelCheckpoint || task.Checkpoint is { Publishing: true } || task.PauseRequested ||
+                (task.EntryKind == TransferEntryKind.File && leases.Disconnected))
             {
                 SetStopped(task, disconnected: !task.PauseRequested);
             }
@@ -1242,13 +1275,6 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
             {
                 SetState(task, TransferState.Failed, TransferFailureReason.Unknown);
             }
-        }
-        finally
-        {
-            var releaseFailed =
-                await ReleaseTransferStorageAsync(task.Id, sourceLease).ConfigureAwait(false) |
-                await ReleaseTransferStorageAsync(task.Id, destinationLease).ConfigureAwait(false);
-            FinishTask(task, releaseFailed);
         }
     }
 
@@ -1896,6 +1922,14 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
 
     private sealed record DestinationResolution(string Path, bool Skip, bool Conflict);
 
+    private sealed class TransferLeases
+    {
+        public TransferStorageLease? Source { get; set; }
+        public TransferStorageLease? Destination { get; set; }
+        public bool Disconnected => Source?.Storage is ISftpDirectorySession { IsConnected: false } ||
+                                    Destination?.Storage is ISftpDirectorySession { IsConnected: false };
+    }
+
     private enum BatchStartDecision
     {
         Ready,
@@ -1957,6 +1991,8 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
         public FilePathStyle DestinationPathStyle { get; } = destinationPathStyle;
 
         public TransferTask? Parent { get; set; }
+
+        public Guid? UploadBatchId { get; init; }
 
         public Guid? RestoredParentId { get; init; }
 

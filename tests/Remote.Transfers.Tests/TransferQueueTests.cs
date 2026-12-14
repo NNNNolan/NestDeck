@@ -736,6 +736,38 @@ public sealed class TransferQueueTests
         CollectionAssert.AreEqual(
             new byte[] { 1, 2, 3 },
             remote.Files["/incoming/folder/note.txt"]);
+        Assert.AreEqual(1, leases.OpenCount);
+        Assert.AreEqual(1, leases.DisposeCount);
+    }
+
+    [TestMethod]
+    public async Task Uploads_ReleaseSessionAfterFailureAndBetweenBatches()
+    {
+        var local = CreateDestinationStorage();
+        local.AddDirectory(@"C:\source\folder");
+        local.AddFile(@"C:\source\note.txt", [1, 2, 3]);
+        var remote = CreateSourceStorage();
+        remote.AddDirectory("/incoming");
+        remote.AddFile("/incoming/existing.txt", [4]);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        remote.EnsureDirectoryGate = token => gate.Task.WaitAsync(token);
+        var leases = new SourceLeaseFactory(remote);
+        await using var queue = CreateQueue(local, leases);
+        TransferUploadEntry FileEntryFor(string name) =>
+            new(@"C:\source\note.txt", name, TransferEntryKind.File, 3, Timestamp);
+
+        queue.EnqueueUploadBatch(CreateUploadRequest([
+            new TransferUploadEntry(@"C:\source\folder", "folder", TransferEntryKind.Directory, 0, null),
+            FileEntryFor("existing.txt"),
+            FileEntryFor("first.txt"),
+        ]));
+        queue.EnqueueUploadBatch(CreateUploadRequest([FileEntryFor("second.txt")]));
+        gate.SetResult();
+        await WaitForIdleAsync(queue);
+
+        var completed = queue.GetTasks();
+        Assert.AreEqual(TransferFailureReason.Conflict, completed[1].FailureReason);
+        Assert.AreEqual(3, completed.Count(task => task.State == TransferState.Succeeded));
         Assert.AreEqual(3, leases.OpenCount);
         Assert.AreEqual(3, leases.DisposeCount);
     }
