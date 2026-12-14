@@ -751,13 +751,12 @@ public sealed partial class RdpSession
             {
                 if (entry.IsDirectory ||
                     length > RdpClipboardLimits.MaxRangeBytes ||
-                    offset > entry.Size ||
-                    length > entry.Size - offset)
+                    offset > entry.Size)
                 {
                     throw new InvalidDataException("Invalid clipboard file range.");
                 }
 
-                data = new byte[length];
+                data = new byte[(int)Math.Min((ulong)length, entry.Size - offset)];
                 var handle = entry.Content?.SafeFileHandle ??
                     throw new InvalidDataException(
                         "The clipboard file handle is unavailable.");

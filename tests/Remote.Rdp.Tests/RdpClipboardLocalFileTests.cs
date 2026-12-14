@@ -36,6 +36,13 @@ public sealed class RdpClipboardLocalFileTests
         var range = fixture.Managed.FileResponses[1];
         Assert.IsTrue(range.Success);
         CollectionAssert.AreEqual("abc"u8.ToArray(), range.Data);
+
+        fixture.Managed.RaiseClipboard(
+            new RdpClipboardEvent(6, 3, 0, FileRequest(flags: 2, offset: 2, length: 8)));
+        await fixture.Managed.WaitForFileResponsesAsync(3);
+        var finalRange = fixture.Managed.FileResponses[2];
+        Assert.IsTrue(finalRange.Success);
+        CollectionAssert.AreEqual("c"u8.ToArray(), finalRange.Data);
     }
 
     [TestMethod]
