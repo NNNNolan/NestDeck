@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using Avalonia.Media;
 using Remote.UI.Models.Settings;
 using Remote.UI.Resources;
@@ -22,6 +24,7 @@ internal sealed class AppearanceFonts
     private static readonly string[] PreferredTerminalFonts =
         ["Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Liberation Mono", "Courier New"];
     private static readonly Lazy<AppearanceFonts> Catalog = new(() => new(FontManager.Current));
+    private static readonly byte[] PostTablePitch = GC.AllocateArray<byte>(4, pinned: true);
 
     private readonly FontFamily[] _installed;
     private readonly FontFamily[] _monospace;
@@ -32,16 +35,12 @@ internal sealed class AppearanceFonts
             .Where(font => AppearancePreferences.IsValidFontFamilyName(font.Name))
             .DistinctBy(font => font.Name, StringComparer.OrdinalIgnoreCase)
             .OrderBy(font => font.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Select(font => (
-                Font: font,
-                Glyphs: manager.TryGetGlyphTypeface(new Typeface(font), out var glyphs)
-                    ? glyphs
-                    : null))
-            .Where(font => font.Glyphs is not null)
+            .Select(font => (Font: font, IsFixedPitch: IsFixedPitch(font.Name)))
+            .Where(font => font.IsFixedPitch.HasValue)
             .ToArray();
         _installed = installed.Select(font => font.Font).ToArray();
         _monospace = installed
-            .Where(font => font.Glyphs!.Metrics.IsFixedPitch)
+            .Where(font => font.IsFixedPitch is true)
             .Select(font => font.Font)
             .ToArray();
         DefaultUi = manager.DefaultFontFamily;
@@ -50,6 +49,23 @@ internal sealed class AppearanceFonts
             .FirstOrDefault(font => font is not null)
             ?? _monospace.FirstOrDefault()
             ?? DefaultUi;
+    }
+
+    private static bool? IsFixedPitch(string familyName)
+    {
+        var typeface = SkiaSharp.SKFontManager.Default.MatchFamily(familyName);
+        if (typeface is null)
+        {
+            return null;
+        }
+
+        const uint postTable = 0x706F7374;
+        return typeface.TryGetTableData(
+                   postTable,
+                   offset: 12,
+                   length: PostTablePitch.Length,
+                   Marshal.UnsafeAddrOfPinnedArrayElement(PostTablePitch, 0)) &&
+               BinaryPrimitives.ReadUInt32BigEndian(PostTablePitch) != 0;
     }
 
     public FontFamily DefaultUi { get; }
