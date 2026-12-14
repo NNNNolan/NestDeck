@@ -766,6 +766,60 @@ public sealed class SshSessionUiTests
     }
 
     [TestMethod]
+    public async Task TerminalCompletion_CdAutomaticallyListsOnlyDirectories()
+    {
+        var host = await _service.CreateAsync(CreateHost("Directory completion", "192.0.2.40"));
+        var channel = new FakeSshTerminalChannel(
+            "\u001b]7;file://example.test/work\a\u001b]133;A\a$ \u001b]133;B\a");
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(new FakeSshSessionConnection(channel));
+        var files = new UiSftpDirectorySession { WorkingDirectory = "/home/example" };
+        files.SetEntries("/home/example");
+        files.SetEntries("/work",
+            new FileEntry("/work/folder", "folder", FileEntryKind.Directory, 0, null),
+            new FileEntry("/work/foo.txt", "foo.txt", FileEntryKind.File, 0, null),
+            new FileEntry("/work/foobar", "foobar", FileEntryKind.Directory, 0, null));
+        var filesFactory = new UiSftpConnectionFactory();
+        filesFactory.EnqueueSession(files);
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var workspace = new WorkspaceViewModel(_service, factory, filesFactory: filesFactory);
+            try
+            {
+                await workspace.ConnectHostAsync(host);
+                var session = (SshSessionTabViewModel)workspace.SelectedSession!;
+                var pane = session.Panes[0];
+                await session.Files!.EnsureOpenAsync(session.Generation);
+                await WaitUntilAsync(() => pane.CanCompleteInput && session.Files?.Pane.IsReady == true,
+                    "The primary prompt or SFTP session was unavailable.");
+
+                pane.TrackCompletionText("cd ");
+                var currentDirectory = await pane.GetPathCompletionsAsync(
+                    explicitlyRequested: false, CancellationToken.None);
+                CollectionAssert.AreEqual(
+                    new[] { "folder/", "foobar/" },
+                    currentDirectory.Select(candidate => candidate.DisplayText).ToArray());
+
+                pane.TrackCompletionText("fo");
+                var partialDirectory = await pane.GetPathCompletionsAsync(
+                    explicitlyRequested: false, CancellationToken.None);
+                CollectionAssert.AreEqual(
+                    new[] { "folder/", "foobar/" },
+                    partialDirectory.Select(candidate => candidate.DisplayText).ToArray());
+                Assert.AreEqual("lder/", partialDirectory[0].InsertText);
+                Assert.AreEqual("obar/", partialDirectory[1].InsertText);
+                Assert.AreEqual("/work", files.ListedPaths.Last());
+            }
+            finally
+            {
+                await workspace.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
     [DataRow(true, false)]
     [DataRow(true, true)]
     [DataRow(false, false)]

@@ -104,12 +104,20 @@
     </DataTemplate>
     <ItemsPanelTemplate x:Key="HostRows"><VirtualizingStackPanel /></ItemsPanelTemplate>
     <DataTemplate x:Key="HostRow" x:DataType="hosts:HostCardRow">
-      <UniformGrid Classes="hostGrid" Columns="{Binding Columns}" Rows="1">
-        <ContentControl Content="{Binding First}" ContentTemplate="{StaticResource HostCard}" />
-        <ContentControl Content="{Binding Second}" IsVisible="{Binding !!Second}" ContentTemplate="{StaticResource HostCard}" />
-        <ContentControl Content="{Binding Third}" IsVisible="{Binding !!Third}" ContentTemplate="{StaticResource HostCard}" />
-        <ContentControl Content="{Binding Fourth}" IsVisible="{Binding !!Fourth}" ContentTemplate="{StaticResource HostCard}" />
-      </UniformGrid>
+      <Grid>
+        <UniformGrid Classes="hostGrid" Columns="{Binding Columns}" Rows="1" IsVisible="{Binding !IsSectionHeader}">
+          <ContentControl Content="{Binding First}" ContentTemplate="{StaticResource HostCard}" />
+          <ContentControl Content="{Binding Second}" IsVisible="{Binding !!Second}" ContentTemplate="{StaticResource HostCard}" />
+          <ContentControl Content="{Binding Third}" IsVisible="{Binding !!Third}" ContentTemplate="{StaticResource HostCard}" />
+          <ContentControl Content="{Binding Fourth}" IsVisible="{Binding !!Fourth}" ContentTemplate="{StaticResource HostCard}" />
+        </UniformGrid>
+        <StackPanel Orientation="Horizontal" Spacing="6" Margin="5,2,5,3" MinHeight="20" IsVisible="{Binding IsPinnedHeader}">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Pin}" Size="13" RenderTransform="rotate(35deg)" />
+          <TextBlock Text="{res:Loc Key=Pinned}" FontWeight="SemiBold" FontSize="{DynamicResource UiFontSize13}" />
+        </StackPanel>
+        <TextBlock Text="{res:Loc Key=OtherHosts}" FontWeight="SemiBold" FontSize="{DynamicResource UiFontSize13}"
+                   Margin="5,15,5,3" MinHeight="20" IsVisible="{Binding IsOtherHostsHeader}" />
+      </Grid>
     </DataTemplate>
   </UserControl.Resources>
   <UserControl.Styles>
@@ -414,22 +422,13 @@
 
     <Grid Grid.Row="3">
       <arc:ScrollArea x:Name="CardScroll" Label="{res:Loc Key=HostCards}" IsVisible="{Binding !IsTableView}" Margin="-5,0">
-        <StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="6" Margin="5,2,5,3" MinHeight="20" IsVisible="{Binding HasBothSections}">
-            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Pin}" Size="13" RenderTransform="rotate(35deg)" />
-            <TextBlock Text="{res:Loc Key=Pinned}" FontWeight="SemiBold" FontSize="{DynamicResource UiFontSize13}" />
-          </StackPanel>
-          <ItemsControl x:Name="PinnedRows" ItemsPanel="{StaticResource HostRows}" ItemTemplate="{StaticResource HostRow}" />
-          <TextBlock Text="{res:Loc Key=OtherHosts}" FontWeight="SemiBold" FontSize="{DynamicResource UiFontSize13}"
-                     Margin="5,15,5,3" MinHeight="20" IsVisible="{Binding HasBothSections}" />
-          <ItemsControl x:Name="OtherRows" ItemsPanel="{StaticResource HostRows}" ItemTemplate="{StaticResource HostRow}" />
-        </StackPanel>
+        <ItemsControl x:Name="HostCardItems" ItemsPanel="{StaticResource HostRows}" ItemTemplate="{StaticResource HostRow}" />
       </arc:ScrollArea>
 
       <Border IsVisible="{Binding IsTableView}" VerticalAlignment="Top" Background="{DynamicResource HostGlass}" CornerRadius="10" ClipToBounds="True">
         <Grid>
         <Border Background="{DynamicResource HostRaised}" Height="27" VerticalAlignment="Top" IsVisible="{Binding HasHosts}" />
-        <arc:Table x:Name="HostTable" IsVisible="{Binding HasHosts}" ItemsSource="{Binding TableHosts}"
+        <arc:Table x:Name="HostTable" IsVisible="{Binding HasHosts}"
                    IsStriped="True" IsSelectable="False" Background="Transparent" CornerRadius="10"
                    FontSize="{DynamicResource HostBodySize}" VerticalAlignment="Top"
                    AutomationProperties.Name="{res:Loc Key=HostTable}">

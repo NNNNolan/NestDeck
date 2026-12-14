@@ -220,8 +220,10 @@ public sealed partial class SshTerminalPaneViewModel
             return [];
         }
 
+        var directoryChange = IsDirectoryChange(draft[..boundary]);
         var prefix = draft[(boundary + 1)..];
-        if (prefix.StartsWith('-') || (!explicitlyRequested && !prefix.Contains('/')) ||
+        if (prefix.StartsWith('-') ||
+            (!explicitlyRequested && !directoryChange && !prefix.Contains('/')) ||
             (prefix.StartsWith('~') && !prefix.StartsWith("~/", StringComparison.Ordinal)))
         {
             return [];
@@ -262,6 +264,7 @@ public sealed partial class SshTerminalPaneViewModel
         return entries.Where(entry =>
                 entry.Name.Length > 0 && entry.Name is not ("." or "..") &&
                 !entry.Name.Contains('/') && !entry.Name.Any(char.IsControl) &&
+                (!directoryChange || entry.Kind == FileEntryKind.Directory) &&
                 entry.Name.StartsWith(namePrefix, StringComparison.Ordinal) &&
                 (namePrefix.StartsWith('.') || !entry.Name.StartsWith('.')))
             .OrderBy(entry => entry.Name, StringComparer.Ordinal)
@@ -556,6 +559,9 @@ public sealed partial class SshTerminalPaneViewModel
         return words.Length > 0 && (words[0] is "cd" or "cat" or "ls") &&
             words.Skip(1).All(word => word.StartsWith('-'));
     }
+
+    private static bool IsDirectoryChange(string preceding) =>
+        preceding.Split(' ', StringSplitOptions.RemoveEmptyEntries) is ["cd", ..];
 
     private static string EscapePathSuffix(string suffix) =>
         suffix.All(character => IsSimpleInputCharacter(character) && character is not (' ' or '~'))

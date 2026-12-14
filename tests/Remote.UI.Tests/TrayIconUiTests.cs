@@ -17,6 +17,8 @@ using Remote.UI.Resources;
 using Remote.UI.Styles;
 using Remote.UI.ViewModels.Settings;
 using Remote.UI.Views.Workspace;
+using Remote.UI.Views.Hosts;
+using Remote.UI.ViewModels.Workspace;
 using Arc = TKCode.Arc;
 
 namespace Remote.UI.Tests;
@@ -280,6 +282,80 @@ public sealed class TrayIconUiTests
             Dispatcher.UIThread.RunJobs();
             Assert.IsTrue(window.IsVisible);
             Assert.AreEqual(WindowState.Normal, window.WindowState);
+        });
+    }
+
+    [TestMethod]
+    public async Task MinimizedWorkspace_ReleasesHostPageVisualCachesAndRestoresThem()
+    {
+        await RunWorkspaceAsync(async window =>
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var hostView = window.GetVisualDescendants()
+                .OfType<HostLibraryView>()
+                .Single();
+            var library = (WorkspaceViewModel)window.DataContext!;
+
+            window.WindowState = WindowState.Minimized;
+            Dispatcher.UIThread.RunJobs();
+            Assert.IsFalse(hostView.FindControl<TKCode.Arc.TreeView>("GroupTree")?.ItemsSource?.Cast<object>().Any() ?? false);
+            Assert.IsFalse(hostView.FindControl<ItemsControl>("HostCardItems")?.ItemsSource?.Cast<object>().Any() ?? false);
+
+            window.WindowState = WindowState.Normal;
+            Dispatcher.UIThread.RunJobs();
+            Assert.AreSame(library.HostLibrary, hostView.DataContext);
+            Assert.IsNotNull(hostView.FindControl<TKCode.Arc.TreeView>("GroupTree")?.ItemsSource);
+
+            window.WindowState = WindowState.Minimized;
+            Dispatcher.UIThread.RunJobs();
+            Assert.IsFalse(hostView.FindControl<TKCode.Arc.TreeView>("GroupTree")?.ItemsSource?.Cast<object>().Any() ?? false);
+            window.HideTrayWindows();
+            Assert.IsFalse(window.IsVisible);
+            window.RestoreTrayWindows();
+            Dispatcher.UIThread.RunJobs();
+            Assert.IsNotNull(hostView.FindControl<TKCode.Arc.TreeView>("GroupTree")?.ItemsSource);
+            Assert.IsNotNull(hostView.FindControl<TKCode.Arc.TreeView>("ScopeTree")?.ItemsSource);
+            Assert.IsNotNull(hostView.FindControl<TKCode.Arc.TreeView>("TagTree")?.ItemsSource);
+            Assert.IsNotNull(hostView.FindControl<ItemsControl>("HostCardItems")?.ItemsSource);
+
+            var groupsBeforeRefresh = library.HostLibrary.GroupRoots.Count;
+            library.HostLibrary.OpenCreateGroupCommand.Execute(null);
+            library.HostLibrary.NewGroupPath = "RestoredGroup";
+            await library.HostLibrary.ConfirmCreateGroupCommand.ExecuteAsync(null);
+            await library.HostLibrary.RefreshCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+            var scopeTree = hostView.FindControl<TKCode.Arc.TreeView>("ScopeTree");
+            var groupTree = hostView.FindControl<TKCode.Arc.TreeView>("GroupTree");
+            var tagTree = hostView.FindControl<TKCode.Arc.TreeView>("TagTree");
+            Assert.IsNotNull(scopeTree?.ItemsSource);
+            Assert.IsNotNull(groupTree?.ItemsSource);
+            Assert.IsNotNull(tagTree?.ItemsSource);
+            Assert.AreEqual(groupsBeforeRefresh + 1, library.HostLibrary.GroupRoots.Count);
+            Assert.AreSame(library.HostLibrary.Scopes, scopeTree.ItemsSource);
+            Assert.AreSame(library.HostLibrary.GroupRoots, groupTree.ItemsSource);
+            Assert.AreSame(library.HostLibrary.VisibleTags, tagTree.ItemsSource);
+        });
+    }
+
+    [TestMethod]
+    public async Task MinimizedWorkspace_UnloadsSettingsViewAndRestoresIt()
+    {
+        await RunWorkspaceAsync(async window =>
+        {
+            var workspace = (WorkspaceViewModel)window.DataContext!;
+            workspace.ShowSettingsCommand.Execute(null);
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.IsNotNull(window.FindControl<Border>("SettingsHost")?.Child);
+
+            window.WindowState = WindowState.Minimized;
+            Dispatcher.UIThread.RunJobs();
+            Assert.IsNull(window.FindControl<Border>("SettingsHost")?.Child);
+
+            window.WindowState = WindowState.Normal;
+            Dispatcher.UIThread.RunJobs();
+            Assert.IsNotNull(window.FindControl<Border>("SettingsHost")?.Child);
         });
     }
 

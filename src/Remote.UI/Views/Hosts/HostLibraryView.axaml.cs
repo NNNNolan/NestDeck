@@ -23,6 +23,13 @@ namespace Remote.UI.Views.Hosts;
 
 internal sealed partial class HostCardRow : ObservableObject
 {
+    public static HostCardRow PinnedHeader { get; } = new() { IsSectionHeader = true, IsPinnedHeader = true };
+
+    public static HostCardRow OtherHostsHeader { get; } = new() { IsSectionHeader = true, IsOtherHostsHeader = true };
+
+    [ObservableProperty] private bool _isSectionHeader;
+    [ObservableProperty] private bool _isPinnedHeader;
+    [ObservableProperty] private bool _isOtherHostsHeader;
     [ObservableProperty] private int _columns;
     [ObservableProperty] private HostCardViewModel? _first;
     [ObservableProperty] private HostCardViewModel? _second;
@@ -65,6 +72,7 @@ public partial class HostLibraryView : UserControl
     private int _columns;
     private readonly ObservableCollection<HostCardRow> _pinnedRows = [];
     private readonly ObservableCollection<HostCardRow> _otherRows = [];
+    private readonly ObservableCollection<HostCardRow> _cardItems = [];
     private HostLibraryViewModel? _viewModel;
     private Combobox? _groupCombobox;
     private IDisposable? _pageBlur;
@@ -78,14 +86,48 @@ public partial class HostLibraryView : UserControl
     private Point _dragOrigin;
     private IPointer? _dragPointer;
     private bool _loaded;
+    private bool _visualCachesReleased;
 
     internal Func<TopLevel?, Task<string?>>? ChoosePrivateKeyFile { get; set; }
+
+    internal void ReleaseVisualCaches()
+    {
+        CancelGroupDrag();
+        OnHostGroupComboboxUnloaded(_groupCombobox, new RoutedEventArgs());
+        CardScroll.Offset = default;
+        _pinnedRows.Clear();
+        _otherRows.Clear();
+        _cardItems.Clear();
+        GroupTree.SetCurrentValue(ItemsControl.ItemsSourceProperty, null);
+        HostTable.SetCurrentValue(ItemsControl.ItemsSourceProperty, null);
+        HostCardItems.SetCurrentValue(ItemsControl.ItemsSourceProperty, null);
+        _visualCachesReleased = true;
+    }
+
+    internal void RestoreVisualCaches()
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        if (!_visualCachesReleased)
+        {
+            return;
+        }
+
+        _visualCachesReleased = false;
+        HostTable.SetCurrentValue(ItemsControl.ItemsSourceProperty, _viewModel.TableHosts);
+        HostCardItems.SetCurrentValue(ItemsControl.ItemsSourceProperty, _cardItems);
+        UpdateRows();
+        SyncGroupTree();
+        SyncScopeSelection();
+    }
 
     public HostLibraryView()
     {
         InitializeComponent();
-        PinnedRows.ItemsSource = _pinnedRows;
-        OtherRows.ItemsSource = _otherRows;
+        HostCardItems.ItemsSource = _cardItems;
         SetCompactSizing(Resources, 12);
         Resources[ButtonTokens.Key(ButtonTokenKind.InlinePaddingSM)] = new Thickness(10, 0);
         Resources[BadgeTokens.Key(BadgeTokenKind.PillHeightSM)] = 18d;
@@ -324,9 +366,15 @@ public partial class HostLibraryView : UserControl
 
     private void OnHostLibraryPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (_visualCachesReleased)
+        {
+            return;
+        }
+
         if (e.PropertyName is nameof(HostLibraryViewModel.Hosts) or nameof(HostLibraryViewModel.IsTableView))
         {
             UpdateRows();
+            HostTable.ItemsSource = _viewModel?.TableHosts;
         }
         else if (e.PropertyName == nameof(HostLibraryViewModel.Editor))
         {
@@ -348,6 +396,48 @@ public partial class HostLibraryView : UserControl
         CardScroll.Offset = default;
         HostCardRow.Update(_pinnedRows, cards?.PinnedHosts ?? [], _columns);
         HostCardRow.Update(_otherRows, cards?.OtherHosts ?? [], _columns);
+        var items = new List<HostCardRow>();
+        if (cards is null)
+        {
+            UpdateCardItems(items);
+            return;
+        }
+
+        if (cards.HasBothSections)
+        {
+            items.Add(HostCardRow.PinnedHeader);
+        }
+
+        items.AddRange(_pinnedRows);
+
+        if (cards.HasBothSections)
+        {
+            items.Add(HostCardRow.OtherHostsHeader);
+        }
+
+        items.AddRange(_otherRows);
+        UpdateCardItems(items);
+    }
+
+    private void UpdateCardItems(IReadOnlyList<HostCardRow> items)
+    {
+        var index = 0;
+        for (; index < items.Count; index++)
+        {
+            if (index == _cardItems.Count)
+            {
+                _cardItems.Add(items[index]);
+            }
+            else if (!ReferenceEquals(_cardItems[index], items[index]))
+            {
+                _cardItems[index] = items[index];
+            }
+        }
+
+        while (_cardItems.Count > items.Count)
+        {
+            _cardItems.RemoveAt(_cardItems.Count - 1);
+        }
     }
 
     private void SyncGroupTree()

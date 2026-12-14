@@ -16,6 +16,7 @@ using Remote.UI.ViewModels.Settings;
 using Remote.UI.ViewModels.Workspace;
 using Remote.UI.Views.Ai;
 using Remote.UI.Views.EventLogs;
+using Remote.UI.Views.Hosts;
 using Remote.UI.Views.Launcher;
 using Remote.UI.Views.Settings;
 using Remote.UI.Views.Sftp;
@@ -280,6 +281,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
 
     private void OnWindowOpened(object? sender, EventArgs e)
     {
+        LoadVisiblePages();
         var handle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
         if (!_keyboardGrab.TryAttach(handle, out var error))
         {
@@ -945,6 +947,11 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
 
     private void LoadVisiblePages()
     {
+        if (!IsVisible || WindowState == WindowState.Minimized)
+        {
+            return;
+        }
+
         if (_viewModel.IsSftpVisible)
         {
             SftpHost.Child ??= new SftpBrowserView { DataContext = _viewModel.SftpBrowser };
@@ -965,6 +972,35 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
             var panel = new AiAssistantView { Name = "AssistantPanel", DataContext = _viewModel.Assistant };
             AssistantDock.Child = panel;
         }
+    }
+
+    private HostLibraryView? HostLibraryView =>
+        WorkspaceContent.GetVisualDescendants()
+            .OfType<HostLibraryView>()
+            .FirstOrDefault();
+
+    private void ReleaseHiddenPageViews()
+    {
+        HostLibraryView?.ReleaseVisualCaches();
+
+        if (SftpHost.Child is SftpBrowserView browser)
+        {
+            browser.DetachForMemoryPressure();
+            SftpHost.Child = null;
+        }
+
+        if (SettingsHost.Child is not null)
+        {
+            SettingsHost.Child = null;
+        }
+
+        if (LogsHost.Child is EventLogView logs)
+        {
+            logs.Dispose();
+            LogsHost.Child = null;
+        }
+
+        AssistantDock.Child = null;
     }
 
     private void OnWorkspacePropertyChanged(
@@ -1032,10 +1068,11 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         }
 
         if (e.PropertyName == nameof(WorkspaceViewModel.IsAssistantOpen) &&
-            _viewModel.IsAssistantOpen)
+            _viewModel.IsAssistantOpen &&
+            IsVisible && WindowState != WindowState.Minimized)
         {
             Dispatcher.UIThread.Post(
-                ((AiAssistantView)AssistantDock.Child!).FocusComposer,
+                () => (AssistantDock.Child as AiAssistantView)?.FocusComposer(),
                 DispatcherPriority.Loaded);
         }
     }
@@ -1052,8 +1089,12 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         if (WindowState == WindowState.Minimized)
         {
             SuspendRdpKeyboardCapture();
+            ReleaseHiddenPageViews();
             return;
         }
+
+        HostLibraryView?.RestoreVisualCaches();
+        LoadVisiblePages();
 
         if (_rdpFullscreenSession is null ||
             WindowState is not (WindowState.Normal or WindowState.Maximized))
@@ -1404,6 +1445,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
 
         SuspendRdpKeyboardCapture();
         CloseQuickLauncher();
+        ReleaseHiddenPageViews();
         _hiddenTrayChildren.Clear();
         RememberVisibleOwnedWindows(this);
         Hide();
@@ -1411,6 +1453,9 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
 
     internal void RestoreTrayWindows()
     {
+        HostLibraryView?.RestoreVisualCaches();
+        LoadVisiblePages();
+
         if (_hiddenTrayChildren.Count == 0)
         {
             return;

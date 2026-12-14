@@ -1707,15 +1707,54 @@ public sealed class HostLibraryUiTests
                 var library = workspace.HostLibrary;
                 await WaitUntilAsync(() => !library.IsBusy && library.Hosts.Count == 80, "The catalog did not load.");
                 var folders = FindNamed<TKCode.Arc.TreeView>(window, "GroupTree");
+                var cardItems = FindNamed<ItemsControl>(window, "HostCardItems");
+                var process = Process.GetCurrentProcess();
+                var heapBefore = GC.GetTotalMemory(forceFullCollection: true);
+                process.Refresh();
+                var privateBytesBefore = process.PrivateMemorySize64;
+                var maximumRealizedCards = 0;
+                var memorySamples = new List<(int Switches, long ManagedBytes, long PrivateBytes)>();
                 var watch = Stopwatch.StartNew();
-                for (var index = 0; index < 4; index++)
+                for (var index = 0; index < 40; index++)
                 {
                     folders.SelectedItem = library.GroupRoots[index % 2];
                     Dispatcher.UIThread.RunJobs();
                     Assert.AreEqual(40, library.Hosts.Count);
+                    var realizedCards = window.GetVisualDescendants()
+                        .OfType<GlassCard>()
+                        .Count(card => card.IsEffectivelyVisible);
+                    maximumRealizedCards = Math.Max(maximumRealizedCards, realizedCards);
+                    var realizedRows = cardItems.GetVisualDescendants()
+                        .OfType<Avalonia.Controls.Primitives.UniformGrid>()
+                        .Count(grid => grid.DataContext is HostCardRow { IsSectionHeader: false });
+                    Assert.IsTrue(realizedRows < cardItems.Items.Count,
+                        $"A group realized {realizedRows} of {cardItems.Items.Count} rows.");
+
+                    if ((index + 1) % 10 == 0)
+                    {
+                        var managedBytes = GC.GetTotalMemory(forceFullCollection: true);
+                        process.Refresh();
+                        memorySamples.Add((index + 1, managedBytes, process.PrivateMemorySize64));
+                    }
                 }
 
-                TestContext.WriteLine($"4 switches with layout: {watch.ElapsedMilliseconds} ms");
+                var groupSwitchMilliseconds = watch.ElapsedMilliseconds;
+                var (lastSwitches, heapAfter, privateBytesAfter) = memorySamples[^1];
+                TestContext.WriteLine(
+                    $"40 group switches with layout: {groupSwitchMilliseconds} ms, " +
+                    $"max realized cards: {maximumRealizedCards}, " +
+                    $"managed heap: {heapBefore / 1024 / 1024} -> {heapAfter / 1024 / 1024} MB, " +
+                    $"process private bytes: {privateBytesBefore / 1024 / 1024} -> {privateBytesAfter / 1024 / 1024} MB");
+                foreach (var sample in memorySamples)
+                {
+                    TestContext.WriteLine(
+                        $"After {sample.Switches} switches: managed heap " +
+                        $"{sample.ManagedBytes / 1024 / 1024} MB, process private bytes " +
+                        $"{sample.PrivateBytes / 1024 / 1024} MB");
+                }
+
+                Assert.AreEqual(40, lastSwitches);
+                Assert.AreEqual(10, cardItems.Items.Count);
                 var original = library.Hosts;
                 watch.Restart();
                 foreach (var text in new[] { "n", "no", "nod", "node" })

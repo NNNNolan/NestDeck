@@ -46,6 +46,12 @@ public sealed class SftpBrowserView : UserControl
 
     public SftpBrowserViewModel? ViewModel => _browser;
 
+    internal void DetachForMemoryPressure()
+    {
+        DetachBrowser();
+        _browser = null;
+    }
+
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
         var browser = DataContext as SftpBrowserViewModel;
