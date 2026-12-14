@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Remote.Ssh.OhMyPosh;
@@ -55,15 +56,15 @@ public sealed class LocalPromptTransformer
         var output = new ArrayBufferWriter<byte>();
         if (_insidePrompt)
         {
-            output.Write(_promptBytes.ToArray());
+            output.Write(CollectionsMarshal.AsSpan(_promptBytes));
         }
         else if (_oscActive)
         {
-            output.Write(_oscRaw.ToArray());
+            output.Write(CollectionsMarshal.AsSpan(_oscRaw));
         }
         else if (_escapePending)
         {
-            output.Write(new byte[] { 0x1b });
+            output.Write(stackalloc byte[] { 0x1b });
         }
 
         _promptBytes.Clear();
@@ -130,7 +131,7 @@ public sealed class LocalPromptTransformer
                 return;
             }
 
-            output.Write(new byte[] { 0x1b, value });
+            output.Write(stackalloc byte[] { 0x1b, value });
             return;
         }
 
@@ -140,7 +141,7 @@ public sealed class LocalPromptTransformer
             return;
         }
 
-        output.Write(new byte[] { value });
+        output.Write(stackalloc byte[] { value });
     }
 
     private void BeginOsc()
@@ -193,15 +194,14 @@ public sealed class LocalPromptTransformer
 
     private void CompleteOsc(ArrayBufferWriter<byte> output)
     {
-        var payload = Encoding.UTF8.GetString(_oscPayload.ToArray()).TrimEnd('\0');
-        var raw = _oscRaw.ToArray();
+        var payload = Encoding.UTF8.GetString(CollectionsMarshal.AsSpan(_oscPayload)).TrimEnd('\0');
+        HandleOsc(payload, CollectionsMarshal.AsSpan(_oscRaw), output);
         ResetOsc();
-        HandleOsc(payload, raw, output);
     }
 
     private void HandleOsc(
         string payload,
-        byte[] raw,
+        ReadOnlySpan<byte> raw,
         ArrayBufferWriter<byte> output)
     {
         if (TryReadPromptMarker(payload, out var marker))
@@ -230,7 +230,7 @@ public sealed class LocalPromptTransformer
                     }
                     else
                     {
-                        output.Write(_promptBytes.ToArray());
+                        output.Write(CollectionsMarshal.AsSpan(_promptBytes));
                     }
 
                     _promptBytes.Clear();
@@ -273,7 +273,7 @@ public sealed class LocalPromptTransformer
 
     private byte[] RenderPrompt()
     {
-        var width = MeasurePromptWidth(_promptBytes);
+        var width = MeasurePromptWidth(CollectionsMarshal.AsSpan(_promptBytes));
         if (width is < 1 or > 400)
         {
             return [];
@@ -294,7 +294,7 @@ public sealed class LocalPromptTransformer
         }
     }
 
-    private void WriteIfVisible(byte[] raw, ArrayBufferWriter<byte> output)
+    private void WriteIfVisible(ReadOnlySpan<byte> raw, ArrayBufferWriter<byte> output)
     {
         if (!_insidePrompt)
         {
@@ -306,7 +306,7 @@ public sealed class LocalPromptTransformer
     {
         if (_promptBytes.Count != 0)
         {
-            output.Write(_promptBytes.ToArray());
+            output.Write(CollectionsMarshal.AsSpan(_promptBytes));
             _promptBytes.Clear();
         }
 
@@ -386,14 +386,14 @@ public sealed class LocalPromptTransformer
         return true;
     }
 
-    private static int MeasurePromptWidth(IReadOnlyList<byte> bytes)
+    private static int MeasurePromptWidth(ReadOnlySpan<byte> bytes)
     {
-        if (bytes.Count == 0)
+        if (bytes.IsEmpty)
         {
             return 0;
         }
 
-        var text = Encoding.UTF8.GetString(bytes.ToArray());
+        var text = Encoding.UTF8.GetString(bytes);
         var cells = 0;
         var escape = false;
         var csi = false;

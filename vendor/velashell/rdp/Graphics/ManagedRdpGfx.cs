@@ -313,7 +313,8 @@ internal sealed class ManagedRdpGfx : IRdpGfxBackend
             Log($"RDP GFX surface codec 0x{codec:X4} ({CodecName(codec)}) first used on surface {id}");
         }
         _codecs.Decode(new GfxDecodeRequest(id, context, codec, format, rectangle.Left, rectangle.Top,
-            rectangle.Right, rectangle.Bottom, reader.Bytes((int)length).ToArray(), surface._pixels, surface._width, surface._height));
+            rectangle.Right, rectangle.Bottom, surface._pixels, surface._width, surface._height),
+            reader.Bytes((int)length));
         if (progressive) { _ = _contexts.Add((id, context)); }
         // AVC metadata may describe updates outside the wire command's bounding rectangle.
         surface._dirty = Rect.Union(surface._dirty, codec is 11 or 14 or 15 ? new(0, 0, surface._width, surface._height) : rectangle);
@@ -398,7 +399,16 @@ internal sealed class ManagedRdpGfx : IRdpGfxBackend
                 || (long)bottom - top + 1 > Framebuffer.MaxBitmapSide) { throw Error("Invalid monitor rectangle."); }
         }
         _ = reader.Bytes(reader.Remaining);
-        OutputWidth = width; OutputHeight = height; Output = AllocatePixels(width, height);
+        if (OutputWidth == width && OutputHeight == height)
+        {
+            // Reset must leave an opaque black desktop, even when reusing the storage.
+            Output.AsSpan().Clear();
+            SetOpaqueAlpha(Output);
+        }
+        else
+        {
+            OutputWidth = width; OutputHeight = height; Output = AllocatePixels(width, height);
+        }
         foreach (Surface surface in _surfaces.Values) { surface._dirty = new(0, 0, surface._width, surface._height); }
         _dirty = new(0, 0, width, height); _frameReady = true;
         Log($"graphics reset: {width}x{height}, monitors={monitors}");
@@ -521,8 +531,12 @@ internal sealed class ManagedRdpGfx : IRdpGfxBackend
     private static byte[] AllocatePixels(int width, int height)
     {
         byte[] pixels = new byte[width * height * 4];
-        for (int i = 3; i < pixels.Length; i += 4) { pixels[i] = 255; }
+        SetOpaqueAlpha(pixels);
         return pixels;
+    }
+    private static void SetOpaqueAlpha(byte[] pixels)
+    {
+        for (int i = 3; i < pixels.Length; i += 4) { pixels[i] = 255; }
     }
     private void Enqueue(byte[] response)
     {

@@ -7,6 +7,8 @@ internal sealed partial class RdpConnection
     private readonly Lock _surfaceGate = new();
     private bool _graphicsActive;
 
+    internal Lock GraphicsSurfaceGate => _surfaceGate;
+
     internal void ApplyGraphicsFrame(RdpGfxFrame frame)
     {
         frame.Validate();
@@ -14,21 +16,18 @@ internal sealed partial class RdpConnection
         {
             _graphicsActive = true;
             Framebuffer surface = Framebuffer;
-            if (surface.Width != frame.Width || surface.Height != frame.Height)
+            if (!ReferenceEquals(surface.Bgra, frame.Pixels))
             {
-                surface = new Framebuffer(frame.Width, frame.Height);
-                // A new UI surface needs all pixels, even if this update dirtied only a small region.
-                frame.X = frame.Y = 0;
-                frame.W = frame.Width;
-                frame.H = frame.Height;
-                surface.Blit(frame);
+                // The graphics channel holds this gate while decoding into the borrowed buffer.
+                surface = new Framebuffer(frame.Width, frame.Height, frame.Pixels, _surfaceGate);
                 Framebuffer = surface;
                 _orderSurface.Current = surface;
                 _width = frame.Width;
                 _height = frame.Height;
             }
-            else { surface.Blit(frame); }
+            else { surface.MarkGraphicsFrame(frame); }
         }
-        FrameUpdated?.Invoke();
     }
+
+    internal void PublishGraphicsFrame() => FrameUpdated?.Invoke();
 }

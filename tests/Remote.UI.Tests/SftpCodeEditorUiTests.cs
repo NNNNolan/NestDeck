@@ -141,7 +141,10 @@ public sealed class SftpCodeEditorUiTests
                 var cancel = await WaitForButtonAsync(window, Strings.Get("Cancel"));
                 Assert.IsFalse(closed);
                 await SftpFileActionUiTests.ClickAsync(window, cancel);
-                await WaitUntilAsync(() => !cancel.IsEffectivelyVisible, "Cancel did not dismiss the unsaved dialog.");
+                await WaitUntilAsync(
+                    () => !window.GetVisualDescendants().OfType<Button>().Any(button =>
+                        button.IsEffectivelyVisible && Equals(button.Content, Strings.Get("SftpEditorDiscard"))),
+                    "Cancel did not dismiss the unsaved dialog.");
                 Assert.IsTrue(window.HasChanges);
                 window.Close();
                 var discard = await WaitForButtonAsync(window, Strings.Get("SftpEditorDiscard"));

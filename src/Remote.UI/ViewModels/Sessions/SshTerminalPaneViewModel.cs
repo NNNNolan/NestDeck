@@ -429,7 +429,7 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
         _writeGate.Dispose();
     }
 
-    private void WriteOutput(byte[] data)
+    private void WriteOutput(ReadOnlySpan<byte> data)
     {
         if (Volatile.Read(ref _disposed) != 0)
         {
@@ -475,13 +475,13 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
                     return;
                 }
 
-                var chunk = buffer.AsSpan(0, read).ToArray();
-                Dispatcher.UIThread.Post(() =>
+                // Wait for the UI to consume this slice before reusing the pooled buffer.
+                await Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     if (version == Volatile.Read(ref _readVersion) &&
                         ReferenceEquals(handle, _handle))
                     {
-                        WriteOutput(chunk);
+                        WriteOutput(buffer.AsSpan(0, read));
                     }
                 }, DispatcherPriority.Background);
             }

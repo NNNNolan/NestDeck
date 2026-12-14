@@ -60,37 +60,6 @@
       </arc:GlassCard>
     </Border>
 
-    <Border x:Name="RdpFrameHud"
-            IsVisible="{Binding HasRemoteFrame}"
-            IsHitTestVisible="False"
-            Margin="16"
-            Padding="8,5"
-            HorizontalAlignment="Left"
-            VerticalAlignment="Bottom"
-            Background="{DynamicResource TerminalSurface}"
-            BorderBrush="{DynamicResource GlassEdge}"
-            BorderThickness="1"
-            CornerRadius="8">
-      <StackPanel Orientation="Horizontal"
-                  Spacing="6">
-        <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Monitor}"
-                      Size="12"
-                      Foreground="{DynamicResource Accent}" />
-        <TextBlock Text="{Binding FrameWidth}"
-                   FontFamily="{DynamicResource TerminalFontFamily}"
-                   FontSize="{DynamicResource UiFontSize10}"
-                   Foreground="{DynamicResource TerminalInk}" />
-        <TextBlock Text="×"
-                   FontFamily="{DynamicResource TerminalFontFamily}"
-                   FontSize="{DynamicResource UiFontSize10}"
-                   Foreground="{DynamicResource TerminalMuted}" />
-        <TextBlock Text="{Binding FrameHeight}"
-                   FontFamily="{DynamicResource TerminalFontFamily}"
-                   FontSize="{DynamicResource UiFontSize10}"
-                   Foreground="{DynamicResource TerminalInk}" />
-      </StackPanel>
-    </Border>
-
     <Border IsVisible="{Binding HasNotice}"
             MaxWidth="440"
             Margin="16"
@@ -130,7 +99,7 @@
             Background="{DynamicResource Raised}"
             BorderBrush="{DynamicResource GlassEdge}"
             BorderThickness="0,1,0,0">
-      <Grid ColumnDefinitions="Auto,Auto,*,Auto"
+      <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto"
             ColumnSpacing="7">
         <Grid Width="7"
               Height="7"
@@ -151,14 +120,37 @@
                    FontWeight="SemiBold"
                    Foreground="{DynamicResource Muted}"
                    VerticalAlignment="Center" />
-        <TextBlock Grid.Column="2"
+        <TextBlock Grid.Column="2" MaxWidth="320"
                    Text="{Binding Endpoint}"
                    FontFamily="{DynamicResource TerminalFontFamily}"
                    FontSize="{DynamicResource UiFontSize10}"
                    Foreground="{DynamicResource Ink}"
                    TextTrimming="CharacterEllipsis"
                    VerticalAlignment="Center" />
-        <TextBlock Grid.Column="3"
+        <StackPanel x:Name="RdpFrameHud"
+                    Grid.Column="3"
+                    Orientation="Horizontal"
+                    VerticalAlignment="Center"
+                    Margin="10,0,0,0"
+                    Spacing="6"
+                    IsVisible="{Binding HasRemoteFrame}">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Monitor}"
+                        Size="12"
+                        Foreground="{DynamicResource Accent}" />
+          <TextBlock Text="{Binding FrameWidth}"
+                     FontFamily="{DynamicResource TerminalFontFamily}"
+                     FontSize="{DynamicResource UiFontSize10}"
+                     Foreground="{DynamicResource Ink}" />
+          <TextBlock Text="×"
+                     FontFamily="{DynamicResource TerminalFontFamily}"
+                     FontSize="{DynamicResource UiFontSize10}"
+                     Foreground="{DynamicResource Muted}" />
+          <TextBlock Text="{Binding FrameHeight}"
+                     FontFamily="{DynamicResource TerminalFontFamily}"
+                     FontSize="{DynamicResource UiFontSize10}"
+                     Foreground="{DynamicResource Ink}" />
+        </StackPanel>
+        <TextBlock Grid.Column="4"
                    Text="{Binding StateLabel}"
                    FontSize="9"
                    Foreground="{DynamicResource Muted}"

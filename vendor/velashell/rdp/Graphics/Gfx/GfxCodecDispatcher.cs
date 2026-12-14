@@ -6,7 +6,7 @@ namespace VelaShell.Rdp.Graphics.Gfx;
 
 internal sealed record GfxDecodeRequest(
     ushort SurfaceId, uint ContextId, ushort CodecId, byte PixelFormat,
-    int Left, int Top, int Right, int Bottom, byte[] Data,
+    int Left, int Top, int Right, int Bottom,
     byte[] Destination, int SurfaceWidth, int SurfaceHeight);
 
 internal sealed class GfxCodecDispatcher : IDisposable
@@ -19,7 +19,7 @@ internal sealed class GfxCodecDispatcher : IDisposable
     private readonly Dictionary<ushort, GfxAvcCodec> _avc = [];
     private const int MaxContexts = 256;
 
-    internal void Decode(GfxDecodeRequest request)
+    internal void Decode(GfxDecodeRequest request, ReadOnlySpan<byte> data)
     {
         int width = request.Right - request.Left;
         int height = request.Bottom - request.Top;
@@ -58,22 +58,22 @@ internal sealed class GfxCodecDispatcher : IDisposable
                 });
                 _avc.Add(request.SurfaceId, codec);
             }
-            codec.Decode(request);
+            codec.Decode(request, data);
             return;
         }
         if (request.CodecId == 12)
         {
-            DecodeAlpha(request.Data, destination, width, height, stride);
+            DecodeAlpha(data, destination, width, height, stride);
             return;
         }
         if (request.CodecId == 0)
         {
-            if (request.Data.Length != (long)width * height * 4)
+            if (data.Length != (long)width * height * 4)
             {
                 throw new RdpProtocolException("Invalid GFX uncompressed bitmap length.");
             }
 
-            CopyRgb(request.Data, destination, width, height, stride);
+            CopyRgb(data, destination, width, height, stride);
             return;
         }
         if (request.CodecId == 10)
@@ -81,7 +81,7 @@ internal sealed class GfxCodecDispatcher : IDisposable
             byte[] pixels = ArrayPool<byte>.Shared.Rent(checked(width * height * 4));
             try
             {
-                Planar.Decompress(request.Data, pixels, width, height, bottomUp: false);
+                Planar.Decompress(data, pixels, width, height, bottomUp: false);
                 CopyRgb(pixels, destination, width, height, stride);
             }
             finally { ArrayPool<byte>.Shared.Return(pixels); }
@@ -109,10 +109,10 @@ internal sealed class GfxCodecDispatcher : IDisposable
                         CheckContextLimit();
                         _remoteFx.Add(key, remoteFx = new GfxRemoteFxCodec());
                     }
-                    remoteFx.Decode(request.Data, width, height, destination, stride);
+                    remoteFx.Decode(data, width, height, destination, stride);
                     break;
                 case 8:
-                    _clear.Decode(request.Data, width, height, destination, stride);
+                    _clear.Decode(data, width, height, destination, stride);
                     break;
                 case 9:
                     if (!_progressive.TryGetValue(key, out GfxProgressiveCodec? progressive))
@@ -125,7 +125,7 @@ internal sealed class GfxCodecDispatcher : IDisposable
 
                         _progressive.Add(key, progressive = new GfxProgressiveCodec(surface));
                     }
-                    progressive.Decode(request.Data, width, height, destination, stride);
+                    progressive.Decode(data, width, height, destination, stride);
                     break;
                 default:
                     throw new RdpProtocolException($"Unsupported GFX codec {request.CodecId}.");

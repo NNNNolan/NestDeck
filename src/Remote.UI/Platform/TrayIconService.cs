@@ -437,6 +437,14 @@ public sealed class TrayIconService : IDisposable
         return !_window.IsVisible;
     }
 
+    internal void HideOnStartup()
+    {
+        if (!TryHideMainWindow())
+        {
+            RestoreMainWindow();
+        }
+    }
+
     private void HideToTray()
     {
         if (!_window.IsVisible ||
@@ -494,6 +502,9 @@ public sealed class TrayIconService : IDisposable
         CloseMenu();
         var restoreHiddenWindow = _hiddenToTray;
         _hiddenToTray = false;
+        _window.Opacity = 1;
+        _window.ShowActivated = true;
+        _window.ShowInTaskbar = true;
         if (!_window.IsVisible)
         {
             _window.Show();

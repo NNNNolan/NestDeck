@@ -26,9 +26,8 @@ internal sealed class GfxAvcCodec
         });
     }
 
-    internal void Decode(GfxDecodeRequest request)
+    internal void Decode(GfxDecodeRequest request, ReadOnlySpan<byte> data)
     {
-        ReadOnlySpan<byte> data = request.Data;
         if (request.CodecId == 11)
         {
             GfxAvcRectangle[] rectangles = ReadMetadata(ref data);

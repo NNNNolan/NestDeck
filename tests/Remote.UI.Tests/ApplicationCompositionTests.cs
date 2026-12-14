@@ -1,4 +1,5 @@
 using System.Globalization;
+using Avalonia.Automation;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Data.Sqlite;
@@ -84,10 +85,10 @@ public sealed class ApplicationCompositionTests
                     CultureInfo.GetCultureInfo("zh-Hans"));
                 await WaitUntilAsync(
                     () => window.GetVisualDescendants()
-                        .OfType<Avalonia.Controls.TextBlock>()
-                        .Any(block =>
-                            block.IsEffectivelyVisible &&
-                            block.Text == expected),
+                        .OfType<Avalonia.Controls.Control>()
+                        .Any(control =>
+                            control.IsEffectivelyVisible &&
+                            AutomationProperties.GetName(control) == expected),
                     "The workspace did not load with the saved language.");
 
                 window.Close();

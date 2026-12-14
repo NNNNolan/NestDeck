@@ -46,6 +46,7 @@ internal interface IStartupEntryStore
 
 public sealed class LaunchAtLoginService : ILaunchAtLoginService
 {
+    internal const string HiddenStartupArgument = "--start-hidden";
     private readonly IStartupEntryStore _store;
     private readonly string _executablePath;
     private readonly Func<string, string> _formatCommand;
@@ -123,15 +124,34 @@ public sealed class LaunchAtLoginService : ILaunchAtLoginService
                     "The startup entry does not contain a command.");
             }
 
-            if (!string.Equals(
-                    entry.Command.Trim(),
-                    _expectedCommand,
-                    OperatingSystem.IsWindows()
-                        ? StringComparison.OrdinalIgnoreCase
-                        : StringComparison.Ordinal))
+            var comparison = OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+            if (!string.Equals(entry.Command.Trim(), _expectedCommand, comparison))
             {
-                return new LaunchAtLoginStatus(
-                    LaunchAtLoginState.NotRegistered);
+                var suffix = " " + HiddenStartupArgument;
+                if (!_expectedCommand.EndsWith(suffix, StringComparison.Ordinal) ||
+                    !string.Equals(entry.Command.Trim(), _expectedCommand[..^suffix.Length], comparison))
+                {
+                    return new LaunchAtLoginStatus(LaunchAtLoginState.NotRegistered);
+                }
+
+                // Upgrade only an enabled entry for this executable. Disabled entries returned above.
+                _store.Write(_expectedCommand);
+                var upgraded = _store.Read();
+                if (!upgraded.Exists || !string.Equals(upgraded.Command?.Trim(), _expectedCommand, comparison))
+                {
+                    return new LaunchAtLoginStatus(LaunchAtLoginState.Unavailable,
+                        "The upgraded startup entry could not be read after it was written.");
+                }
+
+                return upgraded.Approval switch
+                {
+                    StartupApprovalState.Disabled => new(LaunchAtLoginState.DisabledBySystem),
+                    StartupApprovalState.Unknown => new(LaunchAtLoginState.Unavailable,
+                        "The system startup approval state is unknown."),
+                    _ => new(LaunchAtLoginState.Enabled)
+                };
             }
 
             return new LaunchAtLoginStatus(LaunchAtLoginState.Enabled);
@@ -193,7 +213,7 @@ public sealed class LaunchAtLoginService : ILaunchAtLoginService
                 "The application path cannot be used in the startup entry.");
         }
 
-        return $"\"{fullPath}\"";
+        return $"\"{fullPath}\" {HiddenStartupArgument}";
     }
 
     internal static string FormatDesktopExec(string executablePath)
@@ -217,7 +237,7 @@ public sealed class LaunchAtLoginService : ILaunchAtLoginService
         var encoded = escaped
             .Replace("\\", "\\\\", StringComparison.Ordinal)
             .Replace("\t", "\\t", StringComparison.Ordinal);
-        return $"\"{encoded}\"";
+        return $"\"{encoded}\" {HiddenStartupArgument}";
     }
 
     private static bool IsPlatformFailure(Exception exception)

@@ -1,14 +1,10 @@
 <arc:ArcWindow xmlns="https://github.com/avaloniaui"
                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
-               xmlns:ai="using:Remote.UI.Views.Ai"
                xmlns:hosts="using:Remote.UI.Views.Hosts"
-               xmlns:logs="using:Remote.UI.Views.EventLogs"
                xmlns:res="using:Remote.UI.Resources"
                xmlns:sessions="using:Remote.UI.Views.Sessions"
                xmlns:sessionsVm="using:Remote.UI.ViewModels.Sessions"
-               xmlns:sftp="using:Remote.UI.Views.Sftp"
-               xmlns:settings="using:Remote.UI.Views.Settings"
                xmlns:transfers="using:Remote.UI.Views.Transfers"
                xmlns:vm="using:Remote.UI.ViewModels.Workspace"
                x:Class="Remote.UI.Views.Workspace.WorkspaceWindow"
@@ -491,16 +487,9 @@
           <sessions:RdpSessionView x:Name="RdpSessionHost"
                                    DataContext="{Binding SelectedRdpSession}" />
         </Grid>
-        <Grid IsVisible="{Binding IsSftpVisible}">
-          <sftp:SftpBrowserView DataContext="{Binding SftpBrowser}" />
-        </Grid>
-        <Grid IsVisible="{Binding IsLogsVisible}">
-          <logs:EventLogView DataContext="{Binding EventLog}" />
-        </Grid>
-        <Grid IsVisible="{Binding IsSettingsVisible}">
-          <settings:SettingsView x:Name="SettingsPage"
-                                 DataContext="{Binding Appearance}" />
-        </Grid>
+        <Border x:Name="SftpHost" IsVisible="{Binding IsSftpVisible}" />
+        <Border x:Name="LogsHost" IsVisible="{Binding IsLogsVisible}" />
+        <Border x:Name="SettingsHost" IsVisible="{Binding IsSettingsVisible}" />
         <sessions:SshConnectionInteractionView
             DataContext="{Binding TransferInteraction}" />
       </Grid>
@@ -512,12 +501,7 @@
             ClipToBounds="True"
             BorderBrush="{DynamicResource Line}"
             BorderThickness="1,0,0,0"
-            Background="{DynamicResource HostPanel}">
-      <ai:AiAssistantView x:Name="AssistantPanel"
-                          Width="315"
-                          DataContext="{Binding Assistant}"
-                          AutomationProperties.Name="{res:Loc Key=AssistantTitle}" />
-    </Border>
+            Background="{DynamicResource HostPanel}" />
 
     <Grid x:Name="RdpFullscreenOverlay"
           Grid.ColumnSpan="3"
@@ -663,8 +647,7 @@
                 ScrimBrush="#36112132"
                 CloseButtonName="{res:Loc Key=Close}"
                 Closed="OnAiSettingsDialogClosed">
-      <settings:SettingsView x:Name="AiSettingsDialogContent"
-                             DataContext="{Binding Appearance}" />
+      <Border x:Name="AiSettingsHost" />
     </arc:Dialog>
   </Grid>
 </arc:ArcWindow>

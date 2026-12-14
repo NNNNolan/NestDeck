@@ -18,16 +18,31 @@ internal sealed partial class Framebuffer
     /// <summary>Largest bitmap side accepted from the wire (the desktop itself is capped at 8192).</summary>
     internal const int MaxBitmapSide = 8192;
 
-    private readonly Lock _gate = new();
+    private readonly Lock _gate;
     private int _dirtyLeft, _dirtyTop, _dirtyRight, _dirtyBottom;   // exclusive right/bottom; empty when right <= left
     private RdpFrameRegion _previousPresented;
 
     internal Framebuffer(int width, int height)
     {
+        _gate = new();
         Width = width;
         Height = height;
         Bgra = new byte[checked(width * height * 4)];
         MemoryMarshal.Cast<byte, uint>(Bgra.AsSpan()).Fill(0xFF000000);
+        MarkAllDirty();
+    }
+
+    internal Framebuffer(int width, int height, byte[] pixels, Lock gate)
+    {
+        if (pixels.Length != checked(width * height * 4))
+        {
+            throw new ArgumentException("Pixel buffer does not match the desktop size.", nameof(pixels));
+        }
+
+        _gate = gate;
+        Width = width;
+        Height = height;
+        Bgra = pixels;
         MarkAllDirty();
     }
 
@@ -155,6 +170,22 @@ internal sealed partial class Framebuffer
                 ReadOnlySpan<byte> source = frame.Pixels.AsSpan(row * frame.Stride + frame.X * 4, frame.W * 4);
                 source.CopyTo(Bgra.AsSpan((row * Width + frame.X) * 4, frame.W * 4));
             }
+            Union(frame.X, frame.Y, frame.X + frame.W, frame.Y + frame.H);
+        }
+    }
+
+    internal void MarkGraphicsFrame(RdpGfxFrame frame)
+    {
+        frame.Validate();
+        if (!ReferenceEquals(frame.Pixels, Bgra) || frame.Width != Width || frame.Height != Height || frame.Stride != Width * 4)
+        {
+            throw new RdpProtocolException("RDP graphics frame does not share the framebuffer storage.");
+        }
+
+        if (frame.W == 0 || frame.H == 0) { return; }
+
+        lock (_gate)
+        {
             Union(frame.X, frame.Y, frame.X + frame.W, frame.Y + frame.H);
         }
     }

@@ -1088,6 +1088,13 @@ public sealed partial class RdpSession : IAsyncDisposable
             return;
         }
 
+        // MS-RDPBCGR DISCONNECTED_BY_USER and LOGOFF_BY_USER are normal session endings.
+        if (cause is RdpDisconnectException { ErrorInfo: 0x0B or 0x0C })
+        {
+            CompleteTerminal(RdpSessionState.Disconnected, RdpCancelReason.User);
+            return;
+        }
+
         var state = cause is null or RdpDisconnectException
             ? RdpSessionState.Disconnected
             : RdpSessionState.Failed;
@@ -1120,7 +1127,6 @@ public sealed partial class RdpSession : IAsyncDisposable
             connect = _connectCancellation;
             input = _inputCancellation;
             startTask = _startTask;
-            managed = _managed;
             CancelClipboardLocked(RdpClipboardStatus.Cancelled);
         }
 
@@ -1176,10 +1182,21 @@ public sealed partial class RdpSession : IAsyncDisposable
             }
         }
 
+        // Startup can release a rejected session itself. Take ownership only after it finishes.
+        lock (_gate)
+        {
+            managed = _managed;
+            _managed = null;
+            _managedAbort = null;
+            _supportsFileClipboard = null;
+        }
+
         if (managed is not null)
         {
             try
             {
+                managed.FrameAvailable -= OnFrameAvailable;
+                managed.Disconnected -= OnManagedDisconnected;
                 await managed.DisposeAsync().ConfigureAwait(false);
             }
             catch (Exception exception)
@@ -1206,13 +1223,7 @@ public sealed partial class RdpSession : IAsyncDisposable
                 _completion.TrySetResult(terminal);
             }
 
-            if (_frameBuffer is not null)
-            {
-                CryptographicOperations.ZeroMemory(_frameBuffer);
-                _frameBuffer = null;
-            }
-
-            _latestFrame = null;
+            ClearFrameLocked();
         }
 
         ClearSecrets();
@@ -1316,6 +1327,17 @@ public sealed partial class RdpSession : IAsyncDisposable
         return null;
     }
 
+    private void ClearFrameLocked()
+    {
+        if (_frameBuffer is not null)
+        {
+            CryptographicOperations.ZeroMemory(_frameBuffer);
+            _frameBuffer = null;
+        }
+
+        _latestFrame = null;
+    }
+
     private void CompleteTerminal(
         RdpSessionState state,
         RdpCancelReason reason,
@@ -1337,6 +1359,7 @@ public sealed partial class RdpSession : IAsyncDisposable
                 };
                 _terminal = terminal;
                 _state = state;
+                ClearFrameLocked();
                 _completion.TrySetResult(terminal);
             }
         }

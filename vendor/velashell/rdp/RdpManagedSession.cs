@@ -452,7 +452,9 @@ public sealed partial class RdpManagedSession : IRdpSession, IRdpPointerSource, 
             };
             if (backend is not null)
             {
-                session._graphics = new RdpGfxChannel(backend, session.Connection.ApplyGraphicsFrame, session.FailGraphics, session._stop.Token);
+                session._graphics = new RdpGfxChannel(backend, session.Connection.ApplyGraphicsFrame, session.Connection.PublishGraphicsFrame,
+                    session.FailGraphics, session._stop.Token,
+                    session.Connection.GraphicsSurfaceGate);
             }
         }
         catch

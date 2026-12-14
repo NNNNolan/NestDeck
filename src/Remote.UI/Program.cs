@@ -17,15 +17,18 @@ internal static class Program
             return AotSmokeTest.Run();
         }
 
+        var startHidden = args.Contains(LaunchAtLoginService.HiddenStartupArgument, StringComparer.Ordinal);
         return SingleInstance.Run(SingleInstance.UserEndpoint(), instance =>
-            BuildAvaloniaApp(instance).StartWithClassicDesktopLifetime(args, ShutdownMode.OnMainWindowClose));
+            BuildAvaloniaApp(instance, startHidden).StartWithClassicDesktopLifetime(args, ShutdownMode.OnMainWindowClose),
+            activateExisting: !startHidden);
     }
 
     public static AppBuilder BuildAvaloniaApp() => BuildAvaloniaApp(null);
 
-    private static AppBuilder BuildAvaloniaApp(SingleInstance? instance)
+    private static AppBuilder BuildAvaloniaApp(SingleInstance? instance, bool startHidden = false)
     {
-        var builder = AppBuilder.Configure(() => new App { Instance = instance })
+        var builder = AppBuilder.Configure(() => new App { Instance = instance, StartHidden = startHidden })
+            .With(ApplicationFonts.CreateOptions())
             .UsePlatformDetect();
 
         if (OperatingSystem.IsWindows())

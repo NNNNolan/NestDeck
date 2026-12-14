@@ -20,6 +20,7 @@ public sealed partial class App : Application
     private Task<bool>? _disposeTask;
 
     internal SingleInstance? Instance { get; init; }
+    internal bool StartHidden { get; init; }
 
     public override void Initialize()
     {
@@ -59,6 +60,13 @@ public sealed partial class App : Application
             appearance.ApplyStartupLanguage();
             appearance.ApplySaved();
             var mainWindow = _services.GetRequiredService<WorkspaceWindow>();
+            if (StartHidden)
+            {
+                mainWindow.Opacity = 0;
+                mainWindow.ShowActivated = false;
+                mainWindow.ShowInTaskbar = false;
+                mainWindow.WindowState = WindowState.Minimized;
+            }
             mainWindow.ApplicationServicesDisposer = DisposeServicesAsync;
             var trayIcon = _services.GetRequiredService<TrayIconService>();
             var launcherHotkey =
@@ -73,6 +81,10 @@ public sealed partial class App : Application
                     Dispatcher.UIThread.Post(mainWindow.ShowQuickLauncher);
                 launcherHotkey.ApplySaved(appearance.LauncherShortcutText);
                 trayIcon.Start();
+                if (StartHidden)
+                {
+                    trayIcon.HideOnStartup();
+                }
                 Instance?.StartListening(async token => await Dispatcher.UIThread.InvokeAsync(
                     trayIcon.RestoreMainWindow, DispatcherPriority.Input, token));
             }

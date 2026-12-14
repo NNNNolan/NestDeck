@@ -14,7 +14,11 @@ using Remote.UI.Styles;
 using Remote.UI.ViewModels.Sessions;
 using Remote.UI.ViewModels.Settings;
 using Remote.UI.ViewModels.Workspace;
+using Remote.UI.Views.Ai;
+using Remote.UI.Views.EventLogs;
 using Remote.UI.Views.Launcher;
+using Remote.UI.Views.Settings;
+using Remote.UI.Views.Sftp;
 using Remote.UI.Views.Sessions;
 using TKCode.Arc;
 using TKCode.Arc.DesignTokens;
@@ -114,6 +118,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         _launcherHotkey = launcherHotkey;
         _closeBehaviorStore = closeBehaviorStore;
         DataContext = viewModel;
+        LoadVisiblePages();
         ClosingBehavior = WindowClosingBehavior.OwnerWindowOnly;
         Palette.AttachWindow(this, workspace: true);
         _rdpViewport = RdpSessionHost.ViewportControl;
@@ -267,7 +272,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         TitleBarActions.Measure(Size.Infinity);
         HostSidebarToggle.Measure(Size.Infinity);
         var windowWidth = Bounds.Width > 0 ? Bounds.Width : Width;
-        AssistantPanel.Width = windowWidth <= 1300 ? 283 : 315;
+        AssistantDock.Width = windowWidth <= 1300 ? 283 : 315;
         SessionTabs.MaxWidth = Math.Max(
             200,
             windowWidth - 220 - HostSidebarToggle.DesiredSize.Width - TitleBarActions.DesiredSize.Width);
@@ -938,10 +943,42 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         }
     }
 
+    private void LoadVisiblePages()
+    {
+        if (_viewModel.IsSftpVisible)
+        {
+            SftpHost.Child ??= new SftpBrowserView { DataContext = _viewModel.SftpBrowser };
+        }
+
+        if (_viewModel.IsLogsVisible)
+        {
+            LogsHost.Child ??= new EventLogView { DataContext = _viewModel.EventLog };
+        }
+
+        if (_viewModel.IsSettingsVisible)
+        {
+            SettingsHost.Child ??= new SettingsView { Name = "SettingsPage", DataContext = _viewModel.Appearance };
+        }
+
+        if (_viewModel.IsAssistantOpen && AssistantDock.Child is null)
+        {
+            var panel = new AiAssistantView { Name = "AssistantPanel", DataContext = _viewModel.Assistant };
+            AssistantDock.Child = panel;
+        }
+    }
+
     private void OnWorkspacePropertyChanged(
         object? sender,
         PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(WorkspaceViewModel.IsSftpVisible) or
+            nameof(WorkspaceViewModel.IsLogsVisible) or
+            nameof(WorkspaceViewModel.IsSettingsVisible) or
+            nameof(WorkspaceViewModel.IsAssistantOpen))
+        {
+            LoadVisiblePages();
+        }
+
         if (_rdpFullscreenSession is not null &&
             (e.PropertyName == nameof(WorkspaceViewModel.SelectedTab) ||
              e.PropertyName == nameof(WorkspaceViewModel.IsRdpSessionVisible)) &&
@@ -998,7 +1035,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
             _viewModel.IsAssistantOpen)
         {
             Dispatcher.UIThread.Post(
-                AssistantPanel.FocusComposer,
+                ((AiAssistantView)AssistantDock.Child!).FocusComposer,
                 DispatcherPriority.Loaded);
         }
     }
@@ -1049,9 +1086,14 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
             return;
         }
 
+        var content = (SettingsView)(AiSettingsHost.Child ??= new SettingsView
+        {
+            Name = "AiSettingsDialogContent",
+            DataContext = _viewModel.Appearance
+        });
         if (AiSettingsDialog.IsOpen)
         {
-            AiSettingsDialogContent.ShowAiTabInDialog();
+            content.ShowAiTabInDialog();
             return;
         }
 
@@ -1059,7 +1101,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         _aiSettingsDialogEditing = true;
         SubscribeAiSettingsDialog(_viewModel.Appearance.Ai);
         AiSettingsDialog.IsOpen = true;
-        AiSettingsDialogContent.ShowAiTabInDialog();
+        content.ShowAiTabInDialog();
     }
 
     private void SubscribeAiSettingsDialog(AiSettingsViewModel? settings)
@@ -1103,7 +1145,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
 
         if (_viewModel.IsAssistantOpen)
         {
-            AssistantPanel.FocusComposer();
+            ((AiAssistantView)AssistantDock.Child!).FocusComposer();
         }
     }
 

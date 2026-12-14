@@ -37,6 +37,8 @@ public sealed class SingleInstanceTests
             Assert.AreEqual(1, Volatile.Read(ref restored));
             Assert.AreEqual(0, await Task.Run(() => SingleInstance.Run(endpoint, _ => -1)).WaitAsync(timeout));
             Assert.AreEqual(2, Volatile.Read(ref restored));
+            Assert.AreEqual(0, await Task.Run(() => SingleInstance.Run(endpoint, _ => -1, activateExisting: false)).WaitAsync(timeout));
+            Assert.AreEqual(2, Volatile.Read(ref restored), "Automatic startup must not show an existing window.");
         }
         finally
         {

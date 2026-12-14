@@ -36,7 +36,7 @@ internal sealed class SingleInstance : IDisposable
         return "Remote.UI-" + Convert.ToHexString(hash.AsSpan(0, 16));
     }
 
-    internal static int Run(string endpoint, Func<SingleInstance, int> startDesktop)
+    internal static int Run(string endpoint, Func<SingleInstance, int> startDesktop, bool activateExisting = true)
     {
         // Keep ownership on the desktop thread until the application has finished shutting down.
         using var owner = new Mutex(false, endpoint, new NamedWaitHandleOptions
@@ -62,7 +62,7 @@ internal sealed class SingleInstance : IDisposable
                 }
             }
 
-            if (TryNotifyAsync(pipeName, timeout.Token).GetAwaiter().GetResult())
+            if (!activateExisting || TryNotifyAsync(pipeName, timeout.Token).GetAwaiter().GetResult())
             {
                 return 0;
             }

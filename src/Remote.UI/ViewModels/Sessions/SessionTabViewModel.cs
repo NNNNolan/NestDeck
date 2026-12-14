@@ -30,6 +30,8 @@ public abstract class SessionTabViewModel : LocalizedObservableObject, IAsyncDis
 
     internal abstract void SetSelected(bool selected);
 
+    internal virtual ValueTask CloseByUserAsync() => DisposeAsync();
+
     public abstract ValueTask DisposeAsync();
 
     protected void NotifyCloseRequested()

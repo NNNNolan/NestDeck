@@ -525,7 +525,7 @@ internal sealed class SshMonitorSampler
         var elapsedSeconds = _networkBaseline is null
             ? 0d
             : _timeProvider
-                .GetElapsedTime(_networkBaseline.Timestamp, timestamp)
+                .GetElapsedTime(_networkBaseline.Value.Timestamp, timestamp)
                 .TotalSeconds;
         var interfaces = currentCounters
             .OrderBy(static pair => pair.Key, StringComparer.Ordinal)
@@ -797,7 +797,7 @@ internal sealed class SshMonitorSampler
 
     private readonly record struct NetworkCounters(ulong Received, ulong Transmitted);
 
-    private sealed record NetworkBaseline(
+    private readonly record struct NetworkBaseline(
         long Timestamp,
         IReadOnlyDictionary<string, NetworkCounters> Counters);
 

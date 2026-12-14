@@ -194,8 +194,14 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
         }
     }
 
-    public IReadOnlyList<AppearanceFont> UiFontChoices { get; private set; } = [];
-    public IReadOnlyList<AppearanceFont> TerminalFontChoices { get; private set; } = [];
+    private IReadOnlyList<AppearanceFont>? _uiFontChoices;
+    private IReadOnlyList<AppearanceFont>? _terminalFontChoices;
+
+    public IReadOnlyList<AppearanceFont> UiFontChoices =>
+        _uiFontChoices ??= AppearanceFonts.Current.Choices(_saved.UiFontFamily, terminal: false);
+
+    public IReadOnlyList<AppearanceFont> TerminalFontChoices =>
+        _terminalFontChoices ??= AppearanceFonts.Current.Choices(_saved.TerminalFontFamily, terminal: true);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasChanges))]
@@ -874,14 +880,12 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
     private void RestoreFontFields()
     {
         var fonts = AppearanceFonts.Current;
-        UiFontChoices = fonts.Choices(_saved.UiFontFamily, terminal: false);
-        TerminalFontChoices = fonts.Choices(_saved.TerminalFontFamily, terminal: true);
+        _uiFontChoices = null;
+        _terminalFontChoices = null;
         OnPropertyChanged(nameof(UiFontChoices));
         OnPropertyChanged(nameof(TerminalFontChoices));
-        SelectedUiFont = UiFontChoices.First(font =>
-            string.Equals(font.Name, _saved.UiFontFamily, StringComparison.OrdinalIgnoreCase));
-        SelectedTerminalFont = TerminalFontChoices.First(font =>
-            string.Equals(font.Name, _saved.TerminalFontFamily, StringComparison.OrdinalIgnoreCase));
+        SelectedUiFont = new(_saved.UiFontFamily, fonts.Resolve(_saved.UiFontFamily, terminal: false));
+        SelectedTerminalFont = new(_saved.TerminalFontFamily, fonts.Resolve(_saved.TerminalFontFamily, terminal: true));
         UiFontSize = _saved.UiFontSize;
         TerminalFontSize = _saved.TerminalFontSize;
     }

@@ -110,6 +110,66 @@ public sealed class TrayIconUiTests
     }
 
     [TestMethod]
+    public async Task AutomaticStartup_HidesWithoutShowingAndRestoresFromTray()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("The tray icon lifecycle is only available on Windows.");
+        }
+
+        await RunWorkspaceAsync(async window =>
+        {
+            window.Opacity = 0;
+            window.ShowActivated = false;
+            window.ShowInTaskbar = false;
+            window.WindowState = WindowState.Minimized;
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            using var service = new TrayIconService(window, () => true);
+            service.Start();
+            await service.Initialized;
+            service.HideOnStartup();
+
+            Assert.IsFalse(window.IsVisible);
+            Assert.AreEqual(0d, window.Opacity);
+            Assert.IsFalse(window.ShowInTaskbar);
+            Assert.IsTrue(service.HasTrayIcon);
+            Assert.IsTrue(service.RestoreMainWindow());
+            Assert.IsTrue(window.IsVisible);
+            Assert.AreEqual(1d, window.Opacity);
+            Assert.IsTrue(window.ShowActivated);
+            Assert.IsTrue(window.ShowInTaskbar);
+            Assert.AreEqual(WindowState.Normal, window.WindowState);
+        });
+    }
+
+    [TestMethod]
+    public async Task AutomaticStartup_TrayFailureRestoresVisibleWindow()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("The tray icon lifecycle is only available on Windows.");
+        }
+
+        await RunWorkspaceAsync(async window =>
+        {
+            window.Opacity = 0;
+            window.ShowActivated = false;
+            window.ShowInTaskbar = false;
+            using var service = new TrayIconService(window, () => false);
+            service.Start();
+            await service.Initialized;
+            service.HideOnStartup();
+
+            Assert.IsTrue(window.IsVisible);
+            Assert.AreEqual(1d, window.Opacity);
+            Assert.IsTrue(window.ShowActivated);
+            Assert.IsTrue(window.ShowInTaskbar);
+            Assert.IsNotNull(service.Failure);
+        });
+    }
+
+    [TestMethod]
     public async Task HiddenWorkspace_RestoresOnlyOnDoubleClickOrShowMenu()
     {
         if (!OperatingSystem.IsWindows())

@@ -86,6 +86,8 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
         }
     }
 
+    internal Action? ConnectionReleased { get; init; }
+
     public RdpConnectionInteractionViewModel Interaction { get; }
 
     public RdpFrameInfo? LatestFrame => _connection?.LatestFrame;
@@ -704,11 +706,9 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
         }
     }
 
-    public override async ValueTask DisposeAsync()
-    {
-        var task = GetOrStartDispose();
-        await task.ConfigureAwait(false);
-    }
+    internal override ValueTask CloseByUserAsync() => new(GetOrStartDispose(RdpCancelReason.User));
+
+    public override ValueTask DisposeAsync() => new(GetOrStartDispose(RdpCancelReason.Shutdown));
 
     protected override void RefreshLocalizedProperties()
     {
@@ -746,13 +746,8 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
             return;
         }
 
-        try
+        if (!await TryDisposeConnectionAsync())
         {
-            await DisposeConnectionAsync().ConfigureAwait(true);
-        }
-        catch (Exception)
-        {
-            PresentCleanupNotice();
             return;
         }
 
@@ -963,6 +958,7 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
                  RdpSessionState.Cancelled)
         {
             ClearRemoteFrame();
+            _ = TryDisposeConnectionAsync();
         }
     }
 
@@ -1178,7 +1174,21 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
         });
     }
 
-    private async Task DisposeConnectionAsync()
+    private async Task<bool> TryDisposeConnectionAsync()
+    {
+        try
+        {
+            await DisposeConnectionAsync().ConfigureAwait(true);
+            return true;
+        }
+        catch (Exception)
+        {
+            PresentCleanupNotice();
+            return false;
+        }
+    }
+
+    private async Task DisposeConnectionAsync(RdpCancelReason reason = RdpCancelReason.Shutdown)
     {
         await _connectionDisposeGate.WaitAsync().ConfigureAwait(false);
         try
@@ -1199,7 +1209,7 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
             {
                 try
                 {
-                    connection.Cancel(RdpCancelReason.Shutdown);
+                    connection.Cancel(reason);
                 }
                 catch (Exception)
                 {
@@ -1218,6 +1228,11 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
                     _attempt = null;
                     attempt.Dispose();
                 }
+
+                if (Volatile.Read(ref _recordedConnected) != 0 && ConnectionReleased is { } released)
+                {
+                    Dispatcher.UIThread.Post(released, DispatcherPriority.Background);
+                }
             }
         }
         finally
@@ -1233,7 +1248,7 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
                !ReferenceEquals(_attempt, attempt);
     }
 
-    private Task GetOrStartDispose()
+    private Task GetOrStartDispose(RdpCancelReason reason)
     {
         lock (_disposeLock)
         {
@@ -1246,11 +1261,11 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
                 _disposeTask = null;
             }
 
-            return _disposeTask ??= DisposeCoreAsync();
+            return _disposeTask ??= DisposeCoreAsync(reason);
         }
     }
 
-    private async Task DisposeCoreAsync()
+    private async Task DisposeCoreAsync(RdpCancelReason reason)
     {
         Interlocked.Exchange(ref _disposed, 1);
         Interlocked.Increment(ref _framePresentationGeneration);
@@ -1295,7 +1310,7 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
 
         try
         {
-            await DisposeConnectionAsync().ConfigureAwait(false);
+            await DisposeConnectionAsync(reason).ConfigureAwait(false);
         }
         catch (Exception exception)
         {

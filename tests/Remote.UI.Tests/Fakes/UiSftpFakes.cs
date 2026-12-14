@@ -841,12 +841,7 @@ internal sealed class UiSftpDirectorySession :
         lock (_gate)
         {
             _fileContents[path] = contents;
-            _entriesByPath[path] = new FileEntry(
-                path,
-                FilePathRules.GetFileName(path, FilePathStyle.Posix),
-                FileEntryKind.File,
-                contents.Length,
-                DateTimeOffset.UnixEpoch);
+            PutEntryLocked(_entriesByPath[path] with { Size = contents.Length });
         }
     }
 

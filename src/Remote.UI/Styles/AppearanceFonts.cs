@@ -1,5 +1,3 @@
-using System.Buffers.Binary;
-using System.Runtime.InteropServices;
 using Avalonia.Media;
 using Remote.UI.Models.Settings;
 using Remote.UI.Resources;
@@ -24,48 +22,64 @@ internal sealed class AppearanceFonts
     private static readonly string[] PreferredTerminalFonts =
         ["Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Liberation Mono", "Courier New"];
     private static readonly Lazy<AppearanceFonts> Catalog = new(() => new(FontManager.Current));
-    private static readonly byte[] PostTablePitch = GC.AllocateArray<byte>(4, pinned: true);
 
-    private readonly FontFamily[] _installed;
-    private readonly FontFamily[] _monospace;
+    private readonly FontManager _manager;
+    private readonly Lazy<(FontFamily[] Ui, FontFamily[] Terminal)> _choices;
 
     private AppearanceFonts(FontManager manager)
     {
-        var installed = manager.SystemFonts
+        _manager = manager;
+        _choices = new(LoadChoices);
+        DefaultUi = manager.DefaultFontFamily;
+        DefaultTerminal = PreferredTerminalFonts
+            .Select(name => FindAvailable(name, terminal: true))
+            .FirstOrDefault(font => font is not null)
+            ?? _choices.Value.Terminal.FirstOrDefault()
+            ?? DefaultUi;
+    }
+
+    private (FontFamily[] Ui, FontFamily[] Terminal) LoadChoices()
+    {
+        var installed = _manager.SystemFonts
             .Where(font => AppearancePreferences.IsValidFontFamilyName(font.Name))
             .DistinctBy(font => font.Name, StringComparer.OrdinalIgnoreCase)
             .OrderBy(font => font.Name, StringComparer.CurrentCultureIgnoreCase)
             .Select(font => (Font: font, IsFixedPitch: IsFixedPitch(font.Name)))
             .Where(font => font.IsFixedPitch.HasValue)
             .ToArray();
-        _installed = installed.Select(font => font.Font).ToArray();
-        _monospace = installed
-            .Where(font => font.IsFixedPitch is true)
-            .Select(font => font.Font)
-            .ToArray();
-        DefaultUi = manager.DefaultFontFamily;
-        DefaultTerminal = PreferredTerminalFonts
-            .Select(name => Find(_monospace, name))
-            .FirstOrDefault(font => font is not null)
-            ?? _monospace.FirstOrDefault()
-            ?? DefaultUi;
+        return (installed.Select(font => font.Font).ToArray(),
+            installed.Where(font => font.IsFixedPitch is true).Select(font => font.Font).ToArray());
     }
 
-    private static bool? IsFixedPitch(string familyName)
+    private FontFamily? FindAvailable(string name, bool terminal)
     {
-        var typeface = SkiaSharp.SKFontManager.Default.MatchFamily(familyName);
+        if (_choices.IsValueCreated)
+        {
+            return Find(terminal ? _choices.Value.Terminal : _choices.Value.Ui, name);
+        }
+
+        var font = Find(_manager.SystemFonts, name);
+        if (font is null || !AppearancePreferences.IsValidFontFamilyName(font.Name))
+        {
+            return null;
+        }
+
+        var fixedPitch = IsFixedPitch(font.Name);
+        return fixedPitch.HasValue && (!terminal || fixedPitch.Value) ? font : null;
+    }
+
+    private static unsafe bool? IsFixedPitch(string familyName)
+    {
+        using var typeface = SkiaSharp.SKFontManager.Default.MatchFamily(familyName);
         if (typeface is null)
         {
             return null;
         }
 
         const uint postTable = 0x706F7374;
-        return typeface.TryGetTableData(
-                   postTable,
-                   offset: 12,
-                   length: PostTablePitch.Length,
-                   Marshal.UnsafeAddrOfPinnedArrayElement(PostTablePitch, 0)) &&
-               BinaryPrimitives.ReadUInt32BigEndian(PostTablePitch) != 0;
+        uint pitch;
+        return typeface.TryGetTableData(postTable, 12, sizeof(uint), (IntPtr)(&pitch)) &&
+               pitch != 0;
     }
 
     public FontFamily DefaultUi { get; }
@@ -75,14 +89,13 @@ internal sealed class AppearanceFonts
 
     public FontFamily Resolve(string? name, bool terminal)
     {
-        var installed = terminal ? _monospace : _installed;
-        return (name is null ? null : Find(installed, name))
+        return (name is null ? null : FindAvailable(name, terminal))
             ?? (terminal ? DefaultTerminal : DefaultUi);
     }
 
     public IReadOnlyList<AppearanceFont> Choices(string? saved, bool terminal)
     {
-        var installed = terminal ? _monospace : _installed;
+        var installed = terminal ? _choices.Value.Terminal : _choices.Value.Ui;
         var fallback = terminal ? DefaultTerminal : DefaultUi;
         var choices = new List<AppearanceFont>(installed.Length + 2)
         {

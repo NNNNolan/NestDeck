@@ -1,12 +1,137 @@
+using System.Buffers.Binary;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Remote.Rdp;
 using Remote.Rdp.Tests.Fakes;
+using VelaShell.Rdp.Graphics;
+using VelaShell.Rdp;
+using VelaShell.Rdp.Channels;
 
 namespace Remote.Rdp.Tests;
 
 [TestClass]
 public sealed class RdpFrameAndInputTests
 {
+    [TestMethod]
+    public async Task GraphicsFrames_ShareOutputAndProtectConcurrentCopies()
+    {
+        using var graphics = new SimulationGraphics(2, 1);
+        await using var connection = new RdpConnection(new RdpConnectOptions(
+            "127.0.0.1", 3389, "simulation", "", "", 2, 1, 32, null, "127.0.0.1", []));
+        var published = 0;
+        connection.FrameUpdated += () => published++;
+        Exception? failure = null;
+        await using var channel = new RdpGfxChannel(graphics, connection.ApplyGraphicsFrame, connection.PublishGraphicsFrame,
+            exception => failure = exception, CancellationToken.None, connection.GraphicsSurfaceGate);
+        await channel.OnOpenAsync();
+        await channel.OnMessageAsync([0xe0, 4, 19, 0, 0, 0, 20, 0, 0, 0, 4, 0, 8, 0, 4, 0, 0, 0, 2, 0, 0, 0]);
+
+        var reset = new byte[2 + 8 + 332];
+        reset[0] = 0xe0;
+        reset[1] = 4;
+        reset[2] = 14;
+        BinaryPrimitives.WriteInt32LittleEndian(reset.AsSpan(6), 340);
+        BinaryPrimitives.WriteInt32LittleEndian(reset.AsSpan(10), 2);
+        BinaryPrimitives.WriteInt32LittleEndian(reset.AsSpan(14), 1);
+        await channel.OnMessageAsync(reset);
+        Assert.AreSame(graphics.Output, connection.Framebuffer.Bgra);
+        Assert.AreEqual(1, published);
+
+        var destination = new byte[8];
+        Assert.IsFalse(connection.CopyFrame(destination, 8, 2, 1, full: true).SizeChanged);
+        CollectionAssert.AreEqual(new byte[] { 0, 0, 0, 255, 0, 0, 0, 255 }, destination);
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writer = Task.Run(async () =>
+        {
+            lock (connection.GraphicsSurfaceGate)
+            {
+                graphics.Output[0] = 42;
+                entered.SetResult();
+                release.Task.GetAwaiter().GetResult();
+                graphics.Output[4] = 42;
+                connection.Framebuffer.MarkGraphicsFrame(new RdpGfxFrame
+                {
+                    Pixels = graphics.Output, Width = 2, Height = 1, Stride = 8, W = 2, H = 1
+                });
+            }
+            await Task.CompletedTask;
+        });
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var reader = Task.Run(() => connection.CopyFrame(destination, 8, 2, 1, full: true));
+        try
+        {
+            await Task.Delay(30);
+            Assert.IsFalse(reader.IsCompleted, "The reader escaped while a shared frame was only partially decoded.");
+        }
+        finally
+        {
+            release.SetResult();
+        }
+        await Task.WhenAll(writer, reader);
+        Assert.AreEqual(42, destination[0]);
+        Assert.AreEqual(42, destination[4]);
+
+        BinaryPrimitives.WriteInt32LittleEndian(reset.AsSpan(10), 3);
+        await channel.OnMessageAsync(reset);
+        Assert.IsTrue(connection.CopyFrame(destination, 8, 2, 1, full: false).SizeChanged);
+        Assert.AreSame(graphics.Output, connection.Framebuffer.Bgra);
+        Assert.AreEqual(12, connection.Framebuffer.Bgra.Length);
+        Assert.IsNull(failure);
+    }
+
+    private sealed class SimulationGraphics(int width, int height) : IRdpGfxBackend
+    {
+        private readonly ManagedRdpGfx _graphics = new(width, height);
+        public byte[] Output => _graphics.Output;
+        public void Open() { _graphics.Open(); while (_graphics.ReadResponse() is not null) { } }
+        public void Feed(byte[] message) => _graphics.Feed(message);
+        public bool TryGetFrame(out RdpGfxFrame frame) => _graphics.TryGetFrame(out frame);
+        public byte[]? ReadResponse() { while (_graphics.ReadResponse() is not null) { } return null; }
+        public void Dispose() => _graphics.Dispose();
+    }
+
+    [TestMethod]
+    public void GraphicsReset_ReusesMatchingBufferAndClearsPreviousDesktop()
+    {
+        using var graphics = new ManagedRdpGfx(2, 1);
+        graphics.Open();
+        // Single uncompressed ZGFX segment containing a capabilities confirmation.
+        graphics.Feed([0xe0, 4, 19, 0, 0, 0, 20, 0, 0, 0, 4, 0, 8, 0, 4, 0, 0, 0, 2, 0, 0, 0]);
+        var original = graphics.Output;
+        Array.Fill(original, (byte)123);
+
+        var reset = new byte[2 + 8 + 332];
+        reset[0] = 0xe0;
+        reset[1] = 4;
+        reset[2] = 14; // RESETGRAPHICS
+        BinaryPrimitives.WriteInt32LittleEndian(reset.AsSpan(6), 340);
+        BinaryPrimitives.WriteInt32LittleEndian(reset.AsSpan(10), 2);
+        BinaryPrimitives.WriteInt32LittleEndian(reset.AsSpan(14), 1);
+        graphics.Feed(reset);
+
+        Assert.IsTrue(graphics.TryGetFrame(out _));
+        Assert.AreSame(original, graphics.Output);
+        CollectionAssert.AreEqual(new byte[] { 0, 0, 0, 255, 0, 0, 0, 255 }, original);
+
+        BinaryPrimitives.WriteInt32LittleEndian(reset.AsSpan(10), 3);
+        graphics.Feed(reset);
+        Assert.IsTrue(graphics.TryGetFrame(out var resized));
+        Assert.AreEqual(3, resized.Width);
+        Assert.AreEqual(12, graphics.Output.Length);
+    }
+
+    [TestMethod]
+    public async Task Cancel_ReleasesLastFrameBeforeTabDisposal()
+    {
+        await using var fixture = await RdpTestFixtures.CreateConnectedSessionAsync();
+        await RaiseFrameAsync(fixture, 4, 3, 0xA5);
+
+        fixture.Session.Cancel(RdpCancelReason.User);
+
+        Assert.IsNull(fixture.Session.LatestFrame);
+    }
+
     [TestMethod]
     public async Task CopyFrame_CopiesFullBgra32FrameIntoCallerBuffer()
     {

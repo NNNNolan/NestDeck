@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
@@ -23,7 +22,6 @@ public partial class RdpViewportView : UserControl
     private readonly List<Visual> _visibilitySources = [];
     private RdpSessionTabViewModel? _session;
     private WriteableBitmap? _bitmap;
-    private byte[]? _frameBytes;
     private IPointer? _capturedPointer;
     private Window? _hostWindow;
     private Point _lastPointerPosition;
@@ -313,26 +311,25 @@ public partial class RdpViewportView : UserControl
     private void RenderLatestFrame()
     {
         var session = _session;
-        if (session is null || session.LatestFrame is not { } initialFrame)
+        if (session is null || session.LatestFrame is not { } frame)
         {
             return;
         }
 
-        var frame = initialFrame;
-        if (!EnsureBuffer(frame))
+        if (frame.Width <= 0 || frame.Height <= 0 ||
+            frame.Stride < (long)frame.Width * 4 ||
+            (long)frame.Stride * frame.Height > Array.MaxLength)
         {
             session.ReportFrameReadFailure();
             return;
         }
 
-        var result = session.CopyFrame(
-            _frameBytes!,
-            frame.Stride,
-            frame);
+        var result = CopyToBitmap(session, in frame);
         if (result.Status == RdpOperationStatus.Ok &&
             result.Frame is { } copiedFrame)
         {
-            Present(copiedFrame);
+            FrameImage.Source = _bitmap;
+            FrameImage.InvalidateVisual();
             session.MarkFramePresented(copiedFrame);
             return;
         }
@@ -344,34 +341,14 @@ public partial class RdpViewportView : UserControl
         }
     }
 
-    private bool EnsureBuffer(RdpFrameInfo frame)
-    {
-        if (frame.Width <= 0 ||
-            frame.Height <= 0 ||
-            frame.Stride < (long)frame.Width * 4)
-        {
-            return false;
-        }
-
-        var length = (long)frame.Stride * frame.Height;
-        if (length <= 0 || length > Array.MaxLength)
-        {
-            return false;
-        }
-
-        if (_frameBytes is null || _frameBytes.Length < length)
-        {
-            _frameBytes = new byte[length];
-        }
-
-        return true;
-    }
-
-    private void Present(RdpFrameInfo frame)
+    private unsafe RdpFrameReadResult CopyToBitmap(
+        RdpSessionTabViewModel session,
+        in RdpFrameInfo frame)
     {
         var pixelSize = new PixelSize(frame.Width, frame.Height);
         if (_bitmap is null || _bitmap.PixelSize != pixelSize)
         {
+            FrameImage.Source = null;
             _bitmap?.Dispose();
             _bitmap = new WriteableBitmap(
                 pixelSize,
@@ -380,25 +357,10 @@ public partial class RdpViewportView : UserControl
                 AlphaFormat.Opaque);
         }
 
-        using (var target = _bitmap.Lock())
-        {
-            var rowBytes = frame.Width * 4;
-            for (var row = 0; row < frame.Height; row++)
-            {
-                Marshal.Copy(
-                    _frameBytes!,
-                    row * frame.Stride,
-                    IntPtr.Add(target.Address, row * target.RowBytes),
-                    rowBytes);
-            }
-        }
-
-        if (!ReferenceEquals(FrameImage.Source, _bitmap))
-        {
-            FrameImage.Source = _bitmap;
-        }
-
-        FrameImage.InvalidateVisual();
+        // The span is valid only while the bitmap is locked.
+        using var target = _bitmap.Lock();
+        var pixels = new Span<byte>(target.Address.ToPointer(), checked(target.RowBytes * frame.Height));
+        return session.CopyFrame(pixels, target.RowBytes, frame);
     }
 
     private void ClearFrame()
@@ -408,7 +370,6 @@ public partial class RdpViewportView : UserControl
         FrameImage.Source = null;
         _bitmap?.Dispose();
         _bitmap = null;
-        _frameBytes = null;
     }
 
     private void OnKeyDown(

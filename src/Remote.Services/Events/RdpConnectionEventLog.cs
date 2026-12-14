@@ -94,7 +94,8 @@ public sealed class RdpConnectionEventLog(
         {
             RecordConnection(EventStage.Failed, EventFailureReason.Timeout);
         }
-        else if (status.State == RdpSessionState.Cancelled)
+        else if (status.State == RdpSessionState.Cancelled ||
+                 status.CancelReason == RdpCancelReason.User)
         {
             RecordConnection(EventStage.Cancelled);
         }

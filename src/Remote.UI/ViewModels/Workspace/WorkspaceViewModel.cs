@@ -46,6 +46,7 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         _tabsView;
     private readonly Dictionary<SessionTabViewModel, long> _sessionUseOrder = [];
     private readonly object _disposeLock = new();
+    private IDisposable? _pendingRdpCollection;
     private Task? _disposeTask;
     private Task? _sftpSuspension;
     private SessionTabViewModel? _assistantSession;
@@ -515,7 +516,10 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
             var rdp = new RdpSessionTabViewModel(
                 latest,
                 _rdpFactory,
-                RecordSuccessfulConnectionAsync);
+                RecordSuccessfulConnectionAsync)
+            {
+                ConnectionReleased = ScheduleRdpMemoryRelease
+            };
             AddSession(rdp);
             SelectedTab = rdp;
             await rdp.ConnectAsync().ConfigureAwait(true);
@@ -584,6 +588,27 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         RefreshAssistantLiveSessions();
     }
 
+    private void ScheduleRdpMemoryRelease()
+    {
+        // Allow the tab removal, render queue and completed connection tasks to drop their references.
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        _pendingRdpCollection?.Dispose();
+        _pendingRdpCollection = DispatcherTimer.RunOnce(() =>
+        {
+            _pendingRdpCollection = null;
+            if (!_tabs.Any(tab => tab.IsConnected) &&
+                !Transfers.Tasks.Any(task => task.IsActive))
+            {
+                _ = Task.Run(() =>
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true));
+            }
+        }, TimeSpan.FromSeconds(1), DispatcherPriority.Background);
+    }
+
     private void OnSessionStatusChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName == nameof(SessionTabViewModel.IsConnected) && sender is SessionTabViewModel session)
@@ -649,7 +674,7 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
 
         try
         {
-            await session.DisposeAsync();
+            await session.CloseByUserAsync();
         }
         catch (Exception exception)
         {
@@ -722,6 +747,8 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
     private async Task DisposeCoreOnUiThreadAsync()
     {
         Interlocked.Exchange(ref _disposed, 1);
+        _pendingRdpCollection?.Dispose();
+        _pendingRdpCollection = null;
         Assistant.Close();
         Assistant.CloseRequested -= OnAssistantCloseRequested;
         Assistant.SettingsRequested -= OnAssistantSettingsRequested;

@@ -4,7 +4,7 @@ namespace VelaShell.Rdp.Channels;
 
 /// <summary>Owns one graphics pipeline; the multiplexer supplies complete DVC messages.</summary>
 internal sealed class RdpGfxChannel(IRdpGfxBackend backend, Action<RdpGfxFrame> paint,
-    Action<Exception> fail, CancellationToken stop) : IDynamicChannelHandler, IAsyncDisposable
+    Action publishFrame, Action<Exception> fail, CancellationToken stop, Lock surfaceGate) : IDynamicChannelHandler, IAsyncDisposable
 {
     internal const string ChannelName = "Microsoft::Windows::RDS::Graphics";
     internal const int MaxMessageBytes = 32 * 1024 * 1024;
@@ -32,20 +32,27 @@ internal sealed class RdpGfxChannel(IRdpGfxBackend backend, Action<RdpGfxFrame> 
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (message is null)
+            var painted = false;
+            lock (surfaceGate)
             {
-                if (_opened) { throw new RdpProtocolException("RDP graphics channel opened twice."); }
-                _opened = true;
-                backend.Open();
+                if (message is null)
+                {
+                    if (_opened) { throw new RdpProtocolException("RDP graphics channel opened twice."); }
+                    _opened = true;
+                    backend.Open();
+                }
+                else
+                {
+                    if (!_opened) { throw new RdpProtocolException("RDP graphics data arrived before channel open."); }
+                    if (message.Length > MaxMessageBytes) { throw new RdpProtocolException("RDP graphics message exceeds 32 MiB."); }
+                    backend.Feed(message);
+                }
+
+                // Readers share this gate so no partially decoded frame can escape.
+                while (backend.TryGetFrame(out RdpGfxFrame frame)) { frame.Validate(); paint(frame); painted = true; }
             }
-            else
-            {
-                if (!_opened) { throw new RdpProtocolException("RDP graphics data arrived before channel open."); }
-                if (message.Length > MaxMessageBytes) { throw new RdpProtocolException("RDP graphics message exceeds 32 MiB."); }
-                backend.Feed(message);
-            }
-            // Consume each frame before advancing the decoder or sending its acknowledgement.
-            while (backend.TryGetFrame(out RdpGfxFrame frame)) { frame.Validate(); paint(frame); }
+            // Callbacks may acquire the session lock before copying this surface.
+            if (painted) { publishFrame(); }
             while (backend.ReadResponse() is { } response)
             {
                 stop.ThrowIfCancellationRequested();

@@ -204,6 +204,20 @@ public sealed class RdpSessionLifecycleTests
     }
 
     [TestMethod]
+    [DataRow(0x0B)]
+    [DataRow(0x0C)]
+    public async Task RemoteUserDisconnect_EndsNormally(int code)
+    {
+        await using var fixture = await RdpTestFixtures.CreateConnectedSessionAsync();
+        fixture.Managed.RaiseDisconnected(new RdpDisconnectException((uint)code));
+
+        var status = await fixture.Session.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.AreEqual(RdpSessionState.Disconnected, status.State);
+        Assert.AreEqual(RdpCancelReason.User, status.CancelReason);
+        Assert.IsNull(status.Failure);
+    }
+
+    [TestMethod]
     public async Task ManagedFailure_CompletesFailedWithCause()
     {
         await using var fixture =

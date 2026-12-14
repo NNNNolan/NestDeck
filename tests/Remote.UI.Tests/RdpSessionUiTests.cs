@@ -1114,10 +1114,10 @@ public sealed class RdpSessionUiTests
                 await WaitUntilAsync(
                     () => session.IsConnected,
                     "The first RDP session did not connect.");
-                var frame = new RdpFrameInfo(800, 600, 3200, 1, 1, null);
+                var frame = new RdpFrameInfo(2490, 1429, 9960, 1, 1, null);
                 first.EmitFrame(
                     frame,
-                    FrameBytes(800, 600, 3200));
+                    FrameBytes(2490, 1429, 9960));
                 await WaitUntilAsync(
                     () => session.HasRemoteFrame,
                     "The first RDP frame was not presented.");
@@ -1141,6 +1141,9 @@ public sealed class RdpSessionUiTests
                 await WaitUntilAsync(
                     () => session.State == RdpSessionState.Disconnected,
                     "The first RDP session did not disconnect.");
+                Assert.IsNull(FindNamed<Image>(viewport, "FrameImage").Source);
+                Assert.IsFalse(session.HasRemoteFrame);
+                Assert.IsTrue(first.IsDisposed);
                 first.QueueInputStatus = RdpOperationStatus.Ok;
                 factory.EnqueueConnection(second);
                 await session.ReconnectCommand.ExecuteAsync(null);
@@ -2171,6 +2174,9 @@ public sealed class RdpSessionUiTests
                 await WaitUntilAsync(
                     () => session.State == RdpSessionState.Disconnected,
                     "The RDP session did not apply the disconnected status.");
+                await WaitUntilAsync(
+                    () => first.IsDisposed,
+                    "Disconnect must release the connection while the tab remains open.");
                 Assert.IsTrue(session.CanReconnect);
                 Assert.AreEqual(
                     Strings.Get("RdpDisconnected"),
@@ -2201,7 +2207,7 @@ public sealed class RdpSessionUiTests
     }
 
     [TestMethod]
-    public async Task Reconnect_FreeFailureKeepsTabAndRetriesTheSameConnection()
+    public async Task Disconnect_FreeFailureKeepsTabAndReconnectRetriesTheSameConnection()
     {
         var host = await CreateRdpHostAsync(
             "Reconnect cleanup lab",
@@ -2226,13 +2232,11 @@ public sealed class RdpSessionUiTests
                     "The first RDP connection did not complete.");
                 var session = workspace.SelectedRdpSession!;
 
+                first.DisposeFailuresRemaining = 1;
                 first.EmitDisconnected();
                 await WaitUntilAsync(
-                    () => session.State == RdpSessionState.Disconnected,
-                    "The RDP session did not apply the disconnected status.");
-                first.DisposeFailuresRemaining = 1;
-
-                await session.ReconnectCommand.ExecuteAsync(null);
+                    () => session.Notice == Strings.Get("RdpCleanupError"),
+                    "Disconnect did not report its cleanup failure.");
 
                 Assert.AreEqual(1, workspace.Tabs.Count);
                 Assert.AreSame(session, workspace.SelectedTab);
@@ -2284,18 +2288,13 @@ public sealed class RdpSessionUiTests
                     () => session.IsConnected,
                     "The RDP session did not connect.");
 
+                connection.DisposeDelay = release.Task;
                 connection.EmitDisconnected();
                 await WaitUntilAsync(
-                    () => session.State == RdpSessionState.Disconnected,
-                    "The RDP session did not disconnect.");
-                connection.DisposeDelay = release.Task;
+                    () => session.State == RdpSessionState.Disconnected && connection.DisposeCount == 1,
+                    "Disconnect did not begin releasing the connection.");
 
-                var reconnectTask =
-                    session.ReconnectCommand.ExecuteAsync(null);
-                await WaitUntilAsync(
-                    () => connection.DisposeCount == 1,
-                    "The reconnect did not begin releasing the connection.");
-
+                var reconnectTask = session.ReconnectCommand.ExecuteAsync(null);
                 var disposeTask = session.DisposeAsync().AsTask();
                 await Task.Delay(50);
                 var disposeCountBeforeRelease = connection.DisposeCount;
@@ -2429,7 +2428,7 @@ public sealed class RdpSessionUiTests
                 Assert.IsNull(workspace.SelectedTab);
                 Assert.AreEqual(1, connection.CancelCount);
                 Assert.AreEqual(
-                    RdpCancelReason.Shutdown,
+                    RdpCancelReason.User,
                     connection.LastCancelReason);
                 Assert.AreEqual(1, connection.DisposeCount);
                 Assert.IsTrue(connection.IsDisposed);

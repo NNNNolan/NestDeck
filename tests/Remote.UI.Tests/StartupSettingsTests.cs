@@ -162,7 +162,7 @@ public sealed class StartupSettingsTests
         var enabled = service.SetEnabled(true);
         Assert.AreEqual(LaunchAtLoginState.Enabled, enabled.State);
         Assert.AreEqual(
-            $"\"{Path.GetFullPath(executable)}\"",
+            $"\"{Path.GetFullPath(executable)}\" --start-hidden",
             entry.WrittenCommand);
 
         entry.DisabledBySystem = true;
@@ -205,11 +205,68 @@ public sealed class StartupSettingsTests
         var fullPath = Path.GetFullPath(executable);
 
         Assert.AreEqual(
-            $"\"{fullPath}\"",
+            $"\"{fullPath}\" --start-hidden",
             LaunchAtLoginService.FormatWindowsCommand(executable));
         Assert.AreEqual(
-            $"\"{fullPath.Replace("\\", "\\\\\\\\", StringComparison.Ordinal)}\"",
+            $"\"{fullPath.Replace("\\", "\\\\\\\\", StringComparison.Ordinal)}\" --start-hidden",
             LaunchAtLoginService.FormatDesktopExec(executable));
+    }
+
+    [TestMethod]
+    public void LaunchAtLogin_UpgradesEnabledLegacyEntryAndPreservesDisabledEntry()
+    {
+        var entry = new FakeStartupEntryStore();
+        var executable = Path.Combine(_testDirectory, "Remote.exe");
+        var legacy = $"\"{Path.GetFullPath(executable)}\"";
+        var service = new LaunchAtLoginService(entry, executable, LaunchAtLoginService.FormatWindowsCommand);
+        entry.Write(legacy);
+
+        Assert.AreEqual(LaunchAtLoginState.Enabled, service.Read().State);
+        Assert.AreEqual(LaunchAtLoginService.FormatWindowsCommand(executable), entry.WrittenCommand);
+
+        entry.Write(legacy);
+        entry.DisabledBySystem = true;
+        Assert.AreEqual(LaunchAtLoginState.DisabledBySystem, service.Read().State);
+        Assert.AreEqual(legacy, entry.WrittenCommand);
+    }
+
+    [TestMethod]
+    public void LaunchAtLogin_LegacyUpgradeFailureReportsActualState()
+    {
+        var entry = new FakeStartupEntryStore();
+        var executable = Path.Combine(_testDirectory, "Remote.exe");
+        var legacy = $"\"{Path.GetFullPath(executable)}\"";
+        entry.Write(legacy);
+        entry.ThrowOnWrite = true;
+        var service = new LaunchAtLoginService(entry, executable, LaunchAtLoginService.FormatWindowsCommand);
+
+        var status = service.Read();
+
+        Assert.AreEqual(LaunchAtLoginState.Unavailable, status.State);
+        Assert.IsNotNull(status.Detail);
+        Assert.AreEqual(legacy, entry.WrittenCommand);
+    }
+
+    [TestMethod]
+    public void LinuxStartupEntry_UpgradesLegacyCommandWithoutEnablingHiddenEntry()
+    {
+        var entryPath = Path.Combine(_testDirectory, "autostart", "Remote.desktop");
+        var executable = Path.Combine(_testDirectory, "Remote app");
+        var command = LaunchAtLoginService.FormatDesktopExec(executable);
+        var legacy = command[..^(" " + LaunchAtLoginService.HiddenStartupArgument).Length];
+        var store = new LinuxStartupEntryStore(entryPath);
+        store.Write(legacy);
+        var service = new LaunchAtLoginService(store, executable, LaunchAtLoginService.FormatDesktopExec);
+
+        Assert.AreEqual(LaunchAtLoginState.Enabled, service.Read().State);
+        Assert.AreEqual(command, store.Read().Command);
+
+        store.Write(legacy);
+        File.WriteAllLines(entryPath, File.ReadAllLines(entryPath).Select(line =>
+            line == "Hidden=false" ? "Hidden=true" : line));
+        Assert.AreEqual(LaunchAtLoginState.DisabledBySystem, service.Read().State);
+        Assert.AreEqual(legacy, store.Read().Command);
+        Assert.AreEqual(StartupApprovalState.Disabled, store.Read().Approval);
     }
 
     [TestMethod]
@@ -226,7 +283,7 @@ public sealed class StartupSettingsTests
         var expectedName = OperatingSystem.IsWindows()
             ? """Remote \\$name \\` 100%%.exe"""
             : """Remote \\"\\$name\\`\\\\tool\t100%%""";
-        var expectedExec = $"\"{directory}{separator}{expectedName}\"";
+        var expectedExec = $"\"{directory}{separator}{expectedName}\" --start-hidden";
         var service = new LaunchAtLoginService(
             new LinuxStartupEntryStore(entryPath), executable, LaunchAtLoginService.FormatDesktopExec);
 

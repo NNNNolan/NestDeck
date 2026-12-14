@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Headless;
 using Remote.UI;
+using Remote.UI.Platform;
 using TKCode.Arc;
 using TKCode.Arc.Motion;
 
@@ -14,6 +15,7 @@ public static class TestAppBuilder
     public static AppBuilder BuildAvaloniaApp()
     {
         return AppBuilder.Configure<App>()
+            .With(ApplicationFonts.CreateOptions())
             .UseSkia()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions
             {
