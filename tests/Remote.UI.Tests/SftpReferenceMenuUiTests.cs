@@ -1,4 +1,7 @@
 using System.Globalization;
+using Avalonia;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Threading;
@@ -49,18 +52,19 @@ public sealed class SftpReferenceMenuUiTests
                 createFolderAvailable: true,
                 refreshAvailable: true);
             var surface = new Arc.MenuSurface();
+            var executed = new List<FileOperationCommand>();
             FileOperationMenu.Populate(
                 surface,
                 fileContext,
                 fileCapabilities,
-                _ => { },
+                executed.Add,
                 transfer,
                 uploadTargets);
 
             CollectionAssert.AreEqual(
                 new object?[]
                 {
-                    SftpText.Open,
+                    SftpText.Edit,
                     transfer.Header,
                     SftpText.Rename,
                     SftpText.Permissions,
@@ -76,7 +80,41 @@ public sealed class SftpReferenceMenuUiTests
                     .ToArray());
             Assert.IsInstanceOfType<Arc.MenuEntrySeparator>(
                 surface.Items[6]);
-            Assert.IsFalse(Entry(surface, SftpText.Open).IsEnabled);
+            var editors = Entry(surface, SftpText.Edit).Items.OfType<Arc.MenuEntry>().ToArray();
+            Assert.AreEqual(SftpText.ProgramEditor, editors[0].Header);
+            Assert.AreEqual(SftpText.SystemEditor, editors[1].Header);
+            Assert.AreEqual(SftpText.ChooseEditor, editors[^2].Header);
+            Assert.AreEqual(SftpText.ConfigureEditor, editors[^1].Header);
+            var anchor = new Border();
+            var window = new Window { Width = 600, Height = 480, Content = anchor };
+            try
+            {
+                window.Show();
+                surface.OpenAt(anchor, new Point(12, 18), Arc.MenuOpenFocus.Surface);
+                Dispatcher.UIThread.RunJobs();
+                var edit = Entry(surface, SftpText.Edit);
+                var point = edit.TranslatePoint(new Rect(edit.Bounds.Size).Center, window)!.Value;
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                Assert.IsFalse(surface.IsOpen);
+            }
+            finally
+            {
+                window.Close();
+            }
+            editors[0].PerformClick();
+            editors[1].PerformClick();
+            editors[^2].PerformClick();
+            editors[^1].PerformClick();
+            CollectionAssert.AreEqual(new[]
+            {
+                FileOperationCommand.Edit,
+                FileOperationCommand.Edit,
+                FileOperationCommand.EditSystem,
+                FileOperationCommand.ChooseEditor,
+                FileOperationCommand.ConfigureEditor,
+            }, executed);
+            Assert.IsTrue(Entry(surface, SftpText.Edit).IsEnabled);
             Assert.IsTrue(Entry(surface, transfer.Header).IsEnabled);
             Assert.IsTrue(Entry(surface, SftpText.Delete).IsEnabled);
             Assert.AreSame(
@@ -207,6 +245,78 @@ public sealed class SftpReferenceMenuUiTests
             {
                 window.Close();
                 Dispatcher.UIThread.RunJobs();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task RemoteEdit_SyncsSavesAndKeepsLocalCopyOnConflict()
+    {
+        await UiTestRunner.RunAsync(async () =>
+        {
+            UseTestTheme();
+            const string target = "/work/config.json";
+            var remote = new UiSftpDirectorySession { WorkingDirectory = "/work", SupportsReplace = true };
+            remote.SetFile(target, "old"u8.ToArray());
+            var factory = new UiSftpConnectionFactory();
+            factory.EnqueueSession(remote);
+            var opened = new TaskCompletionSource<string>();
+            var saved = new TaskCompletionSource();
+            string? failure = null;
+            await using var pane = new SftpPaneViewModel(factory, (string title, string? detail) =>
+            {
+                if (title == Strings.Get("SftpEditFailed"))
+                {
+                    failure = detail;
+                }
+                saved.TrySetResult();
+            }, new SftpFileOperations(new FileCopier()));
+            await pane.OpenHostAsync(CreateHost());
+            pane.SelectedItems.Add(pane.VisibleFiles.Single());
+            var edit = pane.EditRemoteFileAsync(pane.CaptureFileOperationContext(), path =>
+            {
+                opened.SetResult(path);
+                return Task.CompletedTask;
+            });
+            var local = await opened.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            try
+            {
+                Assert.AreEqual("config.json", Path.GetFileName(local));
+                Assert.AreEqual("old", await File.ReadAllTextAsync(local));
+                if (OperatingSystem.IsWindows())
+                {
+                    await using (var editorSave = new FileStream(local, FileMode.Create, FileAccess.Write, FileShare.None))
+                    {
+                        await editorSave.WriteAsync("first"u8.ToArray());
+                        await editorSave.FlushAsync();
+                        await Task.Delay(650);
+                    }
+                }
+                else
+                {
+                    await File.WriteAllTextAsync(local, "first");
+                }
+                await saved.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.IsNull(failure, failure);
+                CollectionAssert.AreEqual("first"u8.ToArray(), remote.GetFileContents(target));
+                saved = new TaskCompletionSource();
+                await File.WriteAllTextAsync(local + ".tmp", "second");
+                File.Move(local + ".tmp", local, true);
+                await saved.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                CollectionAssert.AreEqual("second"u8.ToArray(), remote.GetFileContents(target));
+                remote.SetFile(target, "server"u8.ToArray());
+                await File.WriteAllTextAsync(local, "third");
+                await edit.WaitAsync(TimeSpan.FromSeconds(5));
+                StringAssert.Contains(failure!, local);
+                Assert.AreEqual("third", await File.ReadAllTextAsync(local));
+                CollectionAssert.AreEqual("server"u8.ToArray(), remote.GetFileContents(target));
+                Assert.IsFalse((await remote.ListAsync("/work", default)).Any(item => item.Name.EndsWith(".part")));
+            }
+            finally
+            {
+                File.Delete(local);
+                File.Delete(local + ".tmp");
+                Directory.Delete(Path.GetDirectoryName(local)!);
             }
         });
     }

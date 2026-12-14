@@ -1,15 +1,130 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
+using Avalonia.Platform.Storage;
+using Avalonia.Layout;
+using Remote.UI.Platform;
 using Remote.Core.Files;
 using Remote.UI.Models.Sftp;
 using Remote.UI.Resources;
 using Remote.UI.ViewModels.Sftp;
+using Arc = TKCode.Arc;
 
 namespace Remote.UI.Views.Sftp;
 
 internal static class FileOperationActions
 {
+    internal static async Task EditAsync(Visual owner, SftpPaneViewModel pane, FileOperationContext context,
+        FileOperationCommand command, Func<bool> isViewCurrent, Action<string, string?>? reportNotice = null)
+    {
+        if (!isViewCurrent())
+        {
+            return;
+        }
+        string? application = null;
+        if (command == FileOperationCommand.ChooseEditor)
+        {
+            try
+            {
+                application = await PickEditorAsync(owner);
+            }
+            catch (Exception error) when (reportNotice is not null)
+            {
+                reportNotice(SftpText.ChooseEditor, error.Message);
+                return;
+            }
+            if (application is null || !isViewCurrent())
+            {
+                return;
+            }
+        }
+        await pane.EditRemoteFileAsync(context, async path =>
+        {
+            if (command == FileOperationCommand.Edit)
+            {
+                var editor = new SftpCodeEditorWindow(path, context.Items[0].Name, pane.RemoteSessionToken);
+                try
+                {
+                    await editor.LoadAsync();
+                    if (TopLevel.GetTopLevel(owner) is Window window)
+                    {
+                        editor.Show(window);
+                    }
+                    else
+                    {
+                        editor.Show();
+                    }
+                }
+                catch
+                {
+                    editor.Close();
+                    throw;
+                }
+            }
+            else if (command == FileOperationCommand.EditSystem)
+            {
+                SftpEditor.Default.OpenSystem(path);
+            }
+            else if (command is FileOperationCommand.EditExternal or FileOperationCommand.ChooseEditor)
+            {
+                SftpEditor.Default.Open(path, application);
+            }
+            else
+            {
+                throw new ArgumentOutOfRangeException(nameof(command));
+            }
+        });
+    }
+
+    internal static async Task ConfigureEditorAsync(Visual owner, Action<string, string?> reportNotice)
+    {
+        var input = new Arc.Input
+        {
+            Label = SftpText.ChooseEditor,
+            Text = SftpEditor.Default.EditorPath ?? string.Empty,
+            IsReadOnly = true,
+        };
+        var choose = new Arc.Button { Content = SftpText.ChooseEditor, Variant = Arc.ButtonVariant.Secondary };
+        choose.Click += async (_, _) =>
+        {
+            try
+            {
+                if (await PickEditorAsync(owner) is { } path)
+                {
+                    SftpEditor.Default.SetPath(path);
+                    input.Text = path;
+                    reportNotice(SftpText.ConfigureEditor, path);
+                }
+            }
+            catch (Exception error)
+            {
+                reportNotice(SftpText.ConfigureEditor, error.Message);
+            }
+        };
+        var content = new StackPanel { Spacing = 12, Children = { input, choose } };
+        await Arc.Dialog.ShowAsync(owner, SftpText.ConfigureEditor, content, null,
+            new Arc.DialogAction(Strings.Get("Close"), true, Arc.ButtonVariant.Secondary));
+    }
+
+    private static async Task<string?> PickEditorAsync(Visual owner)
+    {
+        var provider = TopLevel.GetTopLevel(owner)?.StorageProvider
+            ?? throw new InvalidOperationException(SftpText.ChooseEditor);
+        var files = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = SftpText.ChooseEditor,
+            FileTypeFilter = OperatingSystem.IsWindows()
+                ? [new FilePickerFileType(SftpText.ChooseEditor) { Patterns = ["*.exe"] }]
+                : OperatingSystem.IsMacOS()
+                    ? [new FilePickerFileType(SftpText.ChooseEditor)
+                    {
+                        AppleUniformTypeIdentifiers = ["com.apple.application-bundle", "public.executable"]
+                    }]
+                    : [FilePickerFileTypes.All]
+        });
+        return files.Count == 0 ? null : files[0].TryGetLocalPath() ?? throw new IOException(SftpText.ChooseEditor);
+    }
+
     public static Task DeleteAsync(
         Visual owner,
         SftpPaneViewModel pane,

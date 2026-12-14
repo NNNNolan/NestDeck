@@ -6,6 +6,11 @@ namespace Remote.UI.Models.Sftp;
 public static class SftpText
 {
     public static string FileBrowser => Get("SftpFileBrowser");
+    public static string Edit => Get("Edit");
+    public static string ChooseEditor => Get("SftpChooseEditor");
+    public static string ProgramEditor => Get("SftpProgramEditor");
+    public static string SystemEditor => Get("SftpSystemEditor");
+    public static string ConfigureEditor => Get("SftpConfigureEditor");
     public static string Local => Get("SftpLocal");
     public static string ChooseEndpoint => Get("SftpChooseEndpoint");
     public static string SwitchEndpoint => Get("SftpSwitchEndpoint");

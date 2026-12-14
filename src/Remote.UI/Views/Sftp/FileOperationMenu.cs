@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Remote.UI.Models.Sftp;
 using Remote.UI.Models.Transfers;
 using Remote.UI.ViewModels.Sftp;
+using Remote.UI.Platform;
 using Arc = TKCode.Arc;
 
 namespace Remote.UI.Views.Sftp;
@@ -204,11 +205,41 @@ internal static class FileOperationMenu
         surface.Items.Clear();
         if (context.HasItems)
         {
-            surface.Items.Add(Entry(
-                SftpText.Open,
-                Arc.ArcIcons.FolderOpen,
-                capabilities.CanOpen,
-                () => execute(FileOperationCommand.Open)));
+            if (capabilities.CanEdit)
+            {
+                var editor = new Arc.MenuEntry { Header = SftpText.Edit, Icon = Arc.ArcIcons.Pencil };
+                // Arc reserves submenu clicks for expansion. Keep the trailing arrow native.
+                editor.AddHandler(InputElement.PointerReleasedEvent, (_, e) =>
+                {
+                    var point = e.GetPosition(editor);
+                    if (e.InitialPressMouseButton == MouseButton.Left &&
+                        new Rect(editor.Bounds.Size).Contains(point) && point.X < editor.Bounds.Width - 32)
+                    {
+                        e.Handled = true;
+                        surface.Close(false);
+                        execute(FileOperationCommand.Edit);
+                    }
+                }, RoutingStrategies.Tunnel, handledEventsToo: true);
+                editor.Items.Add(Entry(SftpText.ProgramEditor, Arc.ArcIcons.Pencil, true,
+                    () => execute(FileOperationCommand.Edit)));
+                editor.Items.Add(Entry(SftpText.SystemEditor, Arc.ArcIcons.FolderOpen, true,
+                    () => execute(FileOperationCommand.EditSystem)));
+                if (SftpEditor.Default.EditorPath is { Length: > 0 } path)
+                {
+                    editor.Items.Add(Entry(Path.GetFileNameWithoutExtension(path), Arc.ArcIcons.Pencil, true,
+                        () => execute(FileOperationCommand.EditExternal)));
+                }
+                editor.Items.Add(Entry(SftpText.ChooseEditor, Arc.ArcIcons.FolderOpen, true,
+                    () => execute(FileOperationCommand.ChooseEditor)));
+                editor.Items.Add(Entry(SftpText.ConfigureEditor, Arc.ArcIcons.Pencil, true,
+                    () => execute(FileOperationCommand.ConfigureEditor)));
+                surface.Items.Add(editor);
+            }
+            else
+            {
+                surface.Items.Add(Entry(SftpText.Open, Arc.ArcIcons.FolderOpen, capabilities.CanOpen,
+                    () => execute(FileOperationCommand.Open)));
+            }
 
             if (transfer is not null)
             {

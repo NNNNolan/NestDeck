@@ -40,6 +40,7 @@ internal static class Program
 
         return builder.UseArc(arc => arc
             .UseArcControls()
+            .UseArcCodeEditor()
             .UseArcMarkdown()
             .UseArcBlocks(blocks => blocks.UseSettings())
             .UseArcBlocksAi(ai => ai.UseAiChat())

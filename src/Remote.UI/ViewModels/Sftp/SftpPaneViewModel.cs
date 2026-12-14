@@ -158,6 +158,8 @@ public sealed partial class SftpPaneViewModel : LocalizedObservableObject, IAsyn
     internal string? RemoteWorkingDirectory => _remoteSession is { IsConnected: true } session
         ? session.WorkingDirectory
         : null;
+    internal CancellationToken RemoteSessionToken => _remoteCancellation.Token;
+
 
     internal int NavigationRevision =>
         Volatile.Read(ref _navigationRevision);

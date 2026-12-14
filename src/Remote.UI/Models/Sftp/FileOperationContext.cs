@@ -6,6 +6,11 @@ namespace Remote.UI.Models.Sftp;
 internal enum FileOperationCommand
 {
     Open,
+    Edit,
+    EditSystem,
+    EditExternal,
+    ChooseEditor,
+    ConfigureEditor,
     Download,
     Rename,
     Permissions,
@@ -45,6 +50,7 @@ internal sealed record FileOperationContext(
 
 internal sealed record FileOperationCapabilities(
     bool CanOpen,
+    bool CanEdit,
     bool CanTransfer,
     bool CanRename,
     bool CanDelete,
@@ -73,6 +79,8 @@ internal static class FileOperationPolicy
                 contextCurrent &&
                 context.HasSingleItem &&
                 context.Items[0].Kind == FileEntryKind.Directory,
+            CanEdit: contextCurrent && fileOperationsAvailable && context.Host is not null &&
+                     context.HasSingleItem && context.HasOnlyFiles,
             CanTransfer:
                 contextCurrent &&
                 transfersAvailable &&

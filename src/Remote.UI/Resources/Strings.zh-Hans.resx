@@ -1130,6 +1130,21 @@
   <data name="SettingsSshPromptInvalid" xml:space="preserve"><value>主题无效 {0}</value></data>
   <data name="SettingsSshPromptDownloadFailed" xml:space="preserve"><value>下载失败</value></data>
   <data name="SshPromptUnavailable" xml:space="preserve"><value>当前使用远端原有提示符。{0}</value></data>
+  <data name="SftpChooseEditor" xml:space="preserve"><value>选择应用程序</value></data>
+  <data name="SftpProgramEditor" xml:space="preserve"><value>程序编辑器</value></data>
+  <data name="SftpSystemEditor" xml:space="preserve"><value>系统默认编辑器</value></data>
+  <data name="SftpConfigureEditor" xml:space="preserve"><value>配置编辑器</value></data>
+  <data name="SftpEditorUnsavedTitle" xml:space="preserve"><value>保存更改？</value></data>
+  <data name="SftpEditorDiscard" xml:space="preserve"><value>不保存</value></data>
+  <data name="SftpEditorSaved" xml:space="preserve"><value>已保存</value></data>
+  <data name="SftpEditorEncodingInvalid" xml:space="preserve"><value>文件不是有效的 UTF-8 文本</value></data>
+  <data name="SftpEditorSaveFailed" xml:space="preserve"><value>保存失败</value></data>
+  <data name="SftpEditorDisconnected" xml:space="preserve"><value>连接已断开，保存将保留本地副本</value></data>
+  <data name="SftpEditFailed" xml:space="preserve"><value>文件编辑已停止</value></data>
+  <data name="SftpEditConflict" xml:space="preserve"><value>远程文件已更改，未覆盖原文件</value></data>
+  <data name="SftpEditOwnershipConflict" xml:space="preserve"><value>无法保留原文件所有者，已保留本地副本</value></data>
+  <data name="SftpEditLimit" xml:space="preserve"><value>仅支持编辑不超过 16 MiB 的文本文件</value></data>
+  <data name="SftpEditSaved" xml:space="preserve"><value>已回传 {0}</value></data>
   <data name="SshTranslateSelection" xml:space="preserve"><value>翻译选区</value></data>
   <data name="AssistantTranslationReview" xml:space="preserve"><value>核对脱敏选区</value></data>
   <data name="AssistantTranslationSend" xml:space="preserve"><value>发送翻译</value></data>

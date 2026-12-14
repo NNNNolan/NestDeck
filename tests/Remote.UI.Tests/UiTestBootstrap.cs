@@ -22,6 +22,7 @@ public static class TestAppBuilder
             })
             .UseArc(arc => arc
                 .UseArcControls()
+                .UseArcCodeEditor()
                 .UseArcMarkdown()
                 .UseArcBlocks(blocks => blocks.UseSettings())
                 .UseArcBlocksAi(ai => ai.UseAiChat())

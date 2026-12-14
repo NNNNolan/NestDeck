@@ -445,7 +445,7 @@ public sealed class SftpVisualUiTests
                   menu.Items.OfType<Arc.MenuEntrySeparator>().Count() == 1 &&
                   MenuShows(
                       menu,
-                      SftpText.Open,
+                      SftpText.Edit,
                       SftpText.SendToOther,
                       SftpText.Rename,
                       SftpText.Permissions,
@@ -458,7 +458,7 @@ public sealed class SftpVisualUiTests
         CollectionAssert.AreEqual(
             new object?[]
             {
-                SftpText.Open,
+                SftpText.Edit,
                 SftpText.SendToOther,
                 SftpText.Rename,
                 SftpText.Permissions,

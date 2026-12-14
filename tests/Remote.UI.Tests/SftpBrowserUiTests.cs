@@ -557,7 +557,8 @@ public sealed class SftpBrowserUiTests
                     .OfType<Arc.MenuEntry>()
                     .ToArray();
                 Assert.AreEqual(9, menuEntries.Length);
-                Assert.AreEqual(SftpText.Open, menuEntries[0].Header);
+                Assert.AreEqual(SftpText.Edit, menuEntries[0].Header);
+                Assert.IsTrue(menuEntries[0].HasSubmenu);
                 Assert.AreEqual(SftpText.Rename, menuEntries[2].Header);
                 Assert.AreEqual(
                     SftpText.Permissions,

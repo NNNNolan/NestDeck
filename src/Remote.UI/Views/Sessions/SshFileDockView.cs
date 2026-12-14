@@ -1206,6 +1206,15 @@ public partial class SshFileDockView : UserControl, IDisposable
                         viewModel.ReportFileOperationNotice);
                     break;
                 case FileOperationCommand.Rename:
+                case FileOperationCommand.Edit:
+                case FileOperationCommand.EditSystem:
+                case FileOperationCommand.EditExternal:
+                case FileOperationCommand.ChooseEditor:
+                    await FileOperationActions.EditAsync(this, viewModel.Pane, context, command, isViewCurrent, viewModel.ReportFileOperationNotice);
+                    break;
+                case FileOperationCommand.ConfigureEditor:
+                    await FileOperationActions.ConfigureEditorAsync(this, viewModel.ReportFileOperationNotice);
+                    break;
                     await FileOperationActions.RenameAsync(
                         this,
                         viewModel.Pane,

@@ -1130,6 +1130,21 @@
   <data name="SettingsSshPromptInvalid" xml:space="preserve"><value>Invalid theme {0}</value></data>
   <data name="SettingsSshPromptDownloadFailed" xml:space="preserve"><value>Download failed</value></data>
   <data name="SshPromptUnavailable" xml:space="preserve"><value>Using the remote default prompt. {0}</value></data>
+  <data name="SftpChooseEditor" xml:space="preserve"><value>Choose application</value></data>
+  <data name="SftpProgramEditor" xml:space="preserve"><value>Application editor</value></data>
+  <data name="SftpSystemEditor" xml:space="preserve"><value>System default editor</value></data>
+  <data name="SftpConfigureEditor" xml:space="preserve"><value>Configure editor</value></data>
+  <data name="SftpEditorUnsavedTitle" xml:space="preserve"><value>Save changes?</value></data>
+  <data name="SftpEditorDiscard" xml:space="preserve"><value>Discard</value></data>
+  <data name="SftpEditorSaved" xml:space="preserve"><value>Saved</value></data>
+  <data name="SftpEditorEncodingInvalid" xml:space="preserve"><value>The file is not valid UTF-8 text</value></data>
+  <data name="SftpEditorSaveFailed" xml:space="preserve"><value>Save failed</value></data>
+  <data name="SftpEditorDisconnected" xml:space="preserve"><value>Disconnected. Saving retains a local copy</value></data>
+  <data name="SftpEditFailed" xml:space="preserve"><value>File editing stopped</value></data>
+  <data name="SftpEditConflict" xml:space="preserve"><value>The remote file changed. Your copy was not uploaded.</value></data>
+  <data name="SftpEditOwnershipConflict" xml:space="preserve"><value>The original file ownership could not be preserved. Your local copy was retained.</value></data>
+  <data name="SftpEditLimit" xml:space="preserve"><value>Only text files up to 16 MiB can be edited.</value></data>
+  <data name="SftpEditSaved" xml:space="preserve"><value>Uploaded {0}</value></data>
   <data name="SshTranslateSelection" xml:space="preserve"><value>Translate Selection</value></data>
   <data name="AssistantTranslationReview" xml:space="preserve"><value>Review redacted selection</value></data>
   <data name="AssistantTranslationSend" xml:space="preserve"><value>Send for translation</value></data>

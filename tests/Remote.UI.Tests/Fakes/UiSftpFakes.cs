@@ -160,6 +160,7 @@ internal sealed class UiSftpDirectorySession :
     private int _disposed;
 
     public string DisplayName => "test SFTP";
+    public bool SupportsReplace { get; init; }
 
     public FilePathStyle PathStyle => FilePathStyle.Posix;
 
@@ -414,7 +415,9 @@ internal sealed class UiSftpDirectorySession :
                 FilePathRules.GetFileName(path, FilePathStyle.Posix),
                 FileEntryKind.File,
                 0,
-                DateTimeOffset.UnixEpoch));
+                DateTimeOffset.UnixEpoch,
+                UserId: 1000,
+                GroupId: 1000));
         }
 
         return ValueTask.FromResult<Stream>(
@@ -431,14 +434,14 @@ internal sealed class UiSftpDirectorySession :
         lock (_gate)
         {
             _renames.Add((sourcePath, destinationPath, mode));
-            if (mode != FilePublishMode.FailIfExists)
+            if (mode != FilePublishMode.FailIfExists && !SupportsReplace)
             {
                 throw new RemoteFileException(
                     RemoteFileError.Unsupported,
                     "Only FailIfExists is supported.");
             }
 
-            if (_entriesByPath.ContainsKey(destinationPath))
+            if (mode == FilePublishMode.FailIfExists && _entriesByPath.ContainsKey(destinationPath))
             {
                 throw new RemoteFileException(
                     RemoteFileError.Conflict,

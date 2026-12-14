@@ -18,6 +18,7 @@
     <PackageReference Include="TKCode.Arc.Blocks.Ai" />
     <PackageReference Include="TKCode.Arc.Special" />
     <PackageReference Include="TKCode.Arc.Terminal" />
+    <PackageReference Include="TKCode.Arc.Editor.Controls" />
   </ItemGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets/Remote.ico" />

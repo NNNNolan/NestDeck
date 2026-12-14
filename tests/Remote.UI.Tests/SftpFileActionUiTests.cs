@@ -12,6 +12,7 @@ using Remote.Core.Hosts;
 using Remote.Services.Files;
 using Remote.Transfers;
 using Remote.UI.Models.Sftp;
+using Remote.UI.Platform;
 using Remote.UI.Resources;
 using Remote.UI.Styles;
 using Remote.UI.ViewModels.Sftp;
@@ -24,6 +25,82 @@ namespace Remote.UI.Tests;
 [TestClass]
 public sealed class SftpFileActionUiTests
 {
+    [TestMethod]
+    public void EditorPreference_PersistsExternalProgramAndUsesSystemAssociation()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var settings = Path.Combine(directory.FullName, "editor.txt");
+        var program = Path.Combine(directory.FullName, "test editor.exe");
+        var path = Path.Combine(directory.FullName, "a & b.txt");
+        try
+        {
+            File.WriteAllText(program, "");
+            var editor = new SftpEditor(settings);
+            var original = editor.StartInfo(path).FileName;
+            editor.SetPath(program);
+            var launch = new SftpEditor(settings).StartInfo(path);
+            Assert.AreEqual(program, launch.FileName);
+            Assert.IsFalse(launch.UseShellExecute);
+            Assert.AreEqual(path, launch.ArgumentList.Single());
+            var temporary = Path.Combine(directory.FullName, "other.exe");
+            File.WriteAllText(temporary, "");
+            Assert.AreEqual(temporary, editor.StartInfo(path, application: temporary).FileName);
+            Assert.AreEqual(program, editor.EditorPath);
+            var system = editor.StartInfo(path, systemDefault: true);
+            Assert.AreEqual(original, system.FileName);
+            Assert.AreEqual(OperatingSystem.IsWindows(), system.UseShellExecute);
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.AreEqual(path, system.FileName);
+                Assert.IsEmpty(system.ArgumentList);
+            }
+            File.Delete(program);
+            Assert.Throws<IOException>(() => editor.StartInfo(path));
+            editor.SetPath(null);
+            Assert.AreEqual(original, new SftpEditor(settings).StartInfo(path).FileName);
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    [TestMethod]
+    public void EditorPreference_VsCodeUsesGuiEnvironmentAndTemporaryDirectory()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var settings = Path.Combine(directory.FullName, "editor.txt");
+        var program = Path.Combine(directory.FullName, "Code.exe");
+        var path = Path.Combine(directory.FullName, "a & b.txt");
+        var previousNodeMode = Environment.GetEnvironmentVariable("ELECTRON_RUN_AS_NODE");
+        var previousDevMode = Environment.GetEnvironmentVariable("VSCODE_DEV");
+        try
+        {
+            File.WriteAllText(program, "");
+            Environment.SetEnvironmentVariable("ELECTRON_RUN_AS_NODE", "1");
+            Environment.SetEnvironmentVariable("VSCODE_DEV", "1");
+            var editor = new SftpEditor(settings);
+            editor.SetPath(program);
+
+            var launch = new SftpEditor(settings).StartInfo(path);
+
+            Assert.AreEqual(program, launch.FileName);
+            Assert.AreEqual(directory.FullName, launch.WorkingDirectory);
+            Assert.AreEqual(path, launch.ArgumentList.Single());
+            Assert.IsFalse(launch.Environment.ContainsKey("ELECTRON_RUN_AS_NODE"));
+            Assert.IsFalse(launch.Environment.ContainsKey("VSCODE_DEV"));
+            Assert.AreEqual("1", launch.Environment["ELECTRON_NO_ATTACH_CONSOLE"]);
+            Assert.AreEqual("1", Environment.GetEnvironmentVariable("ELECTRON_RUN_AS_NODE"));
+            Assert.AreEqual("1", Environment.GetEnvironmentVariable("VSCODE_DEV"));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("ELECTRON_RUN_AS_NODE", previousNodeMode);
+            Environment.SetEnvironmentVariable("VSCODE_DEV", previousDevMode);
+            directory.Delete(true);
+        }
+    }
+
     [TestMethod]
     public async Task DeletePrompt_ShowsTheWholeBatchInsideACommonWindow()
     {
@@ -275,7 +352,7 @@ public sealed class SftpFileActionUiTests
                 Equals(button.Content, content));
     }
 
-    private static async Task ClickAsync(
+    internal static async Task ClickAsync(
         Window window,
         Arc.Button button)
     {

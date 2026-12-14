@@ -1409,6 +1409,15 @@ public sealed class SftpPaneView : UserControl, IDisposable
                         contextCurrent(),
                     _browser.ReportNotice);
                 return;
+            case FileOperationCommand.Edit:
+            case FileOperationCommand.EditSystem:
+            case FileOperationCommand.EditExternal:
+            case FileOperationCommand.ChooseEditor:
+                await FileOperationActions.EditAsync(this, _pane, context, command, isViewCurrent, _browser.ReportNotice);
+                return;
+            case FileOperationCommand.ConfigureEditor:
+                await FileOperationActions.ConfigureEditorAsync(this, _browser.ReportNotice);
+                return;
             case FileOperationCommand.Open:
                 await OpenFileOperationAsync(
                     context,
