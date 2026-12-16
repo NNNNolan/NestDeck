@@ -1015,6 +1015,99 @@ public sealed class SftpBrowserUiTests
         });
     }
 
+    [TestMethod]
+    public async Task FileTable_ModifiedColumnSortsAcrossYears()
+    {
+        var localDirectory = Path.Combine(_testDirectory, "sort-local");
+        Directory.CreateDirectory(localDirectory);
+        var host = await _service.CreateAsync(
+            CreateSshHost("Modified sort", "[REDACTED]") with
+            {
+                SshOptions = new SshOptions
+                {
+                    SftpStartupPath = "/work",
+                },
+            });
+        var remote = new UiSftpDirectorySession
+        {
+            WorkingDirectory = "/work",
+        };
+        remote.SetEntries(
+            "/work",
+            FileEntryFor("/work/newer.txt", "newer.txt", 10) with
+            {
+                LastWriteTimeUtc = new DateTimeOffset(2025, 1, 10, 12, 0, 0, TimeSpan.Zero),
+            },
+            FileEntryFor("/work/older.txt", "older.txt", 20) with
+            {
+                LastWriteTimeUtc = new DateTimeOffset(2024, 12, 20, 12, 0, 0, TimeSpan.Zero),
+            },
+            FileEntryFor("/work/middle.txt", "middle.txt", 30) with
+            {
+                LastWriteTimeUtc = new DateTimeOffset(2025, 6, 15, 12, 0, 0, TimeSpan.Zero),
+            });
+        var factory = new UiSftpConnectionFactory();
+        factory.EnqueueSession(remote);
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var browser = new SftpBrowserViewModel(
+                _service,
+                new LocalFileSystem(),
+                factory,
+                localDirectory);
+            var pane = browser.Panes[1];
+            using var view = new SftpPaneView(browser, pane);
+            var window = new Window
+            {
+                Width = 900,
+                Height = 600,
+                Content = new Grid
+                {
+                    Children = { view },
+                },
+            };
+            try
+            {
+                window.Show();
+                await pane.OpenHostAsync(host);
+                await WaitUntilAsync(
+                    () => pane.IsReady && pane.VisibleFiles.Count == 3,
+                    "The remote file rows did not render.");
+
+                var table = view.TableControl;
+                var modified = table.Columns.Single(column => column.Key == "modified");
+                string[] ascending =
+                [
+                    "older.txt",
+                    "newer.txt",
+                    "middle.txt",
+                ];
+                string[] descending = ascending.Reverse().ToArray();
+
+                table.Sort(modified, Arc.DataTableSortDirection.Ascending);
+                await WaitUntilAsync(
+                    () => FileTableTestHelpers.RenderedFileNames(table)
+                        .SequenceEqual(ascending),
+                    $"The modified column did not sort across years. Actual order: {string.Join(", ", FileTableTestHelpers.RenderedFileNames(table))}");
+
+                table.Sort(modified, Arc.DataTableSortDirection.Descending);
+                await WaitUntilAsync(
+                    () => FileTableTestHelpers.RenderedFileNames(table)
+                        .SequenceEqual(descending),
+                    $"The modified column did not reverse the cross-year order. Actual order: {string.Join(", ", FileTableTestHelpers.RenderedFileNames(table))}");
+            }
+            finally
+            {
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+                view.Dispose();
+                await browser.DisposeAsync();
+            }
+        });
+    }
+
     private static Arc.MenuEntry Entry(
         Arc.MenuSurface surface,
         string header)

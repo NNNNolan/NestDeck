@@ -721,6 +721,89 @@ public sealed class SshFileDockUiTests
     }
 
     [TestMethod]
+    public async Task FileTable_ModifiedColumnSortsAcrossYears()
+    {
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var host = CreateHost(
+                "Modified sort",
+                "[REDACTED]",
+                openFiles: true,
+                startupPath: "/work");
+            var remote = new UiSftpDirectorySession
+            {
+                WorkingDirectory = "/work",
+            };
+            remote.SetEntries(
+                "/work",
+                FileEntryFor("/work/newer.txt", "newer.txt", 10) with
+                {
+                    LastWriteTimeUtc = new DateTimeOffset(2025, 1, 10, 12, 0, 0, TimeSpan.Zero),
+                },
+                FileEntryFor("/work/older.txt", "older.txt", 20) with
+                {
+                    LastWriteTimeUtc = new DateTimeOffset(2024, 12, 20, 12, 0, 0, TimeSpan.Zero),
+                },
+                FileEntryFor("/work/middle.txt", "middle.txt", 30) with
+                {
+                    LastWriteTimeUtc = new DateTimeOffset(2025, 6, 15, 12, 0, 0, TimeSpan.Zero),
+                });
+            var factory = new UiSftpConnectionFactory();
+            factory.EnqueueSession(remote);
+            var dock = new SshFileDockViewModel(host, factory);
+            var view = new SshFileDockView
+            {
+                DataContext = dock,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 600,
+                Content = view,
+            };
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await dock.EnsureOpenAsync(1);
+                await WaitUntilAsync(
+                    () => dock.Pane.IsReady && dock.Pane.VisibleFiles.Count == 3,
+                    "The remote file rows did not render.");
+
+                var table = view.FileTableControl;
+                var modified = table.Columns.Single(column => column.Key == "modified");
+                string[] ascending =
+                [
+                    "older.txt",
+                    "newer.txt",
+                    "middle.txt",
+                ];
+                string[] descending = ascending.Reverse().ToArray();
+
+                table.Sort(modified, Arc.DataTableSortDirection.Ascending);
+                await WaitUntilAsync(
+                    () => FileTableTestHelpers.RenderedFileNames(table)
+                        .SequenceEqual(ascending),
+                    $"The modified column did not sort across years. Actual order: {string.Join(", ", FileTableTestHelpers.RenderedFileNames(table))}");
+
+                table.Sort(modified, Arc.DataTableSortDirection.Descending);
+                await WaitUntilAsync(
+                    () => FileTableTestHelpers.RenderedFileNames(table)
+                        .SequenceEqual(descending),
+                    $"The modified column did not reverse the cross-year order. Actual order: {string.Join(", ", FileTableTestHelpers.RenderedFileNames(table))}");
+            }
+            finally
+            {
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+                view.Dispose();
+                await dock.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
     public async Task DownloadSelection_DoesNotCrossNavigation()
     {
         await RunUiAsync(async () =>

@@ -1,7 +1,11 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Remote.UI;
 using Remote.UI.Platform;
+using Remote.UI.ViewModels.Sftp;
 using TKCode.Arc;
 using TKCode.Arc.Motion;
 
@@ -62,5 +66,26 @@ internal static class UiTestRunner
         {
             Gate.Release();
         }
+    }
+}
+
+internal static class FileTableTestHelpers
+{
+    internal static string[] RenderedFileNames(Table table)
+    {
+        Dispatcher.UIThread.RunJobs();
+        return table.GetVisualDescendants()
+            .OfType<TextBlock>()
+            .Where(block =>
+                block.IsEffectivelyVisible &&
+                block.DataContext is SftpFileItemViewModel file &&
+                block.Text == file.Name)
+            .Select(block => (
+                Name: block.Text!,
+                Position: block.TranslatePoint(default, table)))
+            .Where(item => item.Position is not null)
+            .OrderBy(item => item.Position!.Value.Y)
+            .Select(item => item.Name)
+            .ToArray();
     }
 }

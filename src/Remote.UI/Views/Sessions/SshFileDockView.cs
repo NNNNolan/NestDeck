@@ -205,6 +205,8 @@ public partial class SshFileDockView : UserControl, IDisposable
                 SftpText.Modified,
                 file => file.ModifiedText,
                 "modified");
+            modified.SortValueSelector = value =>
+                ((SftpFileItemViewModel)value).Entry.LastWriteTimeUtc;
             modified.Width = new GridLength(120);
             FileTable.Columns.Add(modified);
         }

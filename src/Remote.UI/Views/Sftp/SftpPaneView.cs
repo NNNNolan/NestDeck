@@ -728,6 +728,8 @@ public sealed class SftpPaneView : UserControl, IDisposable
             SftpText.Modified,
             file => file.ModifiedText,
             "modified");
+        modified.SortValueSelector = value =>
+            ((SftpFileItemViewModel)value).Entry.LastWriteTimeUtc;
         modified.Width = new GridLength(112);
         _table.Columns.Add(modified);
 
