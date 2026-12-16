@@ -13,9 +13,8 @@ public sealed partial class RdpSessionTabViewModel
     private static readonly TimeSpan RdpAutotypeCharacterDelay =
         TimeSpan.FromMilliseconds(10);
     private readonly object _rdpClipboardActionGate = new();
-    private IRdpSessionConnection? _observedRdpClipboard;
-    private Action<RdpClipboardText>? _observedRdpClipboardTextHandler;
-    private Action<RdpClipboardFileList>? _observedRdpClipboardFilesHandler;
+    private Action<RdpClipboardText>? _remoteClipboardTextHandler;
+    private Action<RdpClipboardFileList>? _remoteClipboardFilesHandler;
     private CancellationTokenSource? _rdpClipboardCopyCancellation;
     private bool _rdpClipboardCopyRunning;
     private CancellationTokenSource? _rdpAutotypeCancellation;
@@ -25,6 +24,8 @@ public sealed partial class RdpSessionTabViewModel
     private RdpClipboardSaveRequest? _rdpClipboardSaveRequest;
     private CancellationTokenSource? _rdpClipboardSaveCancellation;
     private bool _rdpClipboardSaveRunning;
+
+    internal event Action<RdpClipboardText>? RemoteClipboardTextReceived;
 
     public bool CanUseRdpCopy =>
         CanSendInput &&
@@ -103,7 +104,6 @@ public sealed partial class RdpSessionTabViewModel
 
     internal void RefreshRdpClipboardActionState()
     {
-        ObserveRdpClipboardContent();
         NotifyRdpClipboardActionState();
     }
 
@@ -113,27 +113,52 @@ public sealed partial class RdpSessionTabViewModel
         _ = TryStopRdpAutotype();
     }
 
-    private void DetachObservedRdpClipboardContent()
+    private void OnConnectionClipboardTextReceived(
+        IRdpSessionConnection connection,
+        RdpClipboardText text)
     {
-        lock (_rdpClipboardActionGate)
+        if (!ReferenceEquals(_connection, connection))
         {
-            if (_observedRdpClipboard is { } observed)
-            {
-                if (_observedRdpClipboardTextHandler is { } textHandler)
-                {
-                    observed.ClipboardTextReceived -= textHandler;
-                }
+            return;
+        }
 
-                if (_observedRdpClipboardFilesHandler is { } filesHandler)
-                {
-                    observed.ClipboardFilesReceived -= filesHandler;
-                }
+        RunOnUiThread(() =>
+        {
+            if (Volatile.Read(ref _disposed) != 0 ||
+                !ReferenceEquals(_connection, connection))
+            {
+                return;
             }
 
-            _observedRdpClipboard = null;
-            _observedRdpClipboardTextHandler = null;
-            _observedRdpClipboardFilesHandler = null;
+            NotifyRdpClipboardActionState();
+            if (State != RdpSessionState.Connected ||
+                !IsSelected ||
+                connection.ClipboardState != RdpClipboardState.Ready ||
+                text.Generation != connection.ClipboardGeneration)
+            {
+                return;
+            }
+
+            RemoteClipboardTextReceived?.Invoke(text);
+        });
+    }
+
+    private void OnConnectionClipboardFilesReceived(
+        IRdpSessionConnection connection)
+    {
+        if (!ReferenceEquals(_connection, connection))
+        {
+            return;
         }
+
+        RunOnUiThread(() =>
+        {
+            if (Volatile.Read(ref _disposed) == 0 &&
+                ReferenceEquals(_connection, connection))
+            {
+                NotifyRdpClipboardActionState();
+            }
+        });
     }
 
     internal void CancelRdpClipboardCopy()
@@ -862,60 +887,6 @@ public sealed partial class RdpSessionTabViewModel
                 "RdpSaveFilesBusy",
             _ => "RdpSaveFilesFailed",
         });
-    }
-
-    private void ObserveRdpClipboardContent()
-    {
-        var remoteClipboard = _connection;
-        lock (_rdpClipboardActionGate)
-        {
-            if (ReferenceEquals(
-                    _observedRdpClipboard,
-                    remoteClipboard))
-            {
-                return;
-            }
-
-            if (_observedRdpClipboard is { } previous)
-            {
-                if (_observedRdpClipboardTextHandler is { } previousTextHandler)
-                {
-                    previous.ClipboardTextReceived -= previousTextHandler;
-                }
-
-                if (_observedRdpClipboardFilesHandler is { } previousFilesHandler)
-                {
-                    previous.ClipboardFilesReceived -= previousFilesHandler;
-                }
-            }
-
-            _observedRdpClipboard = remoteClipboard;
-            if (remoteClipboard is null)
-            {
-                _observedRdpClipboardTextHandler = null;
-                _observedRdpClipboardFilesHandler = null;
-                return;
-            }
-
-            void NotifyClipboardChanged()
-            {
-                if (Dispatcher.UIThread.CheckAccess())
-                {
-                    NotifyRdpClipboardActionState();
-                }
-                else
-                {
-                    Dispatcher.UIThread.Post(NotifyRdpClipboardActionState);
-                }
-            }
-
-            _observedRdpClipboardTextHandler = _ => NotifyClipboardChanged();
-            _observedRdpClipboardFilesHandler = _ => NotifyClipboardChanged();
-            remoteClipboard.ClipboardTextReceived +=
-                _observedRdpClipboardTextHandler;
-            remoteClipboard.ClipboardFilesReceived +=
-                _observedRdpClipboardFilesHandler;
-        }
     }
 
     private void NotifyRdpClipboardActionState()

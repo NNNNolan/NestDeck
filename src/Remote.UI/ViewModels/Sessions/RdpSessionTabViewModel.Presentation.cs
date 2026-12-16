@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Remote.Rdp;
 using Remote.UI.Models.Sessions;
@@ -18,6 +19,37 @@ public sealed partial class RdpSessionTabViewModel
     private Task _displayUpdateTask = Task.CompletedTask;
     private long _lastFramePresentationTimestamp;
     private long _framePresentationGeneration;
+    private WriteableBitmap? _cachedFrameBitmap;
+
+    internal bool HasCachedFrameBitmap => _cachedFrameBitmap is not null;
+
+    internal WriteableBitmap? TakeCachedFrameBitmap()
+    {
+        var bitmap = _cachedFrameBitmap;
+        _cachedFrameBitmap = null;
+        return bitmap;
+    }
+
+    internal bool TryRetainCachedFrameBitmap(WriteableBitmap bitmap)
+    {
+        ArgumentNullException.ThrowIfNull(bitmap);
+        if (Volatile.Read(ref _disposed) != 0 ||
+            State != RdpSessionState.Connected ||
+            !HasRemoteFrame)
+        {
+            return false;
+        }
+
+        _cachedFrameBitmap?.Dispose();
+        _cachedFrameBitmap = bitmap;
+        return true;
+    }
+
+    internal void ReleaseCachedFrameBitmap()
+    {
+        _cachedFrameBitmap?.Dispose();
+        _cachedFrameBitmap = null;
+    }
 
     internal void SetPresentationContext(
         bool visible,

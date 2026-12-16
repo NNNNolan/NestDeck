@@ -1847,10 +1847,10 @@ public sealed class RdpSessionUiTests
                 {
                     AssertCenterRgb(
                         rendered,
+                        255,
                         0,
                         0,
-                        0,
-                        "The hidden RDP tab after releasing its frame bitmap");
+                        "The inactive RDP tab before a new frame is presented");
                 }
 
                 session.SetSelected(true);
@@ -1874,6 +1874,100 @@ public sealed class RdpSessionUiTests
                     clientSize,
                     window.ClientSize,
                     "Reselecting the RDP tab resized the window.");
+            }
+            finally
+            {
+                window.Close();
+                await session.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task RdpViewport_RestoresLastFrameBeforeFreshFrameArrives()
+    {
+        var host = await CreateRdpHostAsync(
+            "Reselection cache lab",
+            "[REDACTED]");
+        var connection = new FakeRdpSessionConnection();
+        var factory = new UiRdpConnectionFactory();
+        factory.EnqueueConnection(connection);
+
+        await RunUiAsync(async () =>
+        {
+            var session = new RdpSessionTabViewModel(host, factory);
+            var view = new RdpSessionView
+            {
+                DataContext = session,
+            };
+            var window = new Window
+            {
+                Width = 640,
+                Height = 480,
+                Content = view,
+            };
+            try
+            {
+                window.Show();
+                window.Activate();
+                await session.ConnectAsync();
+                await WaitUntilAsync(
+                    () => session.IsConnected,
+                    "The RDP session did not connect.");
+
+                var frame = new RdpFrameInfo(800, 600, 3200, 1, 1, null);
+                connection.EmitFrame(
+                    frame,
+                    FrameBytes(800, 600, 3200));
+                await WaitUntilAsync(
+                    () => session.HasRemoteFrame,
+                    "The first RDP frame was not presented.");
+
+                view.DataContext = null;
+                await WaitUntilAsync(
+                    () => session.HasCachedFrameBitmap,
+                    "The inactive RDP tab did not retain its last frame.");
+                var viewport = FindNamed<RdpViewportView>(view, "Viewport");
+                Assert.IsFalse(
+                    viewport.HasFrameBitmap,
+                    "The unbound viewport kept the inactive tab's frame bitmap.");
+
+                var copiesBefore = connection.CopyCount;
+                connection.CopyFrameHandler = (_, _, _) =>
+                    new RdpFrameReadResult(RdpOperationStatus.NotConnected, null);
+                view.DataContext = session;
+                await WaitUntilAsync(
+                    () => connection.CopyCount > copiesBefore,
+                    "The reactivated RDP tab did not request a fresh frame.");
+                using (var rendered = CaptureRenderedWindow(window))
+                {
+                    AssertCenterRgb(
+                        rendered,
+                        255,
+                        0,
+                        0,
+                        "The reactivated RDP tab while waiting for a fresh frame");
+                }
+
+                copiesBefore = connection.CopyCount;
+                connection.CopyFrameHandler = null;
+                connection.EmitFrame(
+                    frame with { Serial = 2 },
+                    FrameBytes(800, 600, 3200, blue: 255, red: 0));
+                await WaitUntilAsync(
+                    () => connection.CopyCount > copiesBefore,
+                    "The reactivated RDP tab did not present the fresh frame.");
+                await Task.Delay(10);
+                Dispatcher.UIThread.RunJobs();
+                using (var rendered = CaptureRenderedWindow(window))
+                {
+                    AssertCenterRgb(
+                        rendered,
+                        0,
+                        0,
+                        255,
+                        "The reactivated RDP tab after its fresh frame arrived");
+                }
             }
             finally
             {
@@ -1921,6 +2015,123 @@ public sealed class RdpSessionUiTests
                 window.Activate();
                 window.RestoreTrayWindows();
                 await WaitUntilAsync(() => view.HasFrameBitmap, "The RDP bitmap was not restored from the tray.");
+            }
+            finally
+            {
+                window.Close();
+                await workspace.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task WorkspaceMinimizeTrayHideAndDisconnect_ReleaseInactiveRdpFrameCaches()
+    {
+        var firstHost = await CreateRdpHostAsync(
+            "Inactive cache first",
+            "[REDACTED]");
+        var secondHost = await CreateRdpHostAsync(
+            "Inactive cache second",
+            "[REDACTED]");
+        var firstConnection = new FakeRdpSessionConnection();
+        var secondConnection = new FakeRdpSessionConnection();
+        var factory = new UiRdpConnectionFactory();
+        factory.EnqueueConnection(firstConnection);
+        factory.EnqueueConnection(secondConnection);
+
+        await RunUiAsync(async () =>
+        {
+            var workspace = new WorkspaceViewModel(
+                _service,
+                new UiSshConnectionFactory(),
+                rdpFactory: factory);
+            var window = new WorkspaceWindow(workspace);
+            try
+            {
+                window.Show();
+                window.Activate();
+                await workspace.ConnectHostAsync(firstHost);
+                await WaitUntilAsync(
+                    () => workspace.SelectedRdpSession?.IsConnected == true,
+                    "The first RDP session did not connect.");
+                var firstSession = workspace.SelectedRdpSession!;
+                var viewport = window.RdpViewport!;
+                var frame = new RdpFrameInfo(800, 600, 3200, 1, 1, null);
+                firstConnection.EmitFrame(
+                    frame,
+                    FrameBytes(800, 600, 3200));
+                await WaitUntilAsync(
+                    () => viewport.HasFrameBitmap,
+                    "The first RDP frame bitmap was not created.");
+
+                await workspace.ConnectHostAsync(secondHost);
+                await WaitUntilAsync(
+                    () => workspace.SelectedRdpSession is { IsConnected: true } selected &&
+                          !ReferenceEquals(selected, firstSession) &&
+                          ReferenceEquals(viewport.DataContext, selected),
+                    "The second RDP tab did not become active.");
+                var secondSession = workspace.SelectedRdpSession!;
+                Assert.IsTrue(
+                    firstSession.HasCachedFrameBitmap,
+                    "The inactive first RDP tab did not retain its last frame.");
+                Assert.IsFalse(
+                    viewport.HasFrameBitmap,
+                    "The active second RDP tab displayed the first tab's frame.");
+
+                window.WindowState = WindowState.Minimized;
+                Assert.IsFalse(
+                    firstSession.HasCachedFrameBitmap,
+                    "Minimizing retained an inactive RDP frame cache.");
+                window.WindowState = WindowState.Normal;
+                window.Activate();
+                await WaitUntilAsync(
+                    () => window.IsActive &&
+                          ReferenceEquals(viewport.DataContext, secondSession) &&
+                          viewport.IsEffectivelyVisible,
+                    "The workspace did not restore after minimizing.");
+
+                workspace.SelectedTab = firstSession;
+                await WaitUntilAsync(
+                    () => ReferenceEquals(viewport.DataContext, firstSession) &&
+                          viewport.HasFrameBitmap,
+                    "The first RDP tab did not recreate its frame after minimizing.");
+                workspace.SelectedTab = secondSession;
+                await WaitUntilAsync(
+                    () => ReferenceEquals(viewport.DataContext, secondSession) &&
+                          firstSession.HasCachedFrameBitmap,
+                    "The inactive RDP tab did not retain its restored frame.");
+
+                window.HideTrayWindows();
+                Assert.IsFalse(
+                    firstSession.HasCachedFrameBitmap,
+                    "Hiding to the tray retained an inactive RDP frame cache.");
+                window.Show();
+                window.Activate();
+                window.RestoreTrayWindows();
+                await WaitUntilAsync(
+                    () => window.IsVisible &&
+                          window.IsActive &&
+                          ReferenceEquals(viewport.DataContext, secondSession),
+                    "The workspace did not restore from the tray.");
+
+                workspace.SelectedTab = firstSession;
+                await WaitUntilAsync(
+                    () => ReferenceEquals(viewport.DataContext, firstSession) &&
+                          viewport.HasFrameBitmap,
+                    "The first RDP tab did not recreate its frame after tray restore.");
+                workspace.SelectedTab = secondSession;
+                await WaitUntilAsync(
+                    () => ReferenceEquals(viewport.DataContext, secondSession) &&
+                          firstSession.HasCachedFrameBitmap,
+                    "The inactive RDP tab did not retain its frame before disconnect.");
+
+                firstConnection.EmitDisconnected();
+                await WaitUntilAsync(
+                    () => firstSession.State == RdpSessionState.Disconnected,
+                    "The inactive RDP session did not disconnect.");
+                Assert.IsFalse(
+                    firstSession.HasCachedFrameBitmap,
+                    "A disconnected inactive RDP tab retained its frame cache.");
             }
             finally
             {

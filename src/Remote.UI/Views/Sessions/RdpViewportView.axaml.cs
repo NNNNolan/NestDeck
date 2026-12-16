@@ -31,6 +31,7 @@ public partial class RdpViewportView : UserControl
     private bool _pasteShortcutDown;
     private bool _secureAttentionChordActive;
     private bool _autotypeEscapeDown;
+    private Task _remoteClipboardWriteTask = Task.CompletedTask;
 
     public RdpViewportView()
     {
@@ -142,6 +143,8 @@ public partial class RdpViewportView : UserControl
         _session.FrameAvailable += OnFrameAvailable;
         _session.FrameCleared += OnFrameCleared;
         _session.PropertyChanged += OnSessionPropertyChanged;
+        _session.RemoteClipboardTextReceived += OnRemoteClipboardTextReceived;
+        RestoreCachedFrame();
         _session.RequestFrameRedraw();
         UpdatePresentationContext();
         RaiseKeyboardCaptureContextChanged();
@@ -149,17 +152,27 @@ public partial class RdpViewportView : UserControl
 
     private void UnbindSession()
     {
-        _session?.SetPresentationContext(false, false);
+        var session = _session;
+        session?.SetPresentationContext(false, false);
         CancelClipboardPaste();
         _pasteShortcutDown = false;
         ReleaseHeldInput();
         _keyboardCaptureActive = false;
-        if (_session is not null)
+        if (session is not null)
         {
-            _session.FrameAvailable -= OnFrameAvailable;
-            _session.FrameCleared -= OnFrameCleared;
-            _session.PropertyChanged -= OnSessionPropertyChanged;
+            session.FrameAvailable -= OnFrameAvailable;
+            session.FrameCleared -= OnFrameCleared;
+            session.PropertyChanged -= OnSessionPropertyChanged;
+            session.RemoteClipboardTextReceived -= OnRemoteClipboardTextReceived;
             _session = null;
+        }
+
+        if (session is not null &&
+            _bitmap is { } bitmap &&
+            session.TryRetainCachedFrameBitmap(bitmap))
+        {
+            FrameImage.Source = null;
+            _bitmap = null;
         }
 
         ClearFrame();
@@ -229,7 +242,6 @@ public partial class RdpViewportView : UserControl
         CancelClipboardPaste();
         ReleaseHeldInput();
         UpdatePresentationContext();
-        ClearBitmap();
         RaiseKeyboardCaptureContextChanged();
     }
 
@@ -237,7 +249,8 @@ public partial class RdpViewportView : UserControl
         object? sender,
         AvaloniaPropertyChangedEventArgs e)
     {
-        if (e.Property == Window.WindowStateProperty)
+        if (e.Property == Window.WindowStateProperty ||
+            e.Property == Visual.IsVisibleProperty)
         {
             UpdatePresentationContext();
         }
@@ -309,7 +322,81 @@ public partial class RdpViewportView : UserControl
         RaiseKeyboardCaptureContextChanged();
     }
 
+    private void OnRemoteClipboardTextReceived(RdpClipboardText text)
+    {
+        var session = _session;
+        if (session is null || !IsRemoteClipboardContextCurrent(session))
+        {
+            return;
+        }
+
+        _remoteClipboardWriteTask = WriteRemoteClipboardTextAsync(
+            _remoteClipboardWriteTask,
+            session,
+            text);
+    }
+
+    private async Task WriteRemoteClipboardTextAsync(
+        Task previousWrite,
+        RdpSessionTabViewModel session,
+        RdpClipboardText text)
+    {
+        try
+        {
+            await previousWrite.ConfigureAwait(true);
+            if (!IsRemoteClipboardContextCurrent(session))
+            {
+                return;
+            }
+
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is null)
+            {
+                session.ShowClipboardPasteStatus("RdpCopyFailed");
+                return;
+            }
+
+            await clipboard.SetTextAsync(text.Text).ConfigureAwait(true);
+        }
+        catch (Exception)
+        {
+            if (IsRemoteClipboardContextCurrent(session))
+            {
+                session.ShowClipboardPasteStatus("RdpCopyFailed");
+            }
+        }
+    }
+
+    private bool IsRemoteClipboardContextCurrent(
+        RdpSessionTabViewModel session)
+    {
+        return _isAttached &&
+               ReferenceEquals(_session, session) &&
+               ReferenceEquals(DataContext, session) &&
+               IsEffectivelyVisible &&
+               session.IsSelected &&
+               session.IsConnected;
+    }
+
     internal bool HasFrameBitmap => _bitmap is not null;
+
+    private void RestoreCachedFrame()
+    {
+        var session = _session;
+        if (session?.TakeCachedFrameBitmap() is not { } cachedFrame)
+        {
+            return;
+        }
+
+        if (!session.IsConnected || !session.HasRemoteFrame)
+        {
+            cachedFrame.Dispose();
+            return;
+        }
+
+        _bitmap = cachedFrame;
+        FrameImage.Source = cachedFrame;
+    }
 
     private void ClearBitmap()
     {
@@ -679,9 +766,9 @@ public partial class RdpViewportView : UserControl
                 IsActive: true,
                 WindowState: not WindowState.Minimized,
             });
-        if (!visible ||
-            _session?.IsSelected != true ||
-            _hostWindow?.WindowState == WindowState.Minimized)
+        if (_hostWindow is { } hostWindow &&
+            (hostWindow.WindowState == WindowState.Minimized ||
+             !hostWindow.IsVisible))
         {
             ClearBitmap();
         }

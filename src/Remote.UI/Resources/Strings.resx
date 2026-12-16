@@ -1138,7 +1138,7 @@
   <data name="SftpEditorUnsavedTitle" xml:space="preserve"><value>Save changes?</value></data>
   <data name="SftpEditorDiscard" xml:space="preserve"><value>Discard</value></data>
   <data name="SftpEditorSaved" xml:space="preserve"><value>Saved</value></data>
-  <data name="SftpEditorEncodingInvalid" xml:space="preserve"><value>The file is not valid UTF-8 text</value></data>
+  <data name="SftpEditorEncodingInvalid" xml:space="preserve"><value>The file uses an unsupported text encoding</value></data>
   <data name="SftpEditorSaveFailed" xml:space="preserve"><value>Save failed</value></data>
   <data name="SftpEditorDisconnected" xml:space="preserve"><value>Disconnected. Saving retains a local copy</value></data>
   <data name="SftpDeleteProgress" xml:space="preserve"><value>Deleting {0}/{1}   {3} deleted

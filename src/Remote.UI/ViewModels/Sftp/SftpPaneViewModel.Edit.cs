@@ -207,7 +207,8 @@ public sealed partial class SftpPaneViewModel
         }
         var bytes = new byte[size];
         await input.ReadExactlyAsync(bytes, token);
-        if (bytes.Contains((byte)0) || await input.ReadAsync(new byte[1], token) != 0)
+        if (!SftpTextEncoding.LooksLikeText(bytes) ||
+            await input.ReadAsync(new byte[1], token) != 0)
         {
             throw new IOException(Strings.Get("SftpEditLimit"));
         }

@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Remote.UI.Models.Sftp;
 using Remote.UI.Resources;
 using Remote.UI.Styles;
 using TKCode.Arc;
@@ -17,7 +18,7 @@ public partial class SftpCodeEditorWindow : ArcWindow
     private readonly CancellationTokenRegistration _disconnected;
     private string _savedText = string.Empty;
     private string _lineEnding = "\n";
-    private bool _hasBom;
+    private Encoding _encoding = new UTF8Encoding(false, true);
     private bool _loaded;
     private bool _saving;
     private bool _promptOpen;
@@ -59,13 +60,15 @@ public partial class SftpCodeEditorWindow : ArcWindow
     internal async Task LoadAsync()
     {
         var bytes = await File.ReadAllBytesAsync(_localPath, _token);
-        _hasBom = bytes.AsSpan().StartsWith(Encoding.UTF8.GetPreamble());
         string text;
         try
         {
-            text = new UTF8Encoding(false, true).GetString(bytes, _hasBom ? 3 : 0, bytes.Length - (_hasBom ? 3 : 0));
+            var decoded = SftpTextEncoding.Decode(bytes);
+            text = decoded.Text;
+            _encoding = decoded.Encoding;
         }
-        catch (DecoderFallbackException error)
+        catch (Exception error) when (
+            error is DecoderFallbackException or InvalidDataException)
         {
             throw new IOException(Strings.Get("SftpEditorEncodingInvalid"), error);
         }
@@ -96,7 +99,7 @@ public partial class SftpCodeEditorWindow : ArcWindow
                 4096, FileOptions.Asynchronous))
             {
                 temporaryCreated = true;
-                await using var writer = new StreamWriter(stream, new UTF8Encoding(_hasBom, true), leaveOpen: true);
+                await using var writer = new StreamWriter(stream, _encoding, leaveOpen: true);
                 await writer.WriteAsync(output);
                 await writer.FlushAsync();
                 await stream.FlushAsync();

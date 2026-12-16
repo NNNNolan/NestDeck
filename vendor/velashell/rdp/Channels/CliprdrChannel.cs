@@ -153,11 +153,8 @@ internal sealed class CliprdrChannel(Func<byte[], CancellationToken, Task> send,
             body.U32LE(id);
             if (LongNames)
             {
-                if (id >= 0xC000)
-                {
-                    body.Bytes(Encoding.Unicode.GetBytes(name));
-                    body.U16LE(0);
-                }
+                body.Bytes(Encoding.Unicode.GetBytes(name));
+                body.U16LE(0);
             }
             else
             {
@@ -288,7 +285,7 @@ internal sealed class CliprdrChannel(Func<byte[], CancellationToken, Task> send,
             }
             return shortNames.ToString();
         }
-        // Predefined IDs below 0xC000 omit a name. Registered IDs include a UTF-16 name and NUL.
+        // Long format names always contain a NUL-terminated UTF-16 string, even when the name is empty.
         var sb = new StringBuilder();
         var r = new ByteReader(data);
         while (r.Remaining > 0)
@@ -300,25 +297,22 @@ internal sealed class CliprdrChannel(Func<byte[], CancellationToken, Task> send,
 
             uint id = r.U32LE();
             var name = new StringBuilder();
-            if (id >= 0xC000)
+            bool terminated = false;
+            while (r.Remaining >= 2)
             {
-                bool terminated = false;
-                while (r.Remaining >= 2)
+                ushort unit = r.U16LE();
+                if (unit == 0)
                 {
-                    ushort unit = r.U16LE();
-                    if (unit == 0)
-                    {
-                        terminated = true;
-                        break;
-                    }
-
-                    _ = name.Append((char)unit);
+                    terminated = true;
+                    break;
                 }
 
-                if (!terminated)
-                {
-                    throw new InvalidDataException("Unterminated clipboard format name.");
-                }
+                _ = name.Append((char)unit);
+            }
+
+            if (!terminated)
+            {
+                throw new InvalidDataException("Unterminated clipboard format name.");
             }
 
             string clean = name.ToString().Replace("\t", "").Replace("\r", "").Replace("\n", "");

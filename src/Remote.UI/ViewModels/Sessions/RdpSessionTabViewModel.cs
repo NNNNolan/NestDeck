@@ -879,15 +879,20 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
         _faultHandler = fault => OnFaulted(connection, fault);
         _clipboardStateHandler =
             status => OnClipboardStateChanged(connection);
+        _remoteClipboardTextHandler =
+            text => OnConnectionClipboardTextReceived(connection, text);
+        _remoteClipboardFilesHandler =
+            _ => OnConnectionClipboardFilesReceived(connection);
         connection.StatusChanged += _statusHandler;
         connection.FrameUpdated += _frameHandler;
         connection.Faulted += _faultHandler;
         connection.ClipboardStateChanged += _clipboardStateHandler;
+        connection.ClipboardTextReceived += _remoteClipboardTextHandler;
+        connection.ClipboardFilesReceived += _remoteClipboardFilesHandler;
     }
 
     private void Detach(IRdpSessionConnection connection)
     {
-        DetachObservedRdpClipboardContent();
         if (_statusHandler is not null)
         {
             connection.StatusChanged -= _statusHandler;
@@ -908,10 +913,22 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
             connection.ClipboardStateChanged -= _clipboardStateHandler;
         }
 
+        if (_remoteClipboardTextHandler is not null)
+        {
+            connection.ClipboardTextReceived -= _remoteClipboardTextHandler;
+        }
+
+        if (_remoteClipboardFilesHandler is not null)
+        {
+            connection.ClipboardFilesReceived -= _remoteClipboardFilesHandler;
+        }
+
         _statusHandler = null;
         _frameHandler = null;
         _faultHandler = null;
         _clipboardStateHandler = null;
+        _remoteClipboardTextHandler = null;
+        _remoteClipboardFilesHandler = null;
     }
 
     private void OnStatusChanged(
@@ -1050,6 +1067,7 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
     {
         CancelClipboardPaste();
         ClearPendingFrame();
+        ReleaseCachedFrameBitmap();
         HasRemoteFrame = false;
         IsStatusVisible = true;
         FrameWidth = 0;

@@ -1138,7 +1138,7 @@
   <data name="SftpEditorUnsavedTitle" xml:space="preserve"><value>保存更改？</value></data>
   <data name="SftpEditorDiscard" xml:space="preserve"><value>不保存</value></data>
   <data name="SftpEditorSaved" xml:space="preserve"><value>已保存</value></data>
-  <data name="SftpEditorEncodingInvalid" xml:space="preserve"><value>文件不是有效的 UTF-8 文本</value></data>
+  <data name="SftpEditorEncodingInvalid" xml:space="preserve"><value>文件使用的文本编码不受支持</value></data>
   <data name="SftpEditorSaveFailed" xml:space="preserve"><value>保存失败</value></data>
   <data name="SftpEditorDisconnected" xml:space="preserve"><value>连接已断开，保存将保留本地副本</value></data>
   <data name="SftpDeleteProgress" xml:space="preserve"><value>正在删除 {0}/{1}   已删除 {3} 项

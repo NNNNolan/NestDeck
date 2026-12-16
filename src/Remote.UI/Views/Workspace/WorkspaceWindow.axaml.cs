@@ -984,6 +984,10 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
     private void ReleaseHiddenPageViews()
     {
         HostLibraryView?.ReleaseVisualCaches();
+        foreach (var session in _viewModel.Tabs.OfType<RdpSessionTabViewModel>())
+        {
+            session.ReleaseCachedFrameBitmap();
+        }
 
         if (SftpHost.Child is SftpBrowserView browser)
         {

@@ -15,11 +15,29 @@ public sealed class CliprdrChannelTests
         var channel = CreateChannel(out var sent, out var events);
         await channel.ProcessAsync(CreatePdu(1, 0, []));
         await channel.ProcessAsync(CreateCapabilities(0x02));
-        await channel.ProcessAsync(CreatePdu(2, 0, [13, 0, 0, 0]));
+        await channel.ProcessAsync(CreatePdu(2, 0, [13, 0, 0, 0, 0, 0]));
 
         var format = events.Single(value => value.Kind == 3);
         Assert.AreEqual("13\t\n", Encoding.UTF8.GetString(format.Data));
         Assert.AreEqual((ushort)3, BinaryPrimitives.ReadUInt16LittleEndian(sent[^1]));
+    }
+
+    [TestMethod]
+    public async Task LongFormatList_ParsesPredefinedAndNamedFormats()
+    {
+        var channel = CreateChannel(out _, out var events);
+        await channel.ProcessAsync(CreateCapabilities(0x02));
+        var formats = new List<byte>();
+        AddLongFormat(formats, 1, "");
+        AddLongFormat(formats, 13, "");
+        AddLongFormat(formats, 0xC002, "FileGroupDescriptorW");
+        AddLongFormat(formats, 0xC003, "FileContents");
+
+        await channel.ProcessAsync(CreatePdu(2, 0, [.. formats]));
+
+        Assert.AreEqual(
+            "1\t\n13\t\n49154\tFileGroupDescriptorW\n49155\tFileContents\n",
+            Encoding.UTF8.GetString(events.Single(value => value.Kind == 3).Data));
     }
 
     [TestMethod]
@@ -38,7 +56,7 @@ public sealed class CliprdrChannelTests
     }
 
     [TestMethod]
-    public async Task OfferFormats_OmitsNameForPredefinedFormatAndWaitsForAck()
+    public async Task OfferFormats_SendsEmptyNameForPredefinedFormatAndWaitsForAck()
     {
         var channel = CreateChannel(out var sent, out _);
         await channel.ProcessAsync(CreateCapabilities(0x02));
@@ -46,8 +64,9 @@ public sealed class CliprdrChannelTests
         var pdu = sent.Single();
 
         Assert.AreEqual((ushort)2, BinaryPrimitives.ReadUInt16LittleEndian(pdu));
-        Assert.AreEqual(4u, BinaryPrimitives.ReadUInt32LittleEndian(pdu.AsSpan(4)));
+        Assert.AreEqual(6u, BinaryPrimitives.ReadUInt32LittleEndian(pdu.AsSpan(4)));
         Assert.AreEqual(13u, BinaryPrimitives.ReadUInt32LittleEndian(pdu.AsSpan(8)));
+        Assert.AreEqual((ushort)0, BinaryPrimitives.ReadUInt16LittleEndian(pdu.AsSpan(12)));
         Assert.IsFalse(offer.IsCompleted);
 
         await channel.ProcessAsync(CreatePdu(3, 1, []));
@@ -118,5 +137,14 @@ public sealed class CliprdrChannelTests
         BinaryPrimitives.WriteUInt32LittleEndian(pdu.AsSpan(4), (uint)data.Length);
         data.CopyTo(pdu, 8);
         return pdu;
+    }
+
+    private static void AddLongFormat(List<byte> data, uint id, string name)
+    {
+        Span<byte> idBytes = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32LittleEndian(idBytes, id);
+        data.AddRange(idBytes.ToArray());
+        data.AddRange(Encoding.Unicode.GetBytes(name));
+        data.AddRange([0, 0]);
     }
 }

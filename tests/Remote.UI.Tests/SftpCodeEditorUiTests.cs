@@ -81,6 +81,71 @@ public sealed class SftpCodeEditorUiTests
     }
 
     [TestMethod]
+    public async Task DirectEdit_OpensAndUploadsUtf16File()
+    {
+        await UiTestRunner.RunAsync(async () =>
+        {
+            UseTestTheme();
+            var original = Utf16LittleEndianFile("名称=原始\n");
+            var remote = new UiSftpDirectorySession { WorkingDirectory = "/work", SupportsReplace = true };
+            remote.SetFile("/work/settings.ini", original);
+            var factory = new UiSftpConnectionFactory();
+            factory.EnqueueSession(remote);
+            await using var pane = new SftpPaneViewModel(factory, (string _, string? _) => { },
+                new SftpFileOperations(new FileCopier()));
+            var host = new HostProfile
+            {
+                Id = Guid.NewGuid(),
+                Name = "Editor test",
+                Address = "[REDACTED]",
+                Port = 22,
+                Username = "operator",
+                Protocol = ConnectionProtocol.Ssh,
+                Tags = [],
+                Notes = string.Empty,
+            };
+            var owner = new Window { Width = 900, Height = 600, Content = new Grid() };
+            SftpCodeEditorWindow? window = null;
+            Task? editing = null;
+            try
+            {
+                owner.Show();
+                await pane.OpenHostAsync(host);
+                pane.SelectedItems.Add(pane.VisibleFiles.Single());
+                editing = FileOperationActions.EditAsync(
+                    owner,
+                    pane,
+                    pane.CaptureFileOperationContext(),
+                    FileOperationCommand.Edit,
+                    () => true);
+                await WaitUntilAsync(
+                    () => (window = owner.OwnedWindows.OfType<SftpCodeEditorWindow>().SingleOrDefault())
+                        is not null,
+                    "Direct editing did not open the application editor.");
+                var editor = window!.GetVisualDescendants().OfType<CodeEditor>().Single();
+                Assert.AreEqual("名称=原始\n", editor.Text);
+                editor.Text = "名称=修改\n";
+                Assert.IsTrue(await window.SaveAsync());
+                var expected = Utf16LittleEndianFile("名称=修改\n");
+                await WaitUntilAsync(
+                    () => remote.GetFileContents("/work/settings.ini")!.AsSpan().SequenceEqual(expected),
+                    "Saving did not upload the UTF-16 file.");
+                Assert.IsFalse(editing.IsCompleted);
+            }
+            finally
+            {
+                window?.Close();
+                await pane.DisposeAsync();
+                if (editing is not null)
+                {
+                    await editing.WaitAsync(TimeSpan.FromSeconds(5));
+                }
+                owner.Close();
+            }
+        });
+    }
+
+    [TestMethod]
     public async Task CodeEditor_SaveShortcutPreservesBomAndLineEndings()
     {
         await UiTestRunner.RunAsync(async () =>
@@ -175,14 +240,82 @@ public sealed class SftpCodeEditorUiTests
     }
 
     [TestMethod]
-    public async Task CodeEditor_RejectsInvalidUtf8AndShowsSaveFailures()
+    public async Task CodeEditor_PreservesUtf16EncodingAndBom()
+    {
+        await UiTestRunner.RunAsync(async () =>
+        {
+            UseTestTheme();
+            var directory = Directory.CreateTempSubdirectory();
+            var path = Path.Combine(directory.FullName, "config.txt");
+            await File.WriteAllBytesAsync(path, Utf16LittleEndianFile("名称=原始\n"));
+            var window = new SftpCodeEditorWindow(path, "config", CancellationToken.None);
+            try
+            {
+                await window.LoadAsync();
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var editor = window.GetVisualDescendants().OfType<CodeEditor>().Single();
+                Assert.AreEqual("名称=原始\n", editor.Text);
+                editor.Text = "名称=修改\n";
+                Assert.IsTrue(await window.SaveAsync());
+                CollectionAssert.AreEqual(
+                    Utf16LittleEndianFile("名称=修改\n"),
+                    await File.ReadAllBytesAsync(path));
+            }
+            finally
+            {
+                window.Close();
+                directory.Delete(true);
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task CodeEditor_OpensAndPreservesGb18030Dockerfile()
+    {
+        await UiTestRunner.RunAsync(async () =>
+        {
+            UseTestTheme();
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            var encoding = Encoding.GetEncoding(
+                54936,
+                EncoderFallback.ExceptionFallback,
+                DecoderFallback.ExceptionFallback);
+            var directory = Directory.CreateTempSubdirectory();
+            var path = Path.Combine(directory.FullName, "Dockerfile");
+            await File.WriteAllBytesAsync(path, encoding.GetBytes("# 配置=原始\nFROM alpine\n"));
+            var window = new SftpCodeEditorWindow(path, "Dockerfile", CancellationToken.None);
+            try
+            {
+                await window.LoadAsync();
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var editor = window.GetVisualDescendants().OfType<CodeEditor>().Single();
+                Assert.AreEqual("dockerfile", editor.LanguageId);
+                Assert.AreEqual("# 配置=原始\nFROM alpine\n", editor.Text);
+                editor.Text = "# 配置=修改\nFROM alpine\n";
+                Assert.IsTrue(await window.SaveAsync());
+                CollectionAssert.AreEqual(
+                    encoding.GetBytes("# 配置=修改\nFROM alpine\n"),
+                    await File.ReadAllBytesAsync(path));
+            }
+            finally
+            {
+                window.Close();
+                directory.Delete(true);
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task CodeEditor_RejectsBinaryFilesAndShowsSaveFailures()
     {
         await UiTestRunner.RunAsync(async () =>
         {
             UseTestTheme();
             var directory = Directory.CreateTempSubdirectory();
             var path = Path.Combine(directory.FullName, "config");
-            await File.WriteAllBytesAsync(path, [0xff, 0xfe]);
+            await File.WriteAllBytesAsync(path, [0x00, 0x01, 0x02, 0x03]);
             var invalid = new SftpCodeEditorWindow(path, "config", CancellationToken.None);
             await Assert.ThrowsAsync<IOException>(invalid.LoadAsync);
             invalid.Close();
@@ -241,5 +374,11 @@ public sealed class SftpCodeEditorUiTests
     {
         Strings.UseCulture(CultureInfo.GetCultureInfo("zh-Hans"));
         Palette.Apply(true);
+    }
+
+    private static byte[] Utf16LittleEndianFile(string text)
+    {
+        var encoding = new UnicodeEncoding(false, true, true);
+        return [.. encoding.GetPreamble(), .. encoding.GetBytes(text)];
     }
 }

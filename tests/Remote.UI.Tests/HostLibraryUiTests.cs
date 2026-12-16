@@ -2071,7 +2071,7 @@ public sealed class HostLibraryUiTests
                     "The populated workspace did not render.");
                 CaptureScreenshot(window, screenshotDirectory, "workspace-light.png");
                 var hostGrid = window.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.UniformGrid>()
-                    .First(grid => grid.Classes.Contains("hostGrid"));
+                    .First(grid => grid.Classes.Contains("hostGrid") && grid.IsVisible);
                 Assert.AreEqual(4, hostGrid.Columns);
 
                 var defaultWindowSize = new Size(window.Width, window.Height);
