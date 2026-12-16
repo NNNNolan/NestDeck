@@ -31,6 +31,7 @@ public sealed partial class RdpSession : IAsyncDisposable
 
     private IRdpSession? _managed;
     private (int Width, int Height, int ScalePercent)? _viewport;
+    private bool _displayUpdatesVisible = true;
     private RdpCertificateVerifier? _certificateVerifier;
     private CancellationTokenSource? _pendingCertificateCancellation;
     private CancellationTokenSource? _connectCancellation;
@@ -201,6 +202,55 @@ public sealed partial class RdpSession : IAsyncDisposable
             {
                 return _latestFrame;
             }
+        }
+    }
+
+    internal bool HasFrameBuffer
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _frameBuffer is not null;
+            }
+        }
+    }
+
+    public async Task SetDisplayUpdatesAsync(
+        bool visible,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        IRdpSession? managed;
+        lock (_gate)
+        {
+            if (_closing || _disposed || _terminal is not null)
+            {
+                return;
+            }
+
+            if (_displayUpdatesVisible == visible)
+            {
+                return;
+            }
+
+            _displayUpdatesVisible = visible;
+            managed = _managed;
+            if (!visible)
+            {
+                ClearFrameLocked();
+            }
+        }
+
+        if (managed is not null)
+        {
+            await managed.SetDisplayUpdatesAsync(visible, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (visible)
+        {
+            RequestFrame();
         }
     }
 
@@ -810,6 +860,18 @@ public sealed partial class RdpSession : IAsyncDisposable
             return;
         }
 
+        bool displayUpdatesVisible;
+        lock (_gate)
+        {
+            displayUpdatesVisible = _displayUpdatesVisible;
+        }
+
+        if (!displayUpdatesVisible)
+        {
+            await managed.SetDisplayUpdatesAsync(false, _lifetime.Token)
+                .ConfigureAwait(false);
+        }
+
         AttachClipboard(managed);
         var inputCancellation = _inputCancellation ??
             throw new InvalidOperationException("The RDP input worker was not initialized.");
@@ -824,6 +886,14 @@ public sealed partial class RdpSession : IAsyncDisposable
 
     private void OnFrameAvailable()
     {
+        lock (_gate)
+        {
+            if (!_displayUpdatesVisible)
+            {
+                return;
+            }
+        }
+
         RequestFrame();
     }
 
@@ -831,7 +901,8 @@ public sealed partial class RdpSession : IAsyncDisposable
     {
         lock (_gate)
         {
-            if (_closing || _disposed || _terminal is not null || _managed is null)
+            if (_closing || _disposed || _terminal is not null ||
+                _managed is null || !_displayUpdatesVisible)
             {
                 return;
             }
@@ -898,7 +969,8 @@ public sealed partial class RdpSession : IAsyncDisposable
         var retry = false;
         lock (_gate)
         {
-            if (_closing || _disposed || _terminal is not null)
+            if (_closing || _disposed || _terminal is not null ||
+                !_displayUpdatesVisible)
             {
                 return false;
             }
@@ -965,7 +1037,7 @@ public sealed partial class RdpSession : IAsyncDisposable
             return true;
         }
 
-        var failure = DispatchFrame(frame);
+        var failure = DispatchFrame(FrameUpdated, frame);
         if (failure is not null)
         {
             RaiseFault(failure, "frame subscriber");
@@ -1447,7 +1519,7 @@ public sealed partial class RdpSession : IAsyncDisposable
             return null;
         }
 
-        foreach (Action<RdpSessionStatus> handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList<Action<RdpSessionStatus>>(handlers))
         {
             try
             {
@@ -1462,16 +1534,17 @@ public sealed partial class RdpSession : IAsyncDisposable
         return failure;
     }
 
-    private Exception? DispatchFrame(RdpFrameInfo frame)
+    internal static Exception? DispatchFrame(
+        Action<RdpFrameInfo>? handlers,
+        RdpFrameInfo frame)
     {
         Exception? failure = null;
-        var handlers = FrameUpdated;
         if (handlers is null)
         {
             return null;
         }
 
-        foreach (Action<RdpFrameInfo> handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList<Action<RdpFrameInfo>>(handlers))
         {
             try
             {
@@ -1496,7 +1569,7 @@ public sealed partial class RdpSession : IAsyncDisposable
 
         var fault = new RdpSessionFault(exception, context);
         List<Exception>? notificationFailures = null;
-        foreach (Action<RdpSessionFault> handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList<Action<RdpSessionFault>>(handlers))
         {
             try
             {

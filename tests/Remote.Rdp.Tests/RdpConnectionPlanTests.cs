@@ -51,11 +51,12 @@ public sealed class RdpConnectionPlanTests
     }
 
     [TestMethod]
-    public void Constructor_EnforcesBackendDesktopRangeWithoutChangingStorageRange()
+    public void Constructor_EnforcesBackendDesktopRangeAndPixelBudget()
     {
-        var maximum = new RdpConnectionPlan("host", 3389, "user", desktopWidth: 8192, desktopHeight: 8192);
-        Assert.AreEqual(8192, maximum.DesktopWidth);
-        Assert.AreEqual(8192, maximum.DesktopHeight);
+        Assert.AreEqual(7680 * 4320, RdpConnectionPlan.MaximumDesktopPixels);
+        var maximum = new RdpConnectionPlan("host", 3389, "user", desktopWidth: 7680, desktopHeight: 4320);
+        Assert.AreEqual(7680, maximum.DesktopWidth);
+        Assert.AreEqual(4320, maximum.DesktopHeight);
 
         Assert.Throws<ArgumentOutOfRangeException>(
             () => new RdpConnectionPlan("host", 3389, "user", desktopWidth: 0, desktopHeight: 720));

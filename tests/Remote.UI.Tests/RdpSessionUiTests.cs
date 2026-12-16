@@ -1623,8 +1623,15 @@ public sealed class RdpSessionUiTests
                 await WaitUntilAsync(
                     () => session.IsConnected,
                     "The RDP session did not connect.");
+                await WaitUntilAsync(
+                    () => connection.DisplayUpdateRequests.Count > 0 &&
+                          !connection.DisplayUpdateRequests[^1],
+                    "The initially hidden RDP tab did not pause display updates after connecting.");
 
                 session.SetPresentationContext(visible: true, windowActive: true);
+                await WaitUntilAsync(
+                    () => connection.DisplayUpdateRequests.LastOrDefault(),
+                    "The visible selected RDP tab did not resume display updates.");
                 var first = new RdpFrameInfo(2, 2, 8, 1, 1, null);
                 connection.EmitFrame(first, FrameBytes(2, 2, 8));
                 await WaitUntilAsync(
@@ -1632,6 +1639,10 @@ public sealed class RdpSessionUiTests
                     "The selected RDP tab did not receive its frame.");
 
                 session.SetSelected(false);
+                await WaitUntilAsync(
+                    () => connection.DisplayUpdateRequests.Count >= 2 &&
+                          !connection.DisplayUpdateRequests[^1],
+                    "The deselected RDP tab did not pause display updates.");
                 var second = first with { Generation = 2, Serial = 2 };
                 connection.EmitFrame(second, FrameBytes(2, 2, 8));
                 await Task.Delay(50);
@@ -1645,6 +1656,10 @@ public sealed class RdpSessionUiTests
                     copy.Status);
 
                 session.SetSelected(true);
+                await WaitUntilAsync(
+                    () => connection.DisplayUpdateRequests.Count >= 3 &&
+                          connection.DisplayUpdateRequests[^1],
+                    "The reselected RDP tab did not resume display updates.");
                 await WaitUntilAsync(
                     () => notifications == 2,
                     "The reselected RDP tab did not redraw the latest frame.");
@@ -1832,10 +1847,10 @@ public sealed class RdpSessionUiTests
                 {
                     AssertCenterRgb(
                         rendered,
-                        255,
                         0,
                         0,
-                        "The hidden RDP tab");
+                        0,
+                        "The hidden RDP tab after releasing its frame bitmap");
                 }
 
                 session.SetSelected(true);
@@ -1864,6 +1879,53 @@ public sealed class RdpSessionUiTests
             {
                 window.Close();
                 await session.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task WorkspaceMinimizeAndTrayHide_ReleasesRdpBitmapAndRestoresLatestFrame()
+    {
+        var host = await CreateRdpHostAsync("Bitmap release", "198.51.100.30");
+        var connection = new FakeRdpSessionConnection();
+        var factory = new UiRdpConnectionFactory();
+        factory.EnqueueConnection(connection);
+        await RunUiAsync(async () =>
+        {
+            var workspace = new WorkspaceViewModel(
+                _service,
+                new UiSshConnectionFactory(),
+                rdpFactory: factory);
+            var window = new WorkspaceWindow(workspace);
+            try
+            {
+                window.Show();
+                window.Activate();
+                await workspace.ConnectHostAsync(host);
+                await WaitUntilAsync(
+                    () => workspace.SelectedRdpSession?.IsConnected == true,
+                    "The RDP session did not connect.");
+                var frame = new RdpFrameInfo(800, 600, 3200, 1, 1, null);
+                connection.EmitFrame(frame, FrameBytes(800, 600, 3200));
+                var view = window.RdpViewport!;
+                await WaitUntilAsync(() => view.HasFrameBitmap, "The RDP bitmap was not created.");
+
+                window.WindowState = WindowState.Minimized;
+                Assert.IsFalse(view.HasFrameBitmap);
+                window.WindowState = WindowState.Normal;
+                await WaitUntilAsync(() => view.HasFrameBitmap, "The RDP bitmap was not restored.");
+
+                window.HideTrayWindows();
+                Assert.IsFalse(view.HasFrameBitmap);
+                window.Show();
+                window.Activate();
+                window.RestoreTrayWindows();
+                await WaitUntilAsync(() => view.HasFrameBitmap, "The RDP bitmap was not restored from the tray.");
+            }
+            finally
+            {
+                window.Close();
+                await workspace.DisposeAsync();
             }
         });
     }

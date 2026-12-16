@@ -16,11 +16,23 @@ internal sealed class GfxAvcCodec
 
     internal GfxAvcCodec(int width, int height, Action<long>? reserve = null)
     {
+        if (width < 1 || height < 1 ||
+            (long)width * height * 4 > int.MaxValue)
+        {
+            throw new RdpProtocolException(
+                "AVC surface exceeds the supported memory budget.");
+        }
+
         _width = width;
         _height = height;
-        _decoder = new ManagedH264Decoder(width, height, budget =>
+        long reconstructionBytes = (long)width * height * 4;
+        reserve?.Invoke(reconstructionBytes);
+        MemoryBudget = reconstructionBytes;
+        _decoder = new ManagedH264Decoder(width, height, decoderBytes =>
         {
-            budget = Math.Max(MemoryBudget, budget);
+            long budget = Math.Max(
+                MemoryBudget,
+                checked(reconstructionBytes + decoderBytes));
             reserve?.Invoke(budget);
             MemoryBudget = budget;
         });

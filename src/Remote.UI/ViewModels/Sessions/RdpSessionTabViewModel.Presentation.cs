@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Avalonia.Threading;
 using Remote.Rdp;
+using Remote.UI.Models.Sessions;
 
 namespace Remote.UI.ViewModels.Sessions;
 
@@ -13,6 +14,8 @@ public sealed partial class RdpSessionTabViewModel
     private bool _isWindowActive;
     private int _framePresentationEnabled;
     private int _framePumpScheduled;
+    private int _displayUpdateGeneration;
+    private Task _displayUpdateTask = Task.CompletedTask;
     private long _lastFramePresentationTimestamp;
     private long _framePresentationGeneration;
 
@@ -34,12 +37,19 @@ public sealed partial class RdpSessionTabViewModel
 
         _isPresentationVisible = visible;
         _isWindowActive = windowActive;
+        UpdateDisplayUpdates();
+
         RefreshFramePresentation();
         if (IsFramePresentationActive())
         {
             RequestFrameRedraw();
         }
     }
+
+    private void UpdateDisplayUpdates() =>
+        SetDisplayUpdates(
+            _connection,
+            _isPresentationVisible && _isWindowActive && IsSelected);
 
     private void RefreshFramePresentation()
     {
@@ -74,6 +84,80 @@ public sealed partial class RdpSessionTabViewModel
                State == RdpSessionState.Connected &&
                _isPresentationVisible &&
                _isWindowActive;
+    }
+
+    private void SetDisplayUpdates(
+        IRdpSessionConnection? connection,
+        bool visible)
+    {
+        var generation = Interlocked.Increment(
+            ref _displayUpdateGeneration);
+        if (connection is null)
+        {
+            return;
+        }
+
+        var updateTask = ApplyDisplayUpdatesAfterAsync(
+            _displayUpdateTask,
+            connection,
+            visible,
+            generation);
+        _displayUpdateTask = updateTask;
+        _ = ObserveDisplayUpdatesAsync(updateTask);
+    }
+
+    private async Task ApplyDisplayUpdatesAfterAsync(
+        Task previousUpdate,
+        IRdpSessionConnection connection,
+        bool visible,
+        int generation)
+    {
+        try
+        {
+            await previousUpdate.ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+        }
+
+        if (generation != Volatile.Read(ref _displayUpdateGeneration) ||
+            !ReferenceEquals(_connection, connection) ||
+            Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await connection.SetDisplayUpdatesAsync(visible, _lifetime.Token)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
+        {
+            if (generation == Volatile.Read(ref _displayUpdateGeneration) &&
+                ReferenceEquals(_connection, connection) &&
+                Volatile.Read(ref _disposed) == 0)
+            {
+                RunOnUiThread(() => PresentFailure(exception));
+            }
+        }
+    }
+
+    private static async Task ObserveDisplayUpdatesAsync(Task updateTask)
+    {
+        try
+        {
+            await updateTask.ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Trace.TraceError(
+                "RDP display update transition failed: {0}",
+                exception);
+        }
     }
 
     private DispatcherTimer EnsureFramePresentationTimer()

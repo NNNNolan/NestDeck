@@ -115,6 +115,10 @@ internal sealed class FakeRdpSessionConnection : IRdpSessionConnection
 
     public Func<int, int, int, CancellationToken, Task>? ResizeHandler { get; set; }
 
+    public List<bool> DisplayUpdateRequests { get; } = [];
+
+    public Func<bool, CancellationToken, Task>? DisplayUpdateHandler { get; set; }
+
     public int CancelCount { get; private set; }
 
     public int DisposeCount { get; private set; }
@@ -249,6 +253,16 @@ internal sealed class FakeRdpSessionConnection : IRdpSessionConnection
         }
 
         return ResizeHandler?.Invoke(width, height, scalePercent, cancellationToken)
+            ?? Task.CompletedTask;
+    }
+
+    public Task SetDisplayUpdatesAsync(
+        bool visible,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        DisplayUpdateRequests.Add(visible);
+        return DisplayUpdateHandler?.Invoke(visible, cancellationToken)
             ?? Task.CompletedTask;
     }
 

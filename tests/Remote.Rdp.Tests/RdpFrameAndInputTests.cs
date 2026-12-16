@@ -80,6 +80,29 @@ public sealed class RdpFrameAndInputTests
         Assert.IsNull(failure);
     }
 
+    [TestMethod]
+    public void FrameDispatch_DoesNotAllocateForMulticastHandlers()
+    {
+        var invocations = 0;
+        Action<RdpFrameInfo> handler = _ => invocations++;
+        var handlers = handler + handler;
+        var frame = new RdpFrameInfo(2, 1, 8, 1, 1, null);
+
+        for (var index = 0; index < 1_000; index++)
+        {
+            RdpSession.DispatchFrame(handlers, frame);
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var index = 0; index < 10_000; index++)
+        {
+            RdpSession.DispatchFrame(handlers, frame);
+        }
+
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.AreEqual(22_000, invocations);
+    }
+
     private sealed class SimulationGraphics(int width, int height) : IRdpGfxBackend
     {
         private readonly ManagedRdpGfx _graphics = new(width, height);
@@ -130,6 +153,34 @@ public sealed class RdpFrameAndInputTests
         fixture.Session.Cancel(RdpCancelReason.User);
 
         Assert.IsNull(fixture.Session.LatestFrame);
+    }
+
+    [TestMethod]
+    public async Task HiddenDisplay_ReleasesFrameCopyAndRestoresOnNextFullUpdate()
+    {
+        await using var fixture = await RdpTestFixtures.CreateConnectedSessionAsync();
+        await RaiseFrameAsync(fixture, 4, 3, 0xA5);
+        Assert.IsTrue(fixture.Session.HasFrameBuffer);
+
+        await fixture.Session.SetDisplayUpdatesAsync(false);
+
+        Assert.IsFalse(fixture.Session.HasFrameBuffer);
+        Assert.IsNull(fixture.Session.LatestFrame);
+        Assert.IsFalse(fixture.Managed.DisplayUpdatesVisible);
+
+        var copyCalls = fixture.Managed.CopyCalls;
+        fixture.Managed.SetFrame(4, 3, 0x5A);
+        await Task.Delay(50);
+        Assert.AreEqual(copyCalls, fixture.Managed.CopyCalls);
+
+        await fixture.Session.SetDisplayUpdatesAsync(true);
+        Assert.IsTrue(fixture.Managed.DisplayUpdatesVisible);
+        await RaiseFrameAsync(fixture, 4, 3, 0x3C);
+
+        Assert.IsTrue(fixture.Session.HasFrameBuffer);
+        var destination = new byte[4 * 3 * 4];
+        Assert.AreEqual(RdpOperationStatus.Ok, fixture.Session.CopyFrame(destination, 16).Status);
+        Assert.IsTrue(destination.All(value => value == 0x3C));
     }
 
     [TestMethod]
@@ -273,20 +324,38 @@ public sealed class RdpFrameAndInputTests
     }
 
     [TestMethod]
-    public async Task InvalidFrameSize_BecomesObservableTerminalFailure()
+    public async Task ZeroFrameSize_BecomesObservableTerminalFailure()
     {
         await using var fixture =
             await RdpTestFixtures.CreateConnectedSessionAsync();
-        RdpSessionFault? fault = null;
         var faulted = new TaskCompletionSource<RdpSessionFault>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         fixture.Session.Faulted += value => faulted.TrySetResult(value);
 
-        fixture.Managed.SetFrame(0, 0);
+        fixture.Managed.SetFrameDimensionsForValidation(0, 0);
 
         var terminal = await fixture.Session.Completion
             .WaitAsync(TimeSpan.FromSeconds(5));
-        fault = await faulted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var fault = await faulted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.AreEqual(RdpSessionState.Failed, terminal.State);
+        Assert.IsNotNull(terminal.Failure);
+        Assert.IsNotNull(fault);
+    }
+
+    [TestMethod]
+    public async Task InvalidFrameSize_BecomesObservableTerminalFailure()
+    {
+        await using var fixture =
+            await RdpTestFixtures.CreateConnectedSessionAsync();
+        var faulted = new TaskCompletionSource<RdpSessionFault>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Session.Faulted += value => faulted.TrySetResult(value);
+
+        fixture.Managed.SetFrameDimensionsForValidation(0, 8192);
+
+        var terminal = await fixture.Session.Completion
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        var fault = await faulted.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.AreEqual(RdpSessionState.Failed, terminal.State);
         Assert.IsNotNull(terminal.Failure);
         Assert.IsNotNull(fault);

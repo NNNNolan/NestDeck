@@ -17,6 +17,7 @@ internal sealed partial class Framebuffer
 {
     /// <summary>Largest bitmap side accepted from the wire (the desktop itself is capped at 8192).</summary>
     internal const int MaxBitmapSide = 8192;
+    private const int MaximumPooledDecodeBytes = 1024 * 1024;
 
     private readonly Lock _gate;
     private int _dirtyLeft, _dirtyTop, _dirtyRight, _dirtyBottom;   // exclusive right/bottom; empty when right <= left
@@ -24,6 +25,7 @@ internal sealed partial class Framebuffer
 
     internal Framebuffer(int width, int height)
     {
+        ValidateDimensions(width, height);
         _gate = new();
         Width = width;
         Height = height;
@@ -34,6 +36,7 @@ internal sealed partial class Framebuffer
 
     internal Framebuffer(int width, int height, byte[] pixels, Lock gate)
     {
+        ValidateDimensions(width, height);
         if (pixels.Length != checked(width * height * 4))
         {
             throw new ArgumentException("Pixel buffer does not match the desktop size.", nameof(pixels));
@@ -44,6 +47,17 @@ internal sealed partial class Framebuffer
         Height = height;
         Bgra = pixels;
         MarkAllDirty();
+    }
+
+    private static void ValidateDimensions(int width, int height)
+    {
+        if (width is < 1 or > MaxBitmapSide ||
+            height is < 1 or > MaxBitmapSide ||
+            (long)width * height * 4 > int.MaxValue)
+        {
+            throw new RdpProtocolException(
+                "Desktop framebuffer dimensions exceed supported memory limits.");
+        }
     }
 
     internal int Width { get; }
@@ -71,9 +85,11 @@ internal sealed partial class Framebuffer
             throw new RdpProtocolException($"Unsupported bitmap bpp {bpp}.");
         }
 
-        if (width > MaxBitmapSide || height > MaxBitmapSide)
+        if (width > MaxBitmapSide ||
+            height > MaxBitmapSide ||
+            (long)width * height * bytesPerPixel > int.MaxValue)
         {
-            throw new RdpProtocolException("Bitmap rectangle too large.");
+            throw new RdpProtocolException("Bitmap rectangle exceeds the decode memory budget.");
         }
 
         // What actually lands on the surface: the destination rectangle (never the padding), clipped to the surface.
@@ -93,14 +109,14 @@ internal sealed partial class Framebuffer
         {
             // 32 bpp compressed bitmaps are RDP 6.0 planar (MS-RDPEGDI 2.2.2.5.1), not interleaved RLE. The planar
             // decoder writes a top-down BGRA image, so it is not flipped again below.
-            decoded = ArrayPool<byte>.Shared.Rent(needed);
+            decoded = RentDecodeBuffer(needed);
             Planar.Decompress(data, decoded.AsSpan(0, needed), width, height);
             pixels = decoded.AsSpan(0, needed);
             topDown = true;
         }
         else if (compressed)
         {
-            decoded = ArrayPool<byte>.Shared.Rent(needed);
+            decoded = RentDecodeBuffer(needed);
             int written = InterleavedRle.Decompress(data, decoded.AsSpan(0, needed), width, height, bytesPerPixel);
             // A stream that ends early leaves the rest of the rented buffer as whatever another user left there;
             // paint black, never stale memory.
@@ -117,7 +133,10 @@ internal sealed partial class Framebuffer
         }
 
         int visibleWidth = x1 - left, visibleHeight = y1 - top;
-        byte[] staging = ArrayPool<byte>.Shared.Rent(visibleWidth * visibleHeight * 4);
+        int stagingBytes = checked(visibleWidth * visibleHeight * 4);
+        byte[] staging = stagingBytes <= MaximumPooledDecodeBytes
+            ? ArrayPool<byte>.Shared.Rent(stagingBytes)
+            : new byte[stagingBytes];
         try
         {
             for (int row = 0; row < visibleHeight; row++)
@@ -131,13 +150,25 @@ internal sealed partial class Framebuffer
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(staging);
+            if (stagingBytes <= MaximumPooledDecodeBytes)
+            {
+                ArrayPool<byte>.Shared.Return(staging);
+            }
+
             if (decoded is not null)
             {
-                ArrayPool<byte>.Shared.Return(decoded);
+                if (needed <= MaximumPooledDecodeBytes)
+                {
+                    ArrayPool<byte>.Shared.Return(decoded);
+                }
             }
         }
     }
+
+    private static byte[] RentDecodeBuffer(int length) =>
+        length <= MaximumPooledDecodeBytes
+            ? ArrayPool<byte>.Shared.Rent(length)
+            : new byte[length];
 
     /// <summary>Copies already-converted, already-clipped top-down BGRA rows (stride = width × 4) into the surface.</summary>
     internal void Blit(int x, int y, int width, int height, ReadOnlySpan<byte> rows)

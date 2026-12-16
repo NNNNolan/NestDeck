@@ -32,21 +32,31 @@ public sealed class RdpClipboardLocalFileTests
 
         fixture.Managed.RaiseClipboard(
             new RdpClipboardEvent(6, 2, 0, FileRequest(flags: 2, length: 3)));
-        await fixture.Managed.WaitForFileResponsesAsync(2);
+        await fixture.Managed.WaitForFileResponsesAsync(1);
         var range = fixture.Managed.FileResponses[1];
         Assert.IsTrue(range.Success);
         CollectionAssert.AreEqual("abc"u8.ToArray(), range.Data);
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+        }
 
         fixture.Managed.RaiseClipboard(
             new RdpClipboardEvent(6, 3, 0, FileRequest(flags: 2, offset: 2, length: 8)));
-        await fixture.Managed.WaitForFileResponsesAsync(3);
+        await fixture.Managed.WaitForFileResponsesAsync(1);
         var finalRange = fixture.Managed.FileResponses[2];
         Assert.IsTrue(finalRange.Success);
         CollectionAssert.AreEqual("c"u8.ToArray(), finalRange.Data);
+        fixture.Managed.RaiseClipboard(
+            new RdpClipboardEvent(6, 4, 0, FileRequest(flags: 2, length: 3)));
+        await fixture.Managed.WaitForFileResponsesAsync(1);
+        CollectionAssert.AreEqual("abc"u8.ToArray(), fixture.Managed.FileResponses[3].Data);
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+        }
     }
 
     [TestMethod]
-    public async Task LocalFileWorker_KeepsThePublishedHandleIfThePathIsReplaced()
+    public async Task LocalFileWorker_AllowsReplacingThePublishedPathWithoutHoldingItOpen()
     {
         using var directory = new TestDirectory();
         await using var fixture = await CreateReadySessionAsync();
@@ -62,22 +72,18 @@ public sealed class RdpClipboardLocalFileTests
             .WaitAsync(TimeSpan.FromSeconds(5));
         Assert.IsTrue(publication.IsSuccess);
 
-        try
-        {
-            File.Move(replacement, path, overwrite: true);
-        }
-        catch (Exception exception) when (
-            exception is IOException or UnauthorizedAccessException)
-        {
-            // Windows denies replacement while the publication's read handle is open.
-        }
+        File.Move(replacement, path, overwrite: true);
+        Assert.AreEqual("xyz", await File.ReadAllTextAsync(path));
 
         fixture.Managed.RaiseClipboard(
             new RdpClipboardEvent(6, 1, 0, FileRequest(flags: 2, length: 3)));
         await fixture.Managed.WaitForFileResponsesAsync(1);
         var range = fixture.Managed.FileResponses.Single();
         Assert.IsTrue(range.Success);
-        CollectionAssert.AreEqual("abc"u8.ToArray(), range.Data);
+        CollectionAssert.AreEqual("xyz"u8.ToArray(), range.Data);
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+        }
 
         await fixture.Session.DisposeAsync();
         if (File.Exists(path))

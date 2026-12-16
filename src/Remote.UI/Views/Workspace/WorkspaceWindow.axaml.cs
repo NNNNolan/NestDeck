@@ -168,6 +168,8 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
 
     internal QuickLauncherWindow? LauncherWindow => _quickLauncher;
 
+    internal RdpViewportView? RdpViewport => _rdpViewport;
+
     internal DockerWindow? ActiveDockerWindow => _dockerWindow;
 
     internal Func<Task<bool>>? ApplicationServicesDisposer { get; set; }

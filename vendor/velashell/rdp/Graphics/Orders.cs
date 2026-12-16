@@ -132,6 +132,7 @@ internal sealed class OrderDecoder
     // Secondary order types and flags.
     private const byte CacheBitmapUncompressed = 0x00, CacheBitmapCompressed = 0x02;
     private const byte CacheBitmapV2Uncompressed = 0x04, CacheBitmapV2Compressed = 0x05;
+    private const int MaximumPooledDecodeBytes = 1024 * 1024;
     private const ushort NoBitmapCompressionHdr = 0x0400;
     private const int Cbr2HeightSameAsWidth = 0x01, Cbr2PersistentKeyPresent = 0x02;
     private const int Cbr2NoBitmapCompressionHdr = 0x08, Cbr2DoNotCache = 0x10;
@@ -1001,7 +1002,9 @@ internal sealed class OrderDecoder
             return new CachedBitmap(width, height, planar);
         }
 
-        byte[] scratch = ArrayPool<byte>.Shared.Rent(needed);
+        byte[] scratch = needed <= MaximumPooledDecodeBytes
+            ? ArrayPool<byte>.Shared.Rent(needed)
+            : new byte[needed];
         try
         {
             Span<byte> decoded = scratch.AsSpan(0, needed);
@@ -1014,7 +1017,10 @@ internal sealed class OrderDecoder
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(scratch);
+            if (needed <= MaximumPooledDecodeBytes)
+            {
+                ArrayPool<byte>.Shared.Return(scratch);
+            }
         }
     }
 

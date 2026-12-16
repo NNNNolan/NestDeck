@@ -110,6 +110,8 @@ internal sealed class FakeRdpManagedSession : IRdpSession
     private bool _connected = true;
     private int _disposeCalls;
     private int _copyCalls;
+    private int _displayUpdateChanges;
+    private bool _displayUpdatesVisible = true;
     private RdpFrameRegion _changed;
 
     public FakeRdpManagedSession()
@@ -177,6 +179,28 @@ internal sealed class FakeRdpManagedSession : IRdpSession
         }
     }
 
+    public bool DisplayUpdatesVisible
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _displayUpdatesVisible;
+            }
+        }
+    }
+
+    public int DisplayUpdateChanges
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _displayUpdateChanges;
+            }
+        }
+    }
+
     public int DisposeCalls => Volatile.Read(ref _disposeCalls);
 
     public string? AbortReason { get; private set; }
@@ -240,6 +264,19 @@ internal sealed class FakeRdpManagedSession : IRdpSession
 
     public void Resize(int width, int height, byte pixel = 0xA5)
         => SetFrame(width, height, pixel);
+
+    public void SetFrameDimensionsForValidation(int width, int height)
+    {
+        lock (_gate)
+        {
+            _width = width;
+            _height = height;
+            _dirty = true;
+            _changed = new RdpFrameRegion(0, 0, width, height);
+        }
+
+        FrameAvailable?.Invoke();
+    }
 
     public void RaiseDisconnected(Exception? cause) =>
         Disconnected?.Invoke(cause);
@@ -450,6 +487,23 @@ internal sealed class FakeRdpManagedSession : IRdpSession
     {
         ct.ThrowIfCancellationRequested();
         ResizeRequests.Enqueue((width, height, scalePercent));
+        return Task.CompletedTask;
+    }
+
+    public Task SetDisplayUpdatesAsync(
+        bool visible,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        lock (_gate)
+        {
+            if (_displayUpdatesVisible != visible)
+            {
+                _displayUpdatesVisible = visible;
+                _displayUpdateChanges++;
+            }
+        }
+
         return Task.CompletedTask;
     }
 

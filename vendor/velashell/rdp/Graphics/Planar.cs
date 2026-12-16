@@ -37,6 +37,7 @@ internal static class Planar
     private const byte RunLengthEncoding = 0x10;
     private const byte NoAlpha = 0x20;
     private const byte ReservedMask = 0xC0;
+    private const int MaximumPooledScratchBytes = 1024 * 1024;
 
     /// <summary>
     /// Decompresses one RDP6_BITMAP_STREAM into <paramref name="dstBgra"/> as a top-down 32-bit
@@ -120,7 +121,9 @@ internal static class Planar
             else
             {
                 int scratchSize = (hasAlpha ? planeSize : 0) + planeSize + (2 * chromaSize);
-                scratch = ArrayPool<byte>.Shared.Rent(scratchSize);
+                scratch = scratchSize <= MaximumPooledScratchBytes
+                    ? ArrayPool<byte>.Shared.Rent(scratchSize)
+                    : new byte[scratchSize];
                 Span<byte> planes = scratch.AsSpan(0, scratchSize);
 
                 int pos = 1;
@@ -162,7 +165,7 @@ internal static class Planar
         }
         finally
         {
-            if (scratch is not null)
+            if (scratch is { Length: <= MaximumPooledScratchBytes })
             {
                 ArrayPool<byte>.Shared.Return(scratch);
             }

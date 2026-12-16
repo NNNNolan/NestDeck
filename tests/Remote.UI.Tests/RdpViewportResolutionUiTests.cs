@@ -23,8 +23,12 @@ public sealed class RdpViewportResolutionUiTests
             RdpViewportView.CalculateViewportSize(new Size(801.5, 600), 1.25)!.Value);
         Assert.AreEqual((1602, 1200, 200),
             RdpViewportView.CalculateViewportSize(new Size(801.5, 600), 2)!.Value);
-        Assert.AreEqual((8192, 8192, 500),
-            RdpViewportView.CalculateViewportSize(new Size(10000, 10000), 6)!.Value);
+        var large = RdpViewportView.CalculateViewportSize(new Size(10000, 10000), 6)!.Value;
+        Assert.AreEqual(500, large.ScalePercent);
+        Assert.IsTrue((long)large.Width * large.Height <= RdpConnectionPlan.MaximumDesktopPixels);
+        var capped = RdpViewportView.CalculateViewportSize(new Size(8192, 8192), 1)!.Value;
+        Assert.AreEqual(100, capped.ScalePercent);
+        Assert.IsTrue((long)capped.Width * capped.Height <= RdpConnectionPlan.MaximumDesktopPixels);
         Assert.IsNull(RdpViewportView.CalculateViewportSize(new Size(0, 600), 1));
         Assert.IsNull(RdpViewportView.CalculateViewportSize(new Size(double.NaN, 600), 1));
         Assert.IsNull(RdpViewportView.CalculateViewportSize(new Size(800, 600), double.NaN));

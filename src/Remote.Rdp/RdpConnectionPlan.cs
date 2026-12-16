@@ -1,4 +1,5 @@
 using System.Text;
+using VelaShell.Rdp;
 
 namespace Remote.Rdp;
 
@@ -56,6 +57,9 @@ public sealed class RdpConnectionPlan
     /// The desktop height used when no explicit size is supplied.
     /// </summary>
     public const int DefaultDesktopHeight = 720;
+
+    /// <summary>Maximum pixel area requested by the UI for a desktop frame.</summary>
+    public const int MaximumDesktopPixels = 7680 * 4320;
 
     /// <summary>
     /// Creates a connection plan. Supplying a gateway makes that gateway mandatory.
@@ -237,5 +241,6 @@ internal static class RdpPlanRules
                 height,
                 "Desktop height must be between 1 and 8192.");
         }
+
     }
 }

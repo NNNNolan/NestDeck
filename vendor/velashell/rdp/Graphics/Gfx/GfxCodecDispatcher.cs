@@ -18,6 +18,8 @@ internal sealed class GfxCodecDispatcher : IDisposable
     private readonly GfxProgressiveMemoryBudget _progressiveBudget = new();
     private readonly Dictionary<ushort, GfxAvcCodec> _avc = [];
     private const int MaxContexts = 256;
+    private const long MaximumAvcMemoryBytes = 1024L * 1024 * 1024;
+    private const int MaximumPooledDecodeBytes = 1024 * 1024;
 
     internal void Decode(GfxDecodeRequest request, ReadOnlySpan<byte> data)
     {
@@ -51,7 +53,7 @@ internal sealed class GfxCodecDispatcher : IDisposable
                         }
                     }
 
-                    if (total > 1024L * 1024 * 1024)
+                    if (total > MaximumAvcMemoryBytes)
                     {
                         throw new RdpProtocolException("GFX AVC contexts exceed the memory budget.");
                     }
@@ -78,18 +80,30 @@ internal sealed class GfxCodecDispatcher : IDisposable
         }
         if (request.CodecId == 10)
         {
-            byte[] pixels = ArrayPool<byte>.Shared.Rent(checked(width * height * 4));
+            int pixelBytes = checked(width * height * 4);
+            byte[] pixels = pixelBytes <= MaximumPooledDecodeBytes
+                ? ArrayPool<byte>.Shared.Rent(pixelBytes)
+                : new byte[pixelBytes];
             try
             {
                 Planar.Decompress(data, pixels, width, height, bottomUp: false);
                 CopyRgb(pixels, destination, width, height, stride);
             }
-            finally { ArrayPool<byte>.Shared.Return(pixels); }
+            finally
+            {
+                if (pixelBytes <= MaximumPooledDecodeBytes)
+                {
+                    ArrayPool<byte>.Shared.Return(pixels);
+                }
+            }
             return;
         }
 
         // Color codecs must preserve the independently updated AlphaCodec plane.
-        byte[] alpha = ArrayPool<byte>.Shared.Rent(checked(width * height));
+        int alphaBytes = checked(width * height);
+        byte[] alpha = alphaBytes <= MaximumPooledDecodeBytes
+            ? ArrayPool<byte>.Shared.Rent(alphaBytes)
+            : new byte[alphaBytes];
         for (int y = 0; y < height; y++)
         {
             for (int x = 0; x < width; x++)
@@ -141,7 +155,10 @@ internal sealed class GfxCodecDispatcher : IDisposable
                 }
             }
 
-            ArrayPool<byte>.Shared.Return(alpha);
+            if (alphaBytes <= MaximumPooledDecodeBytes)
+            {
+                ArrayPool<byte>.Shared.Return(alpha);
+            }
         }
     }
 

@@ -153,8 +153,11 @@ internal sealed class CliprdrChannel(Func<byte[], CancellationToken, Task> send,
             body.U32LE(id);
             if (LongNames)
             {
-                body.Bytes(Encoding.Unicode.GetBytes(name));
-                body.U16LE(0);
+                if (id >= 0xC000)
+                {
+                    body.Bytes(Encoding.Unicode.GetBytes(name));
+                    body.U16LE(0);
+                }
             }
             else
             {
@@ -285,23 +288,39 @@ internal sealed class CliprdrChannel(Func<byte[], CancellationToken, Task> send,
             }
             return shortNames.ToString();
         }
-        // Long format names: repeated [formatId(4 LE)][formatName UTF-16, NUL-terminated].
+        // Predefined IDs below 0xC000 omit a name. Registered IDs include a UTF-16 name and NUL.
         var sb = new StringBuilder();
         var r = new ByteReader(data);
-        while (r.Remaining >= 6)
+        while (r.Remaining > 0)
         {
+            if (r.Remaining < 4)
+            {
+                throw new InvalidDataException("Truncated clipboard format ID.");
+            }
+
             uint id = r.U32LE();
             var name = new StringBuilder();
-            while (r.Remaining >= 2)
+            if (id >= 0xC000)
             {
-                ushort unit = r.U16LE();
-                if (unit == 0)
+                bool terminated = false;
+                while (r.Remaining >= 2)
                 {
-                    break;
+                    ushort unit = r.U16LE();
+                    if (unit == 0)
+                    {
+                        terminated = true;
+                        break;
+                    }
+
+                    _ = name.Append((char)unit);
                 }
 
-                _ = name.Append((char)unit);
+                if (!terminated)
+                {
+                    throw new InvalidDataException("Unterminated clipboard format name.");
+                }
             }
+
             string clean = name.ToString().Replace("\t", "").Replace("\r", "").Replace("\n", "");
             _ = sb.Append(id).Append('\t').Append(clean).Append('\n');
         }

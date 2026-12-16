@@ -112,7 +112,7 @@ public sealed partial class RdpSession
             {
                 await managed
                     .OfferFormatsAsync(
-                        $"{RdpClipboardCodec.UnicodeText}\tUnicodeText\n",
+                        $"{RdpClipboardCodec.UnicodeText}\t\n",
                         publication.Token)
                     .ConfigureAwait(false);
             }
@@ -555,8 +555,7 @@ public sealed partial class RdpSession
             return;
         }
 
-        if (formats.TryGetValue(RdpClipboardCodec.UnicodeText, out var textFormatName) &&
-            textFormatName.Equals("UnicodeText", StringComparison.OrdinalIgnoreCase))
+        if (formats.ContainsKey(RdpClipboardCodec.UnicodeText))
         {
             var data = await RequestFormatAsync(
                     managed,
@@ -713,6 +712,7 @@ public sealed partial class RdpSession
         CancellationToken cancellationToken)
     {
         var success = false;
+        var fileSetCancellationToken = CancellationToken.None;
         try
         {
             if (request.Data.Length is not (16 or 20))
@@ -732,11 +732,21 @@ public sealed partial class RdpSession
                 }
 
                 fileSet = _publishedFiles;
+                fileSetCancellationToken = fileSet?.Cancellation.Token ??
+                    CancellationToken.None;
             }
 
-            if (fileSet is null ||
-                !fileSet.TryGetEntry(request.B, out var entry) ||
-                !entry.IsCurrent())
+            if (fileSet is null || !fileSet.TryGetEntry(request.B, out var entry))
+            {
+                throw new InvalidDataException("The clipboard file source is stale.");
+            }
+
+            using var fileSetCancellation = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken,
+                fileSetCancellationToken);
+            var responseCancellationToken = fileSetCancellation.Token;
+
+            if (!entry.IsCurrent())
             {
                 throw new InvalidDataException("The clipboard file source is stale.");
             }
@@ -756,18 +766,21 @@ public sealed partial class RdpSession
                     throw new InvalidDataException("Invalid clipboard file range.");
                 }
 
+                using var content = entry.OpenContent();
+                if (!entry.IsCurrent(content.SafeFileHandle))
+                {
+                    throw new InvalidDataException("The clipboard file source is stale.");
+                }
+
                 data = new byte[(int)Math.Min((ulong)length, entry.Size - offset)];
-                var handle = entry.Content?.SafeFileHandle ??
-                    throw new InvalidDataException(
-                        "The clipboard file handle is unavailable.");
                 var read = 0;
                 while (read < data.Length)
                 {
                     var count = await RandomAccess.ReadAsync(
-                            handle,
+                            content.SafeFileHandle,
                             data.AsMemory(read),
                             checked((long)offset + read),
-                            cancellationToken)
+                            responseCancellationToken)
                         .ConfigureAwait(false);
                     if (count == 0)
                     {
@@ -789,11 +802,13 @@ public sealed partial class RdpSession
             }
 
             await managed
-                .RespondFileAsync(request.A, data, true, cancellationToken)
+                .RespondFileAsync(request.A, data, true, responseCancellationToken)
                 .ConfigureAwait(false);
             success = true;
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (
+            cancellationToken.IsCancellationRequested ||
+            fileSetCancellationToken.IsCancellationRequested)
         {
             return;
         }
@@ -805,7 +820,9 @@ public sealed partial class RdpSession
         }
         finally
         {
-            if (!success && !cancellationToken.IsCancellationRequested)
+            if (!success &&
+                !cancellationToken.IsCancellationRequested &&
+                !fileSetCancellationToken.IsCancellationRequested)
             {
                 try
                 {
@@ -1112,7 +1129,7 @@ public sealed partial class RdpSession
             return null;
         }
 
-        foreach (Action<RdpClipboardState> handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList<Action<RdpClipboardState>>(handlers))
         {
             try
             {
@@ -1140,7 +1157,7 @@ public sealed partial class RdpSession
             return;
         }
 
-        foreach (Action<RdpClipboardText> handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList<Action<RdpClipboardText>>(handlers))
         {
             try
             {
@@ -1161,7 +1178,7 @@ public sealed partial class RdpSession
             return;
         }
 
-        foreach (Action<RdpClipboardFileList> handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList<Action<RdpClipboardFileList>>(handlers))
         {
             try
             {
@@ -1216,70 +1233,58 @@ internal sealed class RdpLocalClipboardFileSet
 
         cancellationToken.ThrowIfCancellationRequested();
         var entries = new List<RdpLocalClipboardEntry>();
-        try
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var rootNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var localPath in localPaths)
         {
-            var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var rootNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var localPath in localPaths)
+            cancellationToken.ThrowIfCancellationRequested();
+            ValidateSelectedPath(localPath);
+            var fullPath = Path.GetFullPath(localPath);
+            ValidateSelectedFullPath(fullPath);
+            var rootName = Path.GetFileName(
+                Path.TrimEndingDirectorySeparator(fullPath));
+            if (!rootNames.Add(rootName))
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                ValidateSelectedPath(localPath);
-                var fullPath = Path.GetFullPath(localPath);
-                ValidateSelectedFullPath(fullPath);
-                var rootName = Path.GetFileName(
-                    Path.TrimEndingDirectorySeparator(fullPath));
-                if (!rootNames.Add(rootName))
+                throw new IOException(
+                    "Clipboard root file names must be unique.");
+            }
+
+            AddSelectedPath(
+                fullPath,
+                entries,
+                paths,
+                cancellationToken);
+        }
+
+        entries.Sort(static (left, right) =>
+            StringComparer.OrdinalIgnoreCase.Compare(
+                left.RelativePath,
+                right.RelativePath));
+        var normalized = new RdpLocalClipboardEntry[entries.Count];
+        var wire = new RdpWireClipboardFile[entries.Count];
+        var total = 0UL;
+        for (var index = 0; index < entries.Count; index++)
+        {
+            var entry = entries[index] with { ListIndex = (uint)index };
+            normalized[index] = entry;
+            wire[index] = new RdpWireClipboardFile(
+                entry.RelativePath,
+                entry.IsDirectory,
+                entry.Size);
+            if (!entry.IsDirectory)
+            {
+                total = checked(total + entry.Size);
+                if (total > RdpClipboardLimits.MaxTotalBytes)
                 {
                     throw new IOException(
-                        "Clipboard root file names must be unique.");
-                }
-
-                AddSelectedPath(
-                    fullPath,
-                    entries,
-                    paths,
-                    cancellationToken);
-            }
-
-            entries.Sort(static (left, right) =>
-                StringComparer.OrdinalIgnoreCase.Compare(
-                    left.RelativePath,
-                    right.RelativePath));
-            var normalized = new RdpLocalClipboardEntry[entries.Count];
-            var wire = new RdpWireClipboardFile[entries.Count];
-            var total = 0UL;
-            for (var index = 0; index < entries.Count; index++)
-            {
-                var entry = entries[index] with { ListIndex = (uint)index };
-                normalized[index] = entry;
-                wire[index] = new RdpWireClipboardFile(
-                    entry.RelativePath,
-                    entry.IsDirectory,
-                    entry.Size);
-                if (!entry.IsDirectory)
-                {
-                    total = checked(total + entry.Size);
-                    if (total > RdpClipboardLimits.MaxTotalBytes)
-                    {
-                        throw new IOException(
-                            "The local clipboard selection exceeds the supported total size.");
-                    }
+                        "The local clipboard selection exceeds the supported total size.");
                 }
             }
-
-            return new RdpLocalClipboardFileSet(
-                normalized,
-                RdpClipboardCodec.EncodeFiles(wire));
         }
-        catch
-        {
-            foreach (var entry in entries)
-            {
-                entry.Content?.Dispose();
-            }
 
-            throw;
-        }
+        return new RdpLocalClipboardFileSet(
+            normalized,
+            RdpClipboardCodec.EncodeFiles(wire));
     }
 
     internal void Cancel()
@@ -1289,19 +1294,7 @@ internal sealed class RdpLocalClipboardFileSet
             return;
         }
 
-        try
-        {
-            Cancellation.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-        }
-
-        foreach (var entry in Entries)
-        {
-            entry.Content?.Dispose();
-        }
-
+        Cancellation.Cancel();
         Cancellation.Dispose();
     }
 
@@ -1422,8 +1415,7 @@ internal sealed class RdpLocalClipboardFileSet
                 NormalizeRelativePath(relativePath),
                 fullPath,
                 true,
-                0,
-                null),
+                0),
             entries,
             paths);
     }
@@ -1434,38 +1426,23 @@ internal sealed class RdpLocalClipboardFileSet
         List<RdpLocalClipboardEntry> entries,
         HashSet<string> paths)
     {
-        var stream = new FileStream(
-            fullPath,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read,
-            1,
-            FileOptions.RandomAccess);
-        try
+        var info = new FileInfo(fullPath);
+        var size = checked((ulong)info.Length);
+        if (size > RdpClipboardLimits.MaxFileBytes)
         {
-            var size = (ulong)RandomAccess.GetLength(stream.SafeFileHandle);
-            if (size > RdpClipboardLimits.MaxFileBytes)
-            {
-                throw new IOException(
-                    "A local clipboard file exceeds the supported size limit.");
-            }
+            throw new IOException(
+                "A local clipboard file exceeds the supported size limit.");
+        }
 
-            AddEntry(
-                new RdpLocalClipboardEntry(
-                    0,
-                    NormalizeRelativePath(relativePath),
-                    fullPath,
-                    false,
-                    size,
-                    stream),
-                entries,
-                paths);
-        }
-        catch
-        {
-            stream.Dispose();
-            throw;
-        }
+        AddEntry(
+            new RdpLocalClipboardEntry(
+                0,
+                NormalizeRelativePath(relativePath),
+                fullPath,
+                false,
+                size),
+            entries,
+            paths);
     }
 
     private static void AddEntry(
@@ -1556,8 +1533,7 @@ internal readonly record struct RdpLocalClipboardEntry(
     string RelativePath,
     string FullPath,
     bool IsDirectory,
-    ulong Size,
-    FileStream? Content)
+    ulong Size)
 {
     internal bool IsCurrent()
     {
@@ -1567,20 +1543,52 @@ internal readonly record struct RdpLocalClipboardEntry(
                 (File.GetAttributes(FullPath) & FileAttributes.ReparsePoint) == 0;
         }
 
-        if (Content is null || Content.SafeFileHandle.IsClosed)
+        try
+        {
+            var attributes = File.GetAttributes(FullPath);
+            return (attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0 &&
+                checked((ulong)new FileInfo(FullPath).Length) == Size;
+        }
+        catch (FileNotFoundException)
+        {
+            return false;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    internal bool IsCurrent(Microsoft.Win32.SafeHandles.SafeFileHandle contentHandle)
+    {
+        if (IsDirectory || contentHandle.IsClosed)
         {
             return false;
         }
 
         try
         {
-            return (ulong)RandomAccess.GetLength(Content.SafeFileHandle) == Size;
+            var attributes = File.GetAttributes(FullPath);
+            return (attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0 &&
+                checked((ulong)RandomAccess.GetLength(contentHandle)) == Size;
         }
-        catch (ObjectDisposedException)
+        catch (FileNotFoundException)
+        {
+            return false;
+        }
+        catch (DirectoryNotFoundException)
         {
             return false;
         }
     }
+
+    internal FileStream OpenContent() => new(
+        FullPath,
+        FileMode.Open,
+        FileAccess.Read,
+        FileShare.Read | FileShare.Delete,
+        1,
+        FileOptions.RandomAccess);
 }
 
 internal static class RdpClipboardPathRules

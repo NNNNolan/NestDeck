@@ -229,6 +229,7 @@ public partial class RdpViewportView : UserControl
         CancelClipboardPaste();
         ReleaseHeldInput();
         UpdatePresentationContext();
+        ClearBitmap();
         RaiseKeyboardCaptureContextChanged();
     }
 
@@ -308,6 +309,15 @@ public partial class RdpViewportView : UserControl
         RaiseKeyboardCaptureContextChanged();
     }
 
+    internal bool HasFrameBitmap => _bitmap is not null;
+
+    private void ClearBitmap()
+    {
+        FrameImage.Source = null;
+        _bitmap?.Dispose();
+        _bitmap = null;
+    }
+
     private void RenderLatestFrame()
     {
         var session = _session;
@@ -367,9 +377,7 @@ public partial class RdpViewportView : UserControl
     {
         CancelClipboardPaste();
         ClearInputState();
-        FrameImage.Source = null;
-        _bitmap?.Dispose();
-        _bitmap = null;
+        ClearBitmap();
     }
 
     private void OnKeyDown(
@@ -663,13 +671,21 @@ public partial class RdpViewportView : UserControl
 
     private void UpdatePresentationContext()
     {
+        var visible = _isAttached && IsEffectivelyVisible;
         _session?.SetPresentationContext(
-            _isAttached && IsEffectivelyVisible,
+            visible,
             _hostWindow is
             {
                 IsActive: true,
                 WindowState: not WindowState.Minimized,
             });
+        if (!visible ||
+            _session?.IsSelected != true ||
+            _hostWindow?.WindowState == WindowState.Minimized)
+        {
+            ClearBitmap();
+        }
+
         UpdateViewportSize();
     }
 
@@ -701,6 +717,24 @@ public partial class RdpViewportView : UserControl
 
         var width = (int)Math.Clamp(Math.Round(availableSize.Width * renderScaling), 200, 8192) & ~1;
         var height = (int)Math.Clamp(Math.Round(availableSize.Height * renderScaling), 200, 8192);
+        var pixelCount = (long)width * height;
+        if (pixelCount > RdpConnectionPlan.MaximumDesktopPixels)
+        {
+            var scale = Math.Sqrt(RdpConnectionPlan.MaximumDesktopPixels / (double)pixelCount);
+            width = Math.Max(200, (int)Math.Floor(width * scale)) & ~1;
+            height = Math.Max(200, (int)Math.Floor(height * scale));
+            while ((long)width * height > RdpConnectionPlan.MaximumDesktopPixels)
+            {
+                if (width >= height)
+                {
+                    width -= 2;
+                }
+                else
+                {
+                    height--;
+                }
+            }
+        }
         var scalePercent = (int)Math.Clamp(Math.Round(renderScaling * 100), 100, 500);
         return (width, height, scalePercent);
     }

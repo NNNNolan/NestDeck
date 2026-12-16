@@ -13,7 +13,7 @@ internal static class Capabilities
     /// <summary>The share id plus the server's active desktop size (0×0 when the caps omit a bitmap set).</summary>
     internal readonly record struct DemandActive(uint ShareId, int Width, int Height, bool RefreshRect = false, bool SuppressOutput = false, int Bpp = 0, uint RailSupport = 0, uint WindowSupport = 0);
 
-    /// <summary>Largest desktop area adopted from a server (8K UHD).</summary>
+    /// <summary>Largest RemoteApp window area retained by the decoder.</summary>
     internal const long MaxDesktopPixels = 7680L * 4320;
 
     /// <summary>
@@ -72,9 +72,8 @@ internal static class Capabilities
                 }
             }
         }
-        // A server-chosen size is adopted as the framebuffer, so bound it: 8192 per side (MS-RDPEDISP's limit) and
-        // at most an 8K UHD area (7680×4320 ≈ 133 MB of BGRA), not 8192² (268 MB). Anything else keeps our size.
-        if (width is < 200 or > 8192 || height is < 200 or > 8192 || (long)width * height > MaxDesktopPixels)
+        // The negotiated desktop is constrained by the protocol side limits and managed array size.
+        if (width is < 200 or > 8192 || height is < 200 or > 8192 || (long)width * height * 4 > int.MaxValue)
         {
             width = height = 0;
         }

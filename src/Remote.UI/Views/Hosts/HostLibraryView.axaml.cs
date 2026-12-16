@@ -56,9 +56,9 @@ internal sealed partial class HostCardRow : ObservableObject
             var row = index < rows.Count ? rows[index] : new HostCardRow();
             row.Columns = columns;
             row.First = cards[offset];
-            row.Second = columns >= 2 ? cards.ElementAtOrDefault(offset + 1) : null;
-            row.Third = columns >= 3 ? cards.ElementAtOrDefault(offset + 2) : null;
-            row.Fourth = columns >= 4 ? cards.ElementAtOrDefault(offset + 3) : null;
+            row.Second = columns >= 2 && offset + 1 < cards.Count ? cards[offset + 1] : null;
+            row.Third = columns >= 3 && offset + 2 < cards.Count ? cards[offset + 2] : null;
+            row.Fourth = columns >= 4 && offset + 3 < cards.Count ? cards[offset + 3] : null;
             if (index == rows.Count)
             {
                 rows.Add(row);
@@ -396,45 +396,51 @@ public partial class HostLibraryView : UserControl
         CardScroll.Offset = default;
         HostCardRow.Update(_pinnedRows, cards?.PinnedHosts ?? [], _columns);
         HostCardRow.Update(_otherRows, cards?.OtherHosts ?? [], _columns);
-        var items = new List<HostCardRow>();
+        var index = 0;
         if (cards is null)
         {
-            UpdateCardItems(items);
+            TrimCardItems(index);
             return;
         }
 
         if (cards.HasBothSections)
         {
-            items.Add(HostCardRow.PinnedHeader);
+            SetCardItem(index++, HostCardRow.PinnedHeader);
         }
 
-        items.AddRange(_pinnedRows);
+        foreach (var row in _pinnedRows)
+        {
+            SetCardItem(index++, row);
+        }
 
         if (cards.HasBothSections)
         {
-            items.Add(HostCardRow.OtherHostsHeader);
+            SetCardItem(index++, HostCardRow.OtherHostsHeader);
         }
 
-        items.AddRange(_otherRows);
-        UpdateCardItems(items);
+        foreach (var row in _otherRows)
+        {
+            SetCardItem(index++, row);
+        }
+
+        TrimCardItems(index);
     }
 
-    private void UpdateCardItems(IReadOnlyList<HostCardRow> items)
+    private void SetCardItem(int index, HostCardRow row)
     {
-        var index = 0;
-        for (; index < items.Count; index++)
+        if (index == _cardItems.Count)
         {
-            if (index == _cardItems.Count)
-            {
-                _cardItems.Add(items[index]);
-            }
-            else if (!ReferenceEquals(_cardItems[index], items[index]))
-            {
-                _cardItems[index] = items[index];
-            }
+            _cardItems.Add(row);
         }
+        else if (!ReferenceEquals(_cardItems[index], row))
+        {
+            _cardItems[index] = row;
+        }
+    }
 
-        while (_cardItems.Count > items.Count)
+    private void TrimCardItems(int count)
+    {
+        while (_cardItems.Count > count)
         {
             _cardItems.RemoveAt(_cardItems.Count - 1);
         }

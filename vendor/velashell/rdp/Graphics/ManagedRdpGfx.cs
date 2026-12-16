@@ -7,6 +7,7 @@ namespace VelaShell.Rdp.Graphics;
 internal sealed class ManagedRdpGfx : IRdpGfxBackend
 {
     private const long SurfaceBudget = 512L * 1024 * 1024;
+    private const int MaximumCacheBytes = 100 * 1024 * 1024;
     private const int SmallCacheBytes = 16 * 1024 * 1024;
     private static readonly uint[] Versions = [0x80004, 0x80105, 0xa0002, 0xa0100, 0xa0200, 0xa0301, 0xa0400, 0xa0502, 0xa0600, 0xa0701];
     private readonly ZgfxDecoder _zgfx = new();
@@ -57,6 +58,8 @@ internal sealed class ManagedRdpGfx : IRdpGfxBackend
     internal byte[] Output { get; private set; }
     internal int OutputWidth { get; private set; }
     internal int OutputHeight { get; private set; }
+    internal long RetainedSurfaceBytes => _surfaceBytes;
+    internal int RetainedCacheBytes => _cacheBytes;
 
     private FileStream? OpenCapture(int width, int height)
     {
@@ -254,7 +257,7 @@ internal sealed class ManagedRdpGfx : IRdpGfxBackend
         _version = version; _capFlags = flags; _confirmed = true;
         Log($"server confirmed graphics capabilities: version=0x{version:X8}, flags=0x{flags:X8}");
         // The server's confirmed flags determine the cache size, even if it omits our small-cache preference.
-        if (version != 0xa0301 && (flags & 3) == 0) { _cacheLimit = 100 * 1024 * 1024; _cacheSlots = 25600; }
+        if (version != 0xa0301 && (flags & 3) == 0) { _cacheLimit = MaximumCacheBytes; _cacheSlots = 25600; }
         // No persistent cache is implemented. Do not initiate cache import with an empty offer.
     }
 
@@ -390,6 +393,7 @@ internal sealed class ManagedRdpGfx : IRdpGfxBackend
     {
         if (reader.Remaining != 332 || _inFrame) { throw Error("Invalid graphics reset."); }
         int width = reader.Dimension(), height = reader.Dimension(); uint monitors = reader.U32();
+        ValidateDimensions(width, height);
         if (monitors > 16) { throw Error("Too many monitor definitions."); }
         for (int i = 0; i < monitors; i++)
         {
@@ -516,7 +520,9 @@ internal sealed class ManagedRdpGfx : IRdpGfxBackend
     }
     private static void ValidateDimensions(int width, int height)
     {
-        if (width is < 1 or > Framebuffer.MaxBitmapSide || height is < 1 or > Framebuffer.MaxBitmapSide)
+        if (width is < 1 or > Framebuffer.MaxBitmapSide ||
+            height is < 1 or > Framebuffer.MaxBitmapSide ||
+            (long)width * height * 4 > int.MaxValue)
         { throw Error("Surface dimensions exceed supported desktop limits."); }
     }
     private static void ValidatePixelFormat(byte format)
@@ -530,6 +536,7 @@ internal sealed class ManagedRdpGfx : IRdpGfxBackend
     }
     private static byte[] AllocatePixels(int width, int height)
     {
+        ValidateDimensions(width, height);
         byte[] pixels = new byte[width * height * 4];
         SetOpaqueAlpha(pixels);
         return pixels;

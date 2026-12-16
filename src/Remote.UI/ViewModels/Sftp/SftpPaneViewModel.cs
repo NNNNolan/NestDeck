@@ -2014,21 +2014,27 @@ public sealed partial class SftpPaneViewModel : LocalizedObservableObject, IAsyn
     private void ApplyFilter()
     {
         var filter = FilterText.Trim();
-        var files = filter.Length == 0
-            ? _allFiles
+        var visibleFiles = filter.Length == 0
+            ? _allFiles.ToArray()
             : _allFiles
                 .Where(file => file.Name.Contains(
                     filter,
                     StringComparison.OrdinalIgnoreCase))
-                .ToList();
+                .ToArray();
 
-        var visible = files.ToHashSet();
-        foreach (var file in SelectedItems.Where(file => !visible.Contains(file)).ToArray())
+        if (SelectedItems.Count > 0)
         {
-            SelectedItems.Remove(file);
+            var visible = new HashSet<SftpFileItemViewModel>(visibleFiles);
+            for (var index = SelectedItems.Count - 1; index >= 0; index--)
+            {
+                if (!visible.Contains(SelectedItems[index]))
+                {
+                    SelectedItems.RemoveAt(index);
+                }
+            }
         }
 
-        VisibleFiles = files.ToArray();
+        VisibleFiles = visibleFiles;
 
         SetEmptyMessage(new LocalizedMessage(
             filter.Length == 0

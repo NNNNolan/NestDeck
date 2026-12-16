@@ -692,6 +692,7 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
         if (changed)
         {
             InvalidateFramePresentation();
+            UpdateDisplayUpdates();
         }
 
         if (!selected)
@@ -945,6 +946,7 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
         State = status.State;
         if (status.State == RdpSessionState.Connected)
         {
+            UpdateDisplayUpdates();
             _ = QueueViewportResize();
             if (Interlocked.CompareExchange(ref _recordedConnected, 1, 0) == 0)
             {

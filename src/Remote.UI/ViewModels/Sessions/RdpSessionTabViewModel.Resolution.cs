@@ -16,6 +16,7 @@ public sealed partial class RdpSessionTabViewModel
     internal void SetViewportSize(int width, int height, int scalePercent)
     {
         if (width is < 200 or > 8192 || height is < 200 or > 8192 ||
+            (long)width * height > RdpConnectionPlan.MaximumDesktopPixels ||
             scalePercent is < 100 or > 500)
         {
             throw new ArgumentOutOfRangeException(nameof(width), "Invalid RDP viewport size or scale.");

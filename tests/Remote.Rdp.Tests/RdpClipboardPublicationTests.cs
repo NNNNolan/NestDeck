@@ -18,6 +18,9 @@ public sealed class RdpClipboardPublicationTests
         var publication = fixture.Session.PublishClipboardTextAsync("hello");
         await fixture.Managed.WaitForOffersAsync(1);
         Assert.IsFalse(publication.IsCompleted);
+        Assert.AreEqual(
+            $"{RdpClipboardCodec.UnicodeText}\t\n",
+            fixture.Managed.OfferedFormats.Single());
         Assert.AreEqual(0UL, fixture.Session.ClipboardGeneration);
 
         fixture.Managed.RaiseClipboard(
@@ -167,6 +170,8 @@ public sealed class RdpClipboardPublicationTests
     [TestMethod]
     public async Task ReadyAndFormatsAreReplayedToLateClipboardSubscriber()
     {
+        var receivedText = new TaskCompletionSource<RdpClipboardText>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
         var factory = new FakeRdpManagedSessionFactory();
         factory.ConnectHandler = (_, _, _) =>
         {
@@ -178,10 +183,12 @@ public sealed class RdpClipboardPublicationTests
                     0,
                     0,
                     Encoding.UTF8.GetBytes(
-                        $"{RdpClipboardCodec.UnicodeText}\tUnicodeText\n")));
+                        $"{RdpClipboardCodec.UnicodeText}\t\n")));
             return Task.FromResult(factory.CreateConnection(managed));
         };
         await using var fixture = RdpTestFixtures.CreateSession(factory: factory);
+        fixture.Session.ClipboardTextReceived += text =>
+            receivedText.TrySetResult(text);
 
         await fixture.StartAndWaitConnectedAsync();
 
@@ -190,6 +197,15 @@ public sealed class RdpClipboardPublicationTests
         Assert.AreEqual(
             RdpClipboardCodec.UnicodeText,
             fixture.Managed.RequestedFormats.Single());
+        fixture.Managed.RaiseClipboard(
+            new RdpClipboardEvent(
+                5,
+                1,
+                RdpClipboardCodec.UnicodeText,
+                RdpClipboardCodec.EncodeText("remote text")));
+        var received = await receivedText.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.AreEqual(1UL, received.Generation);
+        Assert.AreEqual("remote text", received.Text);
     }
 
     [TestMethod]
