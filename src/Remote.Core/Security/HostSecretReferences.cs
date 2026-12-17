@@ -4,6 +4,7 @@ public static class HostSecretReferences
 {
     private const string SshPrefix = "ssh";
     private const string RdpPrefix = "rdp";
+    private const string VncPrefix = "vnc";
     private const string LoginPurpose = "login";
     private const string KeyPassphrasePurpose = "key-passphrase";
     private const string GatewayPurpose = "gateway";
@@ -13,6 +14,9 @@ public static class HostSecretReferences
 
     public static SecretReference CreateRdpLogin(Guid hostId, Guid secretId) =>
         Create(RdpPrefix, hostId, LoginPurpose, secretId);
+
+    public static SecretReference CreateVncLogin(Guid hostId, Guid secretId) =>
+        Create(VncPrefix, hostId, LoginPurpose, secretId);
 
     public static SecretReference CreateRdpGateway(Guid hostId, Guid secretId) =>
         Create(RdpPrefix, hostId, GatewayPurpose, secretId);
@@ -31,6 +35,12 @@ public static class HostSecretReferences
         string? value,
         out SecretReference reference) =>
         TryGet(hostId, RdpPrefix, LoginPurpose, value, out reference);
+
+    public static bool TryGetVncLogin(
+        Guid hostId,
+        string? value,
+        out SecretReference reference) =>
+        TryGet(hostId, VncPrefix, LoginPurpose, value, out reference);
 
     public static bool TryGetRdpGateway(
         Guid hostId,
@@ -108,7 +118,8 @@ public static class HostSecretReferences
         var parts = value.Split('/');
         if (parts.Length != 4 ||
             (!string.Equals(parts[0], SshPrefix, StringComparison.Ordinal) &&
-             !string.Equals(parts[0], RdpPrefix, StringComparison.Ordinal)) ||
+             !string.Equals(parts[0], RdpPrefix, StringComparison.Ordinal) &&
+             !string.Equals(parts[0], VncPrefix, StringComparison.Ordinal)) ||
             !Guid.TryParseExact(parts[1], "N", out hostId) ||
             hostId == Guid.Empty ||
             !string.Equals(parts[1], hostId.ToString("N"), StringComparison.Ordinal) ||
@@ -119,9 +130,15 @@ public static class HostSecretReferences
             return false;
         }
 
-        if (!string.Equals(parts[0], SshPrefix, StringComparison.Ordinal) &&
+        if (string.Equals(parts[0], RdpPrefix, StringComparison.Ordinal) &&
             !string.Equals(parts[2], LoginPurpose, StringComparison.Ordinal) &&
             !string.Equals(parts[2], GatewayPurpose, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (string.Equals(parts[0], VncPrefix, StringComparison.Ordinal) &&
+            !string.Equals(parts[2], LoginPurpose, StringComparison.Ordinal))
         {
             return false;
         }

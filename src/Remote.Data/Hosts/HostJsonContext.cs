@@ -8,6 +8,9 @@ namespace Remote.Data.Hosts;
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(SshOptions))]
 [JsonSerializable(typeof(RdpOptions))]
+[JsonSerializable(typeof(TelnetOptions))]
+[JsonSerializable(typeof(SerialOptions))]
+[JsonSerializable(typeof(VncOptions))]
 internal partial class HostJsonContext : JsonSerializerContext
 {
 }

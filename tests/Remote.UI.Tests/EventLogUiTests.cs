@@ -1184,6 +1184,14 @@ public sealed class EventLogUiTests
             return ValueTask.FromResult(EventLogWriteResult.Recorded);
         }
 
+        public Task<int> PurgeExpiredAsync(
+            int retentionDays,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(0);
+        }
+
         public void RaiseWriteFailure(DateTimeOffset occurredUtc)
         {
             WriteFailed?.Invoke(

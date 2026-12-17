@@ -21,6 +21,8 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
     private readonly Func<Guid, Task> _closeHostSessions;
     private readonly object _reloadLock = new();
     private CancellationTokenSource? _reloadCancellation;
+    private TaskCompletionSource? _reloadsDrained;
+    private int _activeReloads;
     private IReadOnlyList<HostProfile> _allHosts = Array.Empty<HostProfile>();
     private IReadOnlyList<HostProfile> _recentHosts = [];
     private Dictionary<Guid, HostCardViewModel> _cards = [];
@@ -1122,54 +1124,70 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
 
     public void Dispose()
     {
-        if (_disposed)
+        if (!TryBeginDispose(out _))
         {
             return;
         }
 
-        _disposed = true;
         Importer?.Dispose();
-        DisposeReload();
     }
 
     public async Task DisposeAsync()
     {
-        if (_disposed)
+        if (!TryBeginDispose(out var reloadsDrained))
         {
             return;
         }
 
-        _disposed = true;
         if (Importer is not null)
         {
             await Importer.DisposeAsync();
         }
 
-        DisposeReload();
+        if (reloadsDrained is not null)
+        {
+            await reloadsDrained;
+        }
     }
 
-    private void DisposeReload()
+    private bool TryBeginDispose(out Task? reloadsDrained)
     {
         lock (_reloadLock)
         {
+            if (_disposed)
+            {
+                reloadsDrained = null;
+                return false;
+            }
+
+            _disposed = true;
             _reloadCancellation?.Cancel();
-            _reloadCancellation?.Dispose();
-            _reloadCancellation = null;
+            reloadsDrained = _activeReloads == 0
+                ? null
+                : (_reloadsDrained ??= new TaskCompletionSource(
+                    TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+            return true;
         }
     }
 
     private async Task ReloadAsync(bool showBusy = false)
     {
         CancellationTokenSource cancellation;
+        int version;
         lock (_reloadLock)
         {
+            if (_disposed)
+            {
+                return;
+            }
+
             _reloadCancellation?.Cancel();
-            _reloadCancellation?.Dispose();
             cancellation = new CancellationTokenSource();
             _reloadCancellation = cancellation;
+            _activeReloads++;
+            version = Interlocked.Increment(ref _reloadVersion);
         }
 
-        var version = Interlocked.Increment(ref _reloadVersion);
         var token = cancellation.Token;
         if (showBusy)
         {
@@ -1214,11 +1232,40 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         }
         finally
         {
-            if (version == _reloadVersion && !_disposed)
+            try
             {
-                await Dispatcher.UIThread.InvokeAsync(() => IsBusy = false);
+                if (version == _reloadVersion && !_disposed)
+                {
+                    await Dispatcher.UIThread.InvokeAsync(() => IsBusy = false);
+                }
+            }
+            finally
+            {
+                CompleteReload(cancellation);
             }
         }
+    }
+
+    private void CompleteReload(CancellationTokenSource cancellation)
+    {
+        TaskCompletionSource? drained = null;
+        lock (_reloadLock)
+        {
+            if (ReferenceEquals(_reloadCancellation, cancellation))
+            {
+                _reloadCancellation = null;
+            }
+
+            cancellation.Dispose();
+            _activeReloads--;
+            if (_activeReloads == 0 && _reloadsDrained is not null)
+            {
+                drained = _reloadsDrained;
+                _reloadsDrained = null;
+            }
+        }
+
+        drained?.TrySetResult();
     }
 
     private void Apply(IReadOnlyList<HostProfile> allHosts, IReadOnlyList<string> allGroups)
@@ -1302,7 +1349,15 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
             Tag = SelectedGroup?.Scope == HostScope.Tag ? SelectedGroup.Value : null,
             PinnedOnly = SelectedGroup?.Scope == HostScope.Pinned,
             RecentlyConnectedOnly = SelectedGroup?.Scope == HostScope.Recent,
-            Protocol = ProtocolIndex switch { 1 => ConnectionProtocol.Ssh, 2 => ConnectionProtocol.Rdp, _ => null }
+            Protocol = ProtocolIndex switch
+            {
+                1 => ConnectionProtocol.Ssh,
+                2 => ConnectionProtocol.Rdp,
+                3 => ConnectionProtocol.Telnet,
+                4 => ConnectionProtocol.Serial,
+                5 => ConnectionProtocol.Vnc,
+                _ => null
+            }
         }, host => _cards[host.Id].SearchFields).Select(host => _cards[host.Id]).ToArray();
         if (Hosts.SequenceEqual(filtered))
         {
@@ -1564,5 +1619,9 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
     }
 
     private static bool CanOpenHost(HostProfile host) =>
-        host.Protocol is ConnectionProtocol.Ssh or ConnectionProtocol.Rdp;
+        host.Protocol is ConnectionProtocol.Ssh or
+            ConnectionProtocol.Rdp or
+            ConnectionProtocol.Telnet or
+            ConnectionProtocol.Serial or
+            ConnectionProtocol.Vnc;
 }

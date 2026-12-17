@@ -4,6 +4,10 @@ namespace Remote.Core.Hosts;
 
 public static class HostIdentityComparer
 {
+    public static StringComparer SerialPortComparer { get; } = OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase
+        : StringComparer.Ordinal;
+
     public static bool AreSameEndpoint(HostProfile left, HostProfile right)
     {
         ArgumentNullException.ThrowIfNull(left);
@@ -24,6 +28,12 @@ public static class HostIdentityComparer
             return false;
         }
 
+        if (left.Protocol == ConnectionProtocol.Serial)
+        {
+            return SerialPortComparer.Equals(left.Address.Trim(), right.Address.Trim()) &&
+                   left.Port == right.Port;
+        }
+
         var leftEndpoint = NetworkEndpoint.Create(left.Address, left.Port);
         var rightEndpoint = NetworkEndpoint.Create(right.Address, right.Port);
         if (leftEndpoint.Host != rightEndpoint.Host || leftEndpoint.Port != rightEndpoint.Port)
@@ -31,7 +41,8 @@ public static class HostIdentityComparer
             return false;
         }
 
-        if (!string.Equals(left.Username.Trim(), right.Username.Trim(), StringComparison.Ordinal))
+        if (left.Protocol != ConnectionProtocol.Telnet &&
+            !string.Equals(left.Username.Trim(), right.Username.Trim(), StringComparison.Ordinal))
         {
             return false;
         }
@@ -56,6 +67,9 @@ public static class HostIdentityComparer
         return left.Protocol switch
         {
             ConnectionProtocol.Ssh => true,
+            ConnectionProtocol.Telnet => true,
+            ConnectionProtocol.Serial => true,
+            ConnectionProtocol.Vnc => true,
             ConnectionProtocol.Rdp => AreSameRdpRoute(
                 left.RdpOptions ?? new RdpOptions(),
                 right.RdpOptions ?? new RdpOptions()),

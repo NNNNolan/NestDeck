@@ -8,13 +8,14 @@ public sealed partial class SshSession
     private const string CompletionShellProbeCommand =
         "case \"$SHELL\" in */bash) " +
         "[ -x /bin/bash ] && [ -d /dev/fd ] && " +
+        "/bin/bash -c '(( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) ))' && " +
         "printf '\\n%s\\n' " + CompletionShellProbeMarker + ";; " +
         "esac";
     private readonly Lock _completionShellProbeGate = new();
     private Task<bool>? _completionShellProbe;
     private int _completionShellRejected;
 
-    private const string CompletionStartup = """
+    internal const string CompletionStartup = """
         [[ ! -r /etc/profile ]] || source /etc/profile
         for __remote_profile in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
             if [[ -r $__remote_profile ]]; then
@@ -24,8 +25,10 @@ public sealed partial class SshSession
         done
         unset __remote_profile
 
-        if ((BASH_VERSINFO[0] < 5)) ||
-           [[ ${PROMPT_COMMAND@a} == *[Ar]* || ${PS0@a} == *r* || ${PS1@a} == *r* ]]; then
+        if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4))) ||
+           [[ -v PROMPT_COMMAND && ${PROMPT_COMMAND@a} == *[Ar]* ]] ||
+           [[ -v PS0 && ${PS0@a} == *r* ]] ||
+           [[ -v PS1 && ${PS1@a} == *r* ]]; then
             printf '\033]9;remote-completion-ready\007'
             return
         fi
@@ -46,12 +49,12 @@ public sealed partial class SshSession
             esac
             return "$__remote_status"
         }
-        if [[ "${PROMPT_COMMAND[*]}" != *'__remote_completion_prompt'* ]]; then
-            # Bash 5.0 only runs the first element of PROMPT_COMMAND.
-            if ((BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] == 0)); then
+        if [[ "${PROMPT_COMMAND[*]-}" != *'__remote_completion_prompt'* ]]; then
+            # PROMPT_COMMAND is a string through Bash 5.0 and an indexed array from 5.1.
+            if ((BASH_VERSINFO[0] < 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] == 0))); then
                 PROMPT_COMMAND=$'__remote_completion_keep\n'"${PROMPT_COMMAND-}"$'\n__remote_completion_prompt'
             else
-                PROMPT_COMMAND=(__remote_completion_keep "${PROMPT_COMMAND[@]}" __remote_completion_prompt)
+                PROMPT_COMMAND=(__remote_completion_keep ${PROMPT_COMMAND[@]+"${PROMPT_COMMAND[@]}"} __remote_completion_prompt)
             fi
             PS0=$'\033]133;C\007'"${PS0-}"
         fi

@@ -133,6 +133,39 @@ public sealed partial class SqliteHostStore : IEventLogStore
         }
     }
 
+    /// <inheritdoc />
+    public async Task<int> DeleteBeforeAsync(
+        DateTimeOffset cutoffUtc,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                DELETE FROM EventLog
+                WHERE OccurredUtcTicks < $cutoffUtcTicks;
+                """;
+            command.Parameters.AddWithValue("$cutoffUtcTicks", cutoffUtc.UtcTicks);
+            return await command
+                .ExecuteNonQueryAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (EventLogException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            throw StorageFailure(exception);
+        }
+    }
+
     private static void AppendGuidFilter(
         SqliteCommand command,
         StringBuilder sql,

@@ -88,6 +88,9 @@ internal static class EventLogText
         EventProtocol.Ssh => "SSH",
         EventProtocol.Rdp => "RDP",
         EventProtocol.Sftp => "SFTP",
+        EventProtocol.Telnet => "Telnet",
+        EventProtocol.Serial => "Serial",
+        EventProtocol.Vnc => "VNC",
         _ => throw new ArgumentOutOfRangeException(
             nameof(protocol),
             protocol,
@@ -169,6 +172,9 @@ internal static class EventLogText
         EventProtocol.Ssh => "SSH secure shell 安全外壳",
         EventProtocol.Rdp => "RDP remote desktop 远程桌面",
         EventProtocol.Sftp => "SFTP file transfer 文件传输",
+        EventProtocol.Telnet => "Telnet 终端",
+        EventProtocol.Serial => "Serial serial port 串口",
+        EventProtocol.Vnc => "VNC remote framebuffer 远程桌面",
         _ => string.Empty,
     };
 

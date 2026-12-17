@@ -974,6 +974,24 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
             var panel = new AiAssistantView { Name = "AssistantPanel", DataContext = _viewModel.Assistant };
             AssistantDock.Child = panel;
         }
+
+        if (_viewModel.IsTerminalSessionVisible)
+        {
+            TerminalSessionHost.Child ??= new TerminalSessionView();
+        }
+        else
+        {
+            TerminalSessionHost.Child = null;
+        }
+
+        if (_viewModel.IsVncSessionVisible)
+        {
+            VncSessionHost.Child ??= new VncSessionView();
+        }
+        else
+        {
+            VncSessionHost.Child = null;
+        }
     }
 
     private HostLibraryView? HostLibraryView =>
@@ -988,6 +1006,9 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         {
             session.ReleaseCachedFrameBitmap();
         }
+
+        TerminalSessionHost.Child = null;
+        VncSessionHost.Child = null;
 
         if (SftpHost.Child is SftpBrowserView browser)
         {
@@ -1014,6 +1035,8 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(WorkspaceViewModel.IsSftpVisible) or
+            nameof(WorkspaceViewModel.IsTerminalSessionVisible) or
+            nameof(WorkspaceViewModel.IsVncSessionVisible) or
             nameof(WorkspaceViewModel.IsLogsVisible) or
             nameof(WorkspaceViewModel.IsSettingsVisible) or
             nameof(WorkspaceViewModel.IsAssistantOpen))

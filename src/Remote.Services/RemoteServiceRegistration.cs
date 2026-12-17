@@ -79,6 +79,16 @@ public static class RemoteServiceRegistration
         services.AddSingleton<RdpSessionFactory>(static provider =>
             new RdpSessionFactory(
                 provider.GetRequiredService<ISecretStore>()));
+        services.AddSingleton<TerminalConnectionFactory>();
+        services.AddSingleton<ITerminalConnectionFactory>(static provider =>
+            new EventRecordingTerminalConnectionFactory(
+                provider.GetRequiredService<TerminalConnectionFactory>(),
+                provider.GetRequiredService<IEventLogService>()));
+        services.AddSingleton<VncSessionFactory>();
+        services.AddSingleton<IVncSessionFactory>(static provider =>
+            new EventRecordingVncSessionFactory(
+                provider.GetRequiredService<VncSessionFactory>(),
+                provider.GetRequiredService<IEventLogService>()));
         services.AddSingleton<ImportEngine>();
         services.AddSingleton<HostLibraryService>(static provider => new HostLibraryService(
             provider.GetRequiredService<IHostStore>(),

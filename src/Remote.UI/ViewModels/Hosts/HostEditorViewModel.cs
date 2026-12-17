@@ -5,6 +5,7 @@ using Remote.Core.Connections;
 using Remote.Core.Hosts;
 using Remote.Core.Security;
 using Remote.Services.Hosts;
+using Remote.Terminal.Serial;
 using Remote.UI.Models.Hosts;
 using Remote.UI.Resources;
 
@@ -28,11 +29,13 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     private readonly IReadOnlyList<string> _groups;
     private readonly Func<Task> _saved;
     private readonly Action<SecretCleanupResult>? _cleanupPending;
+    private readonly Func<IReadOnlyList<SerialPortInfo>> _serialPorts;
     private HostProfile? _original;
     private ConnectionProtocol _lastProtocol;
     private SshAuthenticationMethod _lastSshAuthenticationMethod;
     private bool _applyingProfile;
     private bool _syncingGroupSelection;
+    private bool _syncingSerialPortSelection;
     private LoginPasswordSource _loginPasswordSource;
     private CancellationTokenSource? _loginPasswordLoadCancellation;
 
@@ -42,13 +45,15 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         HostProfile? original,
         Func<Task> saved,
         Action<SecretCleanupResult>? cleanupPending = null,
-        string initialGroupPath = "")
+        string initialGroupPath = "",
+        Func<IReadOnlyList<SerialPortInfo>>? serialPorts = null)
     {
         _service = service;
         _groups = groups;
         _original = original;
         _saved = saved;
         _cleanupPending = cleanupPending;
+        _serialPorts = serialPorts ?? SerialPortEnumerator.List;
 
         Name = original?.Name ?? string.Empty;
         Address = original?.Address ?? string.Empty;
@@ -66,6 +71,34 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         PrivateKeyReference = original?.PrivateKeyReference ?? string.Empty;
         PrivateKeyPassphraseReference =
             original?.SshOptions?.PrivateKeyPassphraseReference ?? string.Empty;
+        var telnet = original?.TelnetOptions ?? new TelnetOptions();
+        _telnetTerminalType = telnet.TerminalType;
+        _telnetEnterMode = telnet.EnterMode;
+        _telnetRequestBinary = telnet.RequestBinary;
+        _telnetLocalEcho = telnet.LocalEcho;
+        var serial = original?.SerialOptions ?? new SerialOptions();
+        _serialBaudRateText = serial.BaudRate.ToString(CultureInfo.InvariantCulture);
+        _serialDataBitsText = serial.DataBits.ToString(CultureInfo.InvariantCulture);
+        _serialStopBits = serial.StopBits;
+        _serialParity = serial.Parity;
+        _serialFlowControl = serial.FlowControl;
+        _serialDtr = serial.Dtr;
+        _serialRts = serial.Rts;
+        _serialEnterMode = serial.EnterMode;
+        _serialLocalEcho = serial.LocalEcho;
+        _serialImplicitLf = serial.ImplicitLf;
+        _serialImplicitCr = serial.ImplicitCr;
+        _serialTxDelayPerByteText = serial.TxDelayPerByteMs.ToString(
+            CultureInfo.InvariantCulture);
+        _serialTxDelayPerLineText = serial.TxDelayPerLineMs.ToString(
+            CultureInfo.InvariantCulture);
+        var vnc = original?.VncOptions ?? new VncOptions();
+        _vncSecurity = vnc.Security;
+        _vncShared = vnc.Shared;
+        _vncEncoding = vnc.Encoding;
+        _vncCompressionLevelText = vnc.CompressionLevel.ToString(
+            CultureInfo.InvariantCulture);
+        _vncTextClipboardEnabled = vnc.TextClipboardEnabled;
 
         GroupPath = HostProfileRules.NormalizeGroupPath(
             original?.GroupPath ?? initialGroupPath);
@@ -93,6 +126,13 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsSsh))]
     [NotifyPropertyChangedFor(nameof(IsRdp))]
+    [NotifyPropertyChangedFor(nameof(IsTelnet))]
+    [NotifyPropertyChangedFor(nameof(IsSerial))]
+    [NotifyPropertyChangedFor(nameof(IsVnc))]
+    [NotifyPropertyChangedFor(nameof(ProtocolIndex))]
+    [NotifyPropertyChangedFor(nameof(ShowPort))]
+    [NotifyPropertyChangedFor(nameof(ShowUsername))]
+    [NotifyPropertyChangedFor(nameof(ShowCredentialOptions))]
     [NotifyPropertyChangedFor(nameof(ShowLoginPassword))]
     [NotifyPropertyChangedFor(nameof(ShowPrivateKeyReference))]
     [NotifyPropertyChangedFor(nameof(ShowPrivateKeyPassphraseReference))]
@@ -151,6 +191,88 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     private string _portText;
 
     [ObservableProperty]
+    private string _telnetTerminalType;
+
+    [ObservableProperty]
+    private TelnetEnterMode _telnetEnterMode;
+
+    [ObservableProperty]
+    private bool _telnetRequestBinary;
+
+    [ObservableProperty]
+    private TelnetLocalEcho _telnetLocalEcho;
+
+    [ObservableProperty]
+    private string _serialBaudRateText;
+
+    [ObservableProperty]
+    private string _serialDataBitsText;
+
+    [ObservableProperty]
+    private SerialStopBits _serialStopBits;
+
+    [ObservableProperty]
+    private SerialParity _serialParity;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSetSerialRts))]
+    private SerialFlowControl _serialFlowControl;
+
+    [ObservableProperty]
+    private bool _serialDtr;
+
+    [ObservableProperty]
+    private bool _serialRts;
+
+    [ObservableProperty]
+    private SerialEnterMode _serialEnterMode;
+
+    [ObservableProperty]
+    private bool _serialLocalEcho;
+
+    [ObservableProperty]
+    private bool _serialImplicitLf;
+
+    [ObservableProperty]
+    private bool _serialImplicitCr;
+
+    [ObservableProperty]
+    private string _serialTxDelayPerByteText;
+
+    [ObservableProperty]
+    private string _serialTxDelayPerLineText;
+
+    [ObservableProperty]
+    private IReadOnlyList<SerialPortChoice> _serialPortChoices =
+        Array.Empty<SerialPortChoice>();
+
+    [ObservableProperty]
+    private SerialPortChoice? _selectedSerialPortChoice;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SerialPortsPlaceholder))]
+    private bool _serialPortsReadFailed;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowUsername))]
+    [NotifyPropertyChangedFor(nameof(ShowCredentialOptions))]
+    [NotifyPropertyChangedFor(nameof(ShowLoginPassword))]
+    [NotifyPropertyChangedFor(nameof(LoginPasswordPlaceholder))]
+    private VncSecurityMode _vncSecurity;
+
+    [ObservableProperty]
+    private bool _vncShared;
+
+    [ObservableProperty]
+    private VncEncodingPreference _vncEncoding;
+
+    [ObservableProperty]
+    private string _vncCompressionLevelText;
+
+    [ObservableProperty]
+    private bool _vncTextClipboardEnabled;
+
+    [ObservableProperty]
     private string _tagsText;
 
     [ObservableProperty]
@@ -197,6 +319,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     private LocalizedMessage? _groupPathError;
     private LocalizedMessage? _loginPasswordError;
     private LocalizedMessage? _privateKeyReferenceError;
+    private LocalizedMessage? _optionsError;
 
     public string Title =>
         Strings.Get(_original is null ? "CreateHostTitle" : "EditHostTitle");
@@ -219,15 +342,59 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
 
     public string? PrivateKeyReferenceError => _privateKeyReferenceError?.Text;
 
+    public string? OptionsError => _optionsError?.Text;
+
     public bool HasSaveError => !string.IsNullOrWhiteSpace(SaveError);
 
     public bool HasGroupPathError => !string.IsNullOrWhiteSpace(GroupPathError);
 
+    public bool HasOptionsError => !string.IsNullOrWhiteSpace(OptionsError);
+
     public bool CanCancel => !IsSaving && !IsReloading;
+
+    public int ProtocolIndex
+    {
+        get => Protocol switch
+        {
+            ConnectionProtocol.Ssh => 0,
+            ConnectionProtocol.Rdp => 1,
+            ConnectionProtocol.Telnet => 2,
+            ConnectionProtocol.Serial => 3,
+            ConnectionProtocol.Vnc => 4,
+            _ => 0
+        };
+        set => Protocol = value switch
+        {
+            1 => ConnectionProtocol.Rdp,
+            2 => ConnectionProtocol.Telnet,
+            3 => ConnectionProtocol.Serial,
+            4 => ConnectionProtocol.Vnc,
+            _ => ConnectionProtocol.Ssh
+        };
+    }
 
     public bool IsSsh => Protocol == ConnectionProtocol.Ssh;
 
     public bool IsRdp => Protocol == ConnectionProtocol.Rdp;
+
+    public bool IsTelnet => Protocol == ConnectionProtocol.Telnet;
+
+    public bool IsSerial => Protocol == ConnectionProtocol.Serial;
+
+    public bool CanSetSerialRts => SerialFlowControl is not (SerialFlowControl.RtsCts or SerialFlowControl.Both);
+
+    public bool IsVnc => Protocol == ConnectionProtocol.Vnc;
+
+    public bool ShowPort => !IsSerial;
+
+    public bool ShowUsername => ShowCredentialOptions &&
+        (!IsVnc || VncSecurity != VncSecurityMode.VncAuthentication);
+
+    public bool ShowCredentialOptions =>
+        IsSsh || IsRdp || IsVnc && VncSecurity != VncSecurityMode.None;
+
+    public string SerialPortsPlaceholder =>
+        Strings.Get(SerialPortsReadFailed ? "SerialPortsReadFailed" : "SerialPortsSelect");
 
     public bool UsesPasswordAuthentication =>
         SshAuthenticationMethod == SshAuthenticationMethod.Password;
@@ -238,8 +405,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     public bool UsesStoredCredential => CredentialStrategy == StoredCredentialStrategy;
 
     public bool ShowLoginPassword =>
-        UsesStoredCredential &&
-        (IsRdp || (IsSsh && UsesPasswordAuthentication));
+        UsesStoredCredential && ShowCredentialOptions && !ShowPrivateKeyReference;
 
     public bool ShowPrivateKeyReference =>
         IsSsh && UsesPrivateKeyAuthentication;
@@ -270,6 +436,9 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         GroupPath = path;
         RebuildGroupChoices(path);
     }
+
+    [RelayCommand]
+    private void RefreshSerialPorts() => LoadSerialPorts();
 
     internal void SetPrivateKeyFile(string path)
     {
@@ -302,8 +471,11 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         OnPropertyChanged(nameof(HasGroupPathError));
         OnPropertyChanged(nameof(LoginPasswordError));
         OnPropertyChanged(nameof(PrivateKeyReferenceError));
+        OnPropertyChanged(nameof(OptionsError));
+        OnPropertyChanged(nameof(HasOptionsError));
         OnPropertyChanged(nameof(LoginPasswordPlaceholder));
         OnPropertyChanged(nameof(PrivateKeyPassphraseReferenceStatus));
+        OnPropertyChanged(nameof(SerialPortsPlaceholder));
         RebuildGroupChoices(GroupPath);
     }
 
@@ -321,6 +493,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     partial void OnAddressChanged(string value)
     {
         ClearStoredLoginPasswordForChangedTarget();
+        SyncSerialPortSelection(value);
     }
 
     partial void OnPortTextChanged(string value)
@@ -370,10 +543,28 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         }
 
         _lastProtocol = value;
+        if (value == ConnectionProtocol.Serial)
+        {
+            LoadSerialPorts();
+        }
+        else
+        {
+            ClearSerialPortChoices();
+        }
+
         if (protocolChanged)
         {
+            SetOptionsError(null);
             SetLoginPasswordError(null);
             ClearLoginPasswordState();
+            CredentialStrategy = AskCredentialStrategy;
+        }
+    }
+
+    partial void OnVncSecurityChanged(VncSecurityMode value)
+    {
+        if (!_applyingProfile && IsVnc && value == VncSecurityMode.None)
+        {
             CredentialStrategy = AskCredentialStrategy;
         }
     }
@@ -402,6 +593,22 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
             SetLoginPasswordError(null);
             ClearLoginPasswordState();
         }
+        else if (IsSerial)
+        {
+            LoadSerialPorts();
+        }
+    }
+
+    partial void OnSelectedSerialPortChoiceChanged(
+        SerialPortChoice? value)
+    {
+        if (_syncingSerialPortSelection || value is null)
+        {
+            return;
+        }
+
+        Address = value.PortName;
+        SetAddressError(null);
     }
 
     public async Task LoadStoredLoginPasswordAsync()
@@ -664,7 +871,44 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
             PrivateKeyReference = profile.PrivateKeyReference ?? string.Empty;
             PrivateKeyPassphraseReference =
                 profile.SshOptions?.PrivateKeyPassphraseReference ?? string.Empty;
+            var telnet = profile.TelnetOptions ?? new TelnetOptions();
+            TelnetTerminalType = telnet.TerminalType;
+            TelnetEnterMode = telnet.EnterMode;
+            TelnetRequestBinary = telnet.RequestBinary;
+            TelnetLocalEcho = telnet.LocalEcho;
+            var serial = profile.SerialOptions ?? new SerialOptions();
+            SerialBaudRateText = serial.BaudRate.ToString(CultureInfo.InvariantCulture);
+            SerialDataBitsText = serial.DataBits.ToString(CultureInfo.InvariantCulture);
+            SerialStopBits = serial.StopBits;
+            SerialParity = serial.Parity;
+            SerialFlowControl = serial.FlowControl;
+            SerialDtr = serial.Dtr;
+            SerialRts = serial.Rts;
+            SerialEnterMode = serial.EnterMode;
+            SerialLocalEcho = serial.LocalEcho;
+            SerialImplicitLf = serial.ImplicitLf;
+            SerialImplicitCr = serial.ImplicitCr;
+            SerialTxDelayPerByteText = serial.TxDelayPerByteMs.ToString(
+                CultureInfo.InvariantCulture);
+            SerialTxDelayPerLineText = serial.TxDelayPerLineMs.ToString(
+                CultureInfo.InvariantCulture);
+            if (profile.Protocol == ConnectionProtocol.Serial)
+            {
+                LoadSerialPorts();
+            }
+            else
+            {
+                ClearSerialPortChoices();
+            }
+            var vnc = profile.VncOptions ?? new VncOptions();
+            VncSecurity = vnc.Security;
+            VncShared = vnc.Shared;
+            VncEncoding = vnc.Encoding;
+            VncCompressionLevelText = vnc.CompressionLevel.ToString(
+                CultureInfo.InvariantCulture);
+            VncTextClipboardEnabled = vnc.TextClipboardEnabled;
             SetLoginPasswordError(null);
+            SetOptionsError(null);
             ClearLoginPasswordState();
             OnPropertyChanged(nameof(PrivateKeyPassphraseReferenceStatus));
             OnPropertyChanged(nameof(LoginPasswordPlaceholder));
@@ -681,33 +925,91 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     private HostProfile? BuildDraft()
     {
         ClearStoredLoginPasswordForChangedTarget();
+        var baseline = _original ?? new HostProfile();
         var name = Name.Trim();
         var address = Address.Trim();
-        var username = Username.Trim();
-        var portValid = int.TryParse(
+        var username = ShowUsername ? Username.Trim() : string.Empty;
+        var port = HostProfileRules.GetDefaultPort(Protocol);
+        var portValid = IsSerial || int.TryParse(
             PortText.Trim(),
             NumberStyles.None,
             CultureInfo.InvariantCulture,
-            out var port);
+            out port);
+        var serialBaseline = baseline.SerialOptions ?? new SerialOptions();
+        var baudRate = serialBaseline.BaudRate;
+        var dataBits = serialBaseline.DataBits;
+        var baudValid = !IsSerial || (
+            int.TryParse(
+                SerialBaudRateText.Trim(),
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out baudRate) &&
+            baudRate is >= 1 and <= 4_000_000);
+        var dataBitsValid = !IsSerial || (
+            int.TryParse(
+                SerialDataBitsText.Trim(),
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out dataBits) &&
+            dataBits is >= 5 and <= 8);
+        var txDelayPerByte = serialBaseline.TxDelayPerByteMs;
+        var txDelayPerLine = serialBaseline.TxDelayPerLineMs;
+        var txDelayPerByteValid = !IsSerial || (
+            int.TryParse(
+                SerialTxDelayPerByteText.Trim(),
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out txDelayPerByte) &&
+            txDelayPerByte is >= 0 and <= 1000);
+        var txDelayPerLineValid = !IsSerial || (
+            int.TryParse(
+                SerialTxDelayPerLineText.Trim(),
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out txDelayPerLine) &&
+            txDelayPerLine is >= 0 and <= 1000);
+        var vncBaseline = baseline.VncOptions ?? new VncOptions();
+        var compressionLevel = vncBaseline.CompressionLevel;
+        var compressionValid = !IsVnc || (
+            int.TryParse(
+                VncCompressionLevelText.Trim(),
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out compressionLevel) &&
+            compressionLevel is >= 0 and <= 9);
 
         SetNameError(name.Length == 0
             ? new LocalizedMessage("NameRequired")
             : null);
-        SetAddressError(address.Length == 0
-            ? new LocalizedMessage("AddressRequired")
+        var invalidAddress = IsSerial
+            ? address.Any(char.IsControl) ||
+              address.Contains("://", StringComparison.Ordinal)
             : address.Any(char.IsWhiteSpace) ||
+              address.Any(char.IsControl) ||
               address.Contains("/", StringComparison.Ordinal) ||
               address.Contains("\\", StringComparison.Ordinal) ||
-              address.Contains("://", StringComparison.Ordinal)
+              address.Contains("://", StringComparison.Ordinal);
+        SetAddressError(address.Length == 0
+            ? new LocalizedMessage("AddressRequired")
+            : invalidAddress
                 ? new LocalizedMessage("AddressInvalid")
                 : null);
-        SetUsernameError(username.Length == 0
+        SetUsernameError(username.Length == 0 && (IsSsh || IsRdp)
             ? new LocalizedMessage("UsernameRequired")
             : null);
         SetPortError(!portValid || port is < 1 or > 65535
             ? new LocalizedMessage("PortInvalid")
             : null);
         SetDomainError(IsRdp ? ValidateOptionalText(Domain, 255) : null);
+        SetOptionsError(IsSerial &&
+            (!baudValid ||
+             !dataBitsValid ||
+             !txDelayPerByteValid ||
+             !txDelayPerLineValid)
+            ? new LocalizedMessage("SerialOptionsInvalid")
+            : IsVnc && !compressionValid
+                ? new LocalizedMessage("VncCompressionInvalid")
+                : null);
         var groupPath = ValidateGroupPath();
         var privateKeyReference = NullIfEmpty(PrivateKeyReference);
         SetPrivateKeyReferenceError(
@@ -726,6 +1028,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
             UsernameError is not null ||
             PortError is not null ||
             DomainError is not null ||
+            OptionsError is not null ||
             GroupPathError is not null ||
             LoginPasswordError is not null ||
             PrivateKeyReferenceError is not null)
@@ -737,9 +1040,43 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
             .Split([',', '，', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        var baseline = _original ?? new HostProfile();
         var sshOptions = baseline.SshOptions ?? new SshOptions();
         var rdpOptions = baseline.RdpOptions ?? new RdpOptions();
+        var telnetOptions = baseline.TelnetOptions ?? new TelnetOptions();
+        if (IsTelnet)
+        {
+            telnetOptions = telnetOptions with
+            {
+                TerminalType = TelnetTerminalType,
+                EnterMode = TelnetEnterMode,
+                RequestBinary = TelnetRequestBinary,
+                LocalEcho = TelnetLocalEcho
+            };
+        }
+        var serialOptions = serialBaseline with
+        {
+            BaudRate = baudRate,
+            DataBits = dataBits,
+            StopBits = SerialStopBits,
+            Parity = SerialParity,
+            FlowControl = SerialFlowControl,
+            Dtr = SerialDtr,
+            Rts = SerialRts,
+            EnterMode = SerialEnterMode,
+            LocalEcho = SerialLocalEcho,
+            ImplicitLf = SerialImplicitLf,
+            ImplicitCr = SerialImplicitCr,
+            TxDelayPerByteMs = txDelayPerByte,
+            TxDelayPerLineMs = txDelayPerLine
+        };
+        var vncOptions = vncBaseline with
+        {
+            Security = VncSecurity,
+            Shared = VncShared,
+            Encoding = VncEncoding,
+            CompressionLevel = compressionLevel,
+            TextClipboardEnabled = VncTextClipboardEnabled
+        };
         var credentialStrategy = baseline.CredentialStrategy;
         string? credentialReference = baseline.CredentialReference;
         string? storedPrivateKeyReference = baseline.PrivateKeyReference;
@@ -772,7 +1109,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
                 };
             }
         }
-        else
+        else if (Protocol == ConnectionProtocol.Rdp)
         {
             credentialStrategy = CredentialStrategy;
             credentialReference = UsesStoredCredential && CanReuseStoredLoginPassword()
@@ -781,6 +1118,18 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
             storedPrivateKeyReference = null;
             sshOptions = sshOptions with { PrivateKeyPassphraseReference = null };
             rdpOptions = rdpOptions with { Domain = Domain.Trim() };
+        }
+        else
+        {
+            credentialStrategy = ShowCredentialOptions ? CredentialStrategy : AskCredentialStrategy;
+            credentialReference = CanReuseStoredLoginPassword() ? baseline.CredentialReference : null;
+            storedPrivateKeyReference = null;
+            sshOptions = sshOptions with { PrivateKeyPassphraseReference = null };
+            rdpOptions = rdpOptions with
+            {
+                Domain = string.Empty,
+                GatewayCredentialReference = null
+            };
         }
 
         return baseline with
@@ -797,7 +1146,10 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
             CredentialReference = credentialReference,
             PrivateKeyReference = storedPrivateKeyReference,
             SshOptions = sshOptions,
-            RdpOptions = rdpOptions
+            RdpOptions = rdpOptions,
+            TelnetOptions = telnetOptions,
+            SerialOptions = serialOptions,
+            VncOptions = vncOptions
         };
     }
 
@@ -810,7 +1162,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         }
 
         return draft.CredentialStrategy == StoredCredentialStrategy &&
-               (draft.Protocol == ConnectionProtocol.Rdp ||
+               (draft.Protocol is ConnectionProtocol.Rdp or ConnectionProtocol.Vnc ||
                 (draft.Protocol == ConnectionProtocol.Ssh &&
                  (draft.SshOptions ?? new SshOptions()).AuthenticationMethod ==
                  SshAuthenticationMethod.Password));
@@ -818,7 +1170,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
 
     private bool CanReuseStoredLoginPassword()
     {
-        if (_original is null || !UsesStoredCredential)
+        if (_original is null || !ShowLoginPassword)
         {
             return false;
         }
@@ -845,6 +1197,11 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
                     _original.Id,
                     _original.CredentialReference,
                     out _),
+            ConnectionProtocol.Vnc =>
+                HostSecretReferences.TryGetVncLogin(
+                    _original.Id,
+                    _original.CredentialReference,
+                    out _),
             _ => false
         };
     }
@@ -863,7 +1220,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
             var proposedEndpoint = NetworkEndpoint.Create(Address.Trim(), port);
             if (originalEndpoint.Host != proposedEndpoint.Host ||
                 originalEndpoint.Port != proposedEndpoint.Port ||
-                !string.Equals(original.Username.Trim(), Username.Trim(), StringComparison.Ordinal))
+                !string.Equals(original.Username.Trim(), ShowUsername ? Username.Trim() : string.Empty, StringComparison.Ordinal))
             {
                 return false;
             }
@@ -918,6 +1275,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         SetUsernameError(null);
         SetPortError(null);
         SetDomainError(null);
+        SetOptionsError(null);
         SetGroupPathError(null);
         SetLoginPasswordError(null);
         SetPrivateKeyReferenceError(null);
@@ -949,6 +1307,23 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
                 case "rdpDomain":
                     SetDomainError(message);
                     break;
+                case "serialBaudRate":
+                case "serialDataBits":
+                case "serialStopBits":
+                case "serialParity":
+                case "serialFlowControl":
+                case "serialEnterMode":
+                case "serialTxDelayPerByte":
+                case "serialTxDelayPerLine":
+                case "vncCompressionLevel":
+                case "vncCertificatePin":
+                case "telnetTerminalType":
+                case "telnetEnterMode":
+                case "telnetLocalEcho":
+                case "vncSecurity":
+                case "vncEncoding":
+                    SetOptionsError(message);
+                    break;
                 case "loginPassword":
                     SetLoginPasswordError(message);
                     break;
@@ -967,6 +1342,11 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
 
     private static LocalizedMessage DescribeError(string field, string code)
     {
+        if (field == "telnetTerminalType")
+        {
+            return new LocalizedMessage("TelnetTerminalTypeInvalid", HostProfileRules.MaxTelnetTerminalTypeLength);
+        }
+
         var key = (field, code) switch
         {
             ("name", "required") => "NameRequired",
@@ -978,6 +1358,9 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
             ("groupPath", "invalid-character") => "GroupPathInvalid",
             ("rdpDomain", "too-long") => "ValueTooLong",
             ("rdpDomain", "invalid-character") => "ValueInvalid",
+            ("serialBaudRate", "out-of-range") => "SerialOptionsInvalid",
+            ("serialDataBits", "out-of-range") => "SerialOptionsInvalid",
+            ("vncCompressionLevel", "out-of-range") => "VncCompressionInvalid",
             ("loginPassword", "empty") => "LoginPasswordRequired",
             ("credentialReference", "required-for-stored-strategy") =>
                 "LoginPasswordRequired",
@@ -1009,6 +1392,70 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         }
 
         CancelLoginPasswordLoad();
+    }
+
+    private void LoadSerialPorts()
+    {
+        if (!IsSerial)
+        {
+            ClearSerialPortChoices();
+            return;
+        }
+
+        try
+        {
+            SerialPortChoices = [.. _serialPorts()
+                .DistinctBy(static port => port.PortName, HostIdentityComparer.SerialPortComparer)
+                .Select(static port => new SerialPortChoice(port))];
+            SerialPortsReadFailed = false;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
+            System.Security.SecurityException or NotSupportedException or System.ComponentModel.Win32Exception)
+        {
+            System.Diagnostics.Trace.TraceWarning("Could not enumerate serial ports: {0}", exception);
+            ClearSerialPortChoices();
+            SerialPortsReadFailed = true;
+            return;
+        }
+
+        SyncSerialPortSelection(Address);
+    }
+
+    private void ClearSerialPortChoices()
+    {
+        _syncingSerialPortSelection = true;
+        try
+        {
+            SerialPortChoices = Array.Empty<SerialPortChoice>();
+            SelectedSerialPortChoice = null;
+        }
+        finally
+        {
+            _syncingSerialPortSelection = false;
+        }
+    }
+
+    private void SyncSerialPortSelection(string? address)
+    {
+        if (_syncingSerialPortSelection)
+        {
+            return;
+        }
+
+        var normalized = address?.Trim() ?? string.Empty;
+        var match = normalized.Length == 0
+            ? null
+            : SerialPortChoices.FirstOrDefault(choice =>
+                HostIdentityComparer.SerialPortComparer.Equals(choice.PortName, normalized));
+        _syncingSerialPortSelection = true;
+        try
+        {
+            SelectedSerialPortChoice = match;
+        }
+        finally
+        {
+            _syncingSerialPortSelection = false;
+        }
     }
 
     private void ClearLoginPasswordState()
@@ -1059,6 +1506,15 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     private void SetDomainError(LocalizedMessage? value)
     {
         SetError(ref _domainError, value, nameof(DomainError));
+    }
+
+    private void SetOptionsError(LocalizedMessage? value)
+    {
+        SetError(
+            ref _optionsError,
+            value,
+            nameof(OptionsError),
+            nameof(HasOptionsError));
     }
 
     private void SetGroupPathError(LocalizedMessage? value)

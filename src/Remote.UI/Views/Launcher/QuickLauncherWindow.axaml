@@ -126,6 +126,18 @@
                                   Size="18"
                                   Foreground="{DynamicResource Blue}"
                                   IsVisible="{Binding IsRdp}" />
+                    <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Wifi}"
+                                  Size="18"
+                                  Foreground="{DynamicResource Success}"
+                                  IsVisible="{Binding IsTelnet}" />
+                    <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Cpu}"
+                                  Size="18"
+                                  Foreground="{DynamicResource Amber}"
+                                  IsVisible="{Binding IsSerial}" />
+                    <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Image}"
+                                  Size="18"
+                                  Foreground="{DynamicResource Accent}"
+                                  IsVisible="{Binding IsVnc}" />
                   </Grid>
 
                   <StackPanel Grid.Column="1"
@@ -163,6 +175,18 @@
                                Size="Small"
                                Tone="Info"
                                IsVisible="{Binding IsRdp}" />
+                    <arc:Badge Content="Telnet"
+                               Size="Small"
+                               Tone="Success"
+                               IsVisible="{Binding IsTelnet}" />
+                    <arc:Badge Content="Serial"
+                               Size="Small"
+                               Tone="Warning"
+                               IsVisible="{Binding IsSerial}" />
+                    <arc:Badge Content="VNC"
+                               Size="Small"
+                               Tone="Info"
+                               IsVisible="{Binding IsVnc}" />
                   </Grid>
                 </Grid>
               </arc:Button>

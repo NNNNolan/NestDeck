@@ -1298,35 +1298,6 @@ public sealed partial class SshSessionTabViewModel : SessionTabViewModel
         });
     }
 
-    private static HostConnectionException? FindHostError(Exception exception)
-    {
-        while (exception is not null)
-        {
-            if (exception is HostConnectionException hostError)
-            {
-                return hostError;
-            }
-
-            if (exception is AggregateException aggregate)
-            {
-                foreach (var inner in aggregate.Flatten().InnerExceptions)
-                {
-                    var found = FindHostError(inner);
-                    if (found is not null)
-                    {
-                        return found;
-                    }
-                }
-
-                return null;
-            }
-
-            exception = exception.InnerException!;
-        }
-
-        return null;
-    }
-
     private static Task RunOnUiThreadAsync(Func<Task> action)
     {
         if (Dispatcher.UIThread.CheckAccess())

@@ -8,6 +8,9 @@ public enum EventProtocol
     Ssh = 1,
     Rdp = 2,
     Sftp = 3,
+    Telnet = 4,
+    Serial = 5,
+    Vnc = 6,
 }
 
 /// <summary>
@@ -70,6 +73,19 @@ public enum EventLogWriteResult
     Recorded = 1,
     Unavailable = 2,
     AlreadyRecorded = 3,
+}
+
+/// <summary>
+/// Defines the supported event-log retention bounds.
+/// </summary>
+public static class EventLogRetention
+{
+    public const int DefaultDays = 7;
+    public const int MinimumDays = 1;
+    public const int MaximumDays = 3650;
+
+    public static bool IsValid(int days) =>
+        days is >= MinimumDays and <= MaximumDays;
 }
 
 /// <summary>
@@ -229,6 +245,13 @@ public interface IEventLogStore
     Task<IReadOnlyList<EventLogEntry>> QueryAsync(
         EventLogQuery query,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Removes events strictly older than the supplied UTC cutoff.
+    /// </summary>
+    Task<int> DeleteBeforeAsync(
+        DateTimeOffset cutoffUtc,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -253,5 +276,12 @@ public interface IEventLogService
     /// </summary>
     ValueTask<EventLogWriteResult> RecordAsync(
         EventLogDraft draft,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Removes events older than the configured number of retention days.
+    /// </summary>
+    Task<int> PurgeExpiredAsync(
+        int retentionDays,
         CancellationToken cancellationToken = default);
 }

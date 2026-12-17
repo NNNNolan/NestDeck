@@ -11,7 +11,7 @@ namespace Remote.Data.Hosts;
 
 public sealed partial class SqliteHostStore : IHostStore, IDisposable
 {
-    private const int SchemaVersion = 11;
+    private const int SchemaVersion = 13;
     private const string HostGroupPathCollation = "RemoteHostGroupPathOrdinalIgnoreCase";
     private static readonly JsonSerializerOptions HostOptionsJson = new()
     {
@@ -20,7 +20,15 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
         {
             new JsonStringEnumConverter<SshAuthenticationMethod>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
             new JsonStringEnumConverter<SshDefaultEntry>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
-            new JsonStringEnumConverter<RdpGatewayMode>(JsonNamingPolicy.CamelCase, allowIntegerValues: false)
+            new JsonStringEnumConverter<RdpGatewayMode>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+            new JsonStringEnumConverter<TelnetEnterMode>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+            new JsonStringEnumConverter<TelnetLocalEcho>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+            new JsonStringEnumConverter<SerialStopBits>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+            new JsonStringEnumConverter<SerialParity>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+            new JsonStringEnumConverter<SerialFlowControl>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+            new JsonStringEnumConverter<SerialEnterMode>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+            new JsonStringEnumConverter<VncSecurityMode>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+            new JsonStringEnumConverter<VncEncodingPreference>(JsonNamingPolicy.CamelCase, allowIntegerValues: false)
         }
     };
     private static readonly HostJsonContext HostJson = new(HostOptionsJson);
@@ -96,7 +104,7 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
         command.CommandText = """
             SELECT Id, Name, Address, Port, Username, Protocol, GroupPath, Tags,
                    Notes, IsPinned, LastConnectedUtc, Revision, CredentialReference, PrivateKeyReference,
-                   CredentialStrategy, SshOptions, RdpOptions
+                   CredentialStrategy, SshOptions, RdpOptions, TelnetOptions, SerialOptions, VncOptions
             FROM HostProfiles
             ORDER BY Id;
             """;
@@ -124,7 +132,7 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
         command.CommandText = $"""
             SELECT Id, Name, Address, Port, Username, Protocol, GroupPath, Tags,
                    Notes, IsPinned, LastConnectedUtc, Revision, CredentialReference, PrivateKeyReference,
-                   CredentialStrategy, SshOptions, RdpOptions
+                   CredentialStrategy, SshOptions, RdpOptions, TelnetOptions, SerialOptions, VncOptions
             FROM HostProfiles
             WHERE Id = $id;
             """;
@@ -377,6 +385,14 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
             }
 
             await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            using (var foreignKeysOff = connection.CreateCommand())
+            {
+                foreignKeysOff.CommandText = "PRAGMA foreign_keys = OFF;";
+                await foreignKeysOff.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            try
+            {
             using var transaction = connection.BeginTransaction();
             using var metadataCommand = connection.CreateCommand();
             metadataCommand.Transaction = transaction;
@@ -405,7 +421,7 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                         Address TEXT NOT NULL,
                         Port INTEGER NOT NULL CHECK (Port BETWEEN 1 AND 65535),
                         Username TEXT NOT NULL,
-                        Protocol INTEGER NOT NULL CHECK (Protocol IN (1, 2)),
+                        Protocol INTEGER NOT NULL CHECK (Protocol IN (1, 2, 3, 4, 5)),
                         GroupPath TEXT NOT NULL,
                         Tags TEXT NOT NULL,
                         Notes TEXT NOT NULL,
@@ -417,7 +433,10 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                         CredentialStrategy INTEGER NOT NULL DEFAULT 1
                             CHECK (CredentialStrategy IN (1, 2)),
                         SshOptions TEXT NOT NULL DEFAULT '{}',
-                        RdpOptions TEXT NOT NULL DEFAULT '{}'
+                        RdpOptions TEXT NOT NULL DEFAULT '{}',
+                        TelnetOptions TEXT NOT NULL DEFAULT '{}',
+                        SerialOptions TEXT NOT NULL DEFAULT '{}',
+                        VncOptions TEXT NOT NULL DEFAULT '{}'
                     );
 
                     CREATE TABLE PendingSecretCleanups (
@@ -491,7 +510,7 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                     CREATE TABLE EventLog (
                         Id INTEGER PRIMARY KEY AUTOINCREMENT,
                         OccurredUtcTicks INTEGER NOT NULL,
-                        Protocol INTEGER NOT NULL CHECK (Protocol IN (1, 2, 3)),
+                        Protocol INTEGER NOT NULL CHECK (Protocol IN (1, 2, 3, 4, 5, 6)),
                         Category INTEGER NOT NULL CHECK (Category IN (1, 2, 3, 4, 5, 6)),
                         Stage INTEGER NOT NULL CHECK (Stage IN (1, 2, 3, 4, 5)),
                         FailureReason INTEGER NULL
@@ -519,7 +538,7 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                         ConversationId TEXT NOT NULL PRIMARY KEY,
                         SessionId TEXT NULL,
                         HostId TEXT NULL,
-                        Protocol INTEGER NULL CHECK (Protocol IS NULL OR Protocol IN (1, 2)),
+                        Protocol INTEGER NULL CHECK (Protocol IS NULL OR Protocol IN (1, 2, 3, 4, 5)),
                         Title TEXT NOT NULL,
                         LastActivityUtcTicks INTEGER NOT NULL,
                         IsDeleted INTEGER NOT NULL DEFAULT 0 CHECK (IsDeleted IN (0, 1))
@@ -633,6 +652,136 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                 await migrationCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
 
+            if (version is > 0 and < 12)
+            {
+                using var migrationCommand = connection.CreateCommand();
+                migrationCommand.Transaction = transaction;
+                migrationCommand.CommandText = """
+                    CREATE TABLE HostProfiles_Next (
+                        Id TEXT NOT NULL PRIMARY KEY,
+                        Name TEXT NOT NULL,
+                        Address TEXT NOT NULL,
+                        Port INTEGER NOT NULL CHECK (Port BETWEEN 1 AND 65535),
+                        Username TEXT NOT NULL,
+                        Protocol INTEGER NOT NULL CHECK (Protocol IN (1, 2, 3, 4, 5)),
+                        GroupPath TEXT NOT NULL,
+                        Tags TEXT NOT NULL,
+                        Notes TEXT NOT NULL,
+                        IsPinned INTEGER NOT NULL CHECK (IsPinned IN (0, 1)),
+                        LastConnectedUtc TEXT NULL,
+                        Revision INTEGER NOT NULL CHECK (Revision >= 1),
+                        CredentialReference TEXT NULL,
+                        PrivateKeyReference TEXT NULL,
+                        CredentialStrategy INTEGER NOT NULL DEFAULT 1
+                            CHECK (CredentialStrategy IN (1, 2)),
+                        SshOptions TEXT NOT NULL DEFAULT '{}',
+                        RdpOptions TEXT NOT NULL DEFAULT '{}',
+                        TelnetOptions TEXT NOT NULL DEFAULT '{}',
+                        SerialOptions TEXT NOT NULL DEFAULT '{}',
+                        VncOptions TEXT NOT NULL DEFAULT '{}'
+                    );
+
+                    INSERT INTO HostProfiles_Next (
+                        Id, Name, Address, Port, Username, Protocol, GroupPath, Tags,
+                        Notes, IsPinned, LastConnectedUtc, Revision, CredentialReference, PrivateKeyReference,
+                        CredentialStrategy, SshOptions, RdpOptions, TelnetOptions, SerialOptions, VncOptions)
+                    SELECT Id, Name, Address, Port, Username, Protocol, GroupPath, Tags,
+                           Notes, IsPinned, LastConnectedUtc, Revision, CredentialReference, PrivateKeyReference,
+                           CredentialStrategy, SshOptions, RdpOptions, '{}', '{}', '{}'
+                    FROM HostProfiles;
+
+                    DROP TABLE HostProfiles;
+                    ALTER TABLE HostProfiles_Next RENAME TO HostProfiles;
+                    """;
+                await migrationCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            if (version is >= 5 and < 13 &&
+                await TableExistsAsync(
+                        connection,
+                        transaction,
+                        "EventLog",
+                        cancellationToken)
+                    .ConfigureAwait(false))
+            {
+                using var migrationCommand = connection.CreateCommand();
+                migrationCommand.Transaction = transaction;
+                migrationCommand.CommandText = """
+                    CREATE TABLE EventLog_Next (
+                        Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        OccurredUtcTicks INTEGER NOT NULL,
+                        Protocol INTEGER NOT NULL CHECK (Protocol IN (1, 2, 3, 4, 5, 6)),
+                        Category INTEGER NOT NULL CHECK (Category IN (1, 2, 3, 4, 5, 6)),
+                        Stage INTEGER NOT NULL CHECK (Stage IN (1, 2, 3, 4, 5)),
+                        FailureReason INTEGER NULL
+                            CHECK (FailureReason IS NULL OR FailureReason BETWEEN 1 AND 10),
+                        HostId TEXT NULL,
+                        SessionId TEXT NULL,
+                        TaskId TEXT NULL
+                    );
+
+                    INSERT INTO EventLog_Next (
+                        Id, OccurredUtcTicks, Protocol, Category, Stage, FailureReason,
+                        HostId, SessionId, TaskId)
+                    SELECT Id, OccurredUtcTicks, Protocol, Category, Stage, FailureReason,
+                           HostId, SessionId, TaskId
+                    FROM EventLog;
+
+                    DROP TABLE EventLog;
+                    ALTER TABLE EventLog_Next RENAME TO EventLog;
+
+                    CREATE INDEX IX_EventLog_OccurredUtc_Protocol
+                    ON EventLog (OccurredUtcTicks DESC, Protocol, Id DESC);
+
+                    CREATE INDEX IX_EventLog_HostId_OccurredUtc
+                    ON EventLog (HostId, OccurredUtcTicks DESC, Id DESC);
+                    """;
+                await migrationCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            if (version is >= 6 and < 13 &&
+                await TableExistsAsync(
+                        connection,
+                        transaction,
+                        "AiHistory",
+                        cancellationToken)
+                    .ConfigureAwait(false))
+            {
+                using var migrationCommand = connection.CreateCommand();
+                migrationCommand.Transaction = transaction;
+                migrationCommand.CommandText = """
+                    CREATE TABLE AiHistory_Next (
+                        ConversationId TEXT NOT NULL PRIMARY KEY,
+                        SessionId TEXT NULL,
+                        HostId TEXT NULL,
+                        Protocol INTEGER NULL
+                            CHECK (Protocol IS NULL OR Protocol IN (1, 2, 3, 4, 5)),
+                        Title TEXT NOT NULL,
+                        LastActivityUtcTicks INTEGER NOT NULL,
+                        IsDeleted INTEGER NOT NULL DEFAULT 0 CHECK (IsDeleted IN (0, 1))
+                    );
+
+                    INSERT INTO AiHistory_Next (
+                        ConversationId, SessionId, HostId, Protocol, Title,
+                        LastActivityUtcTicks, IsDeleted)
+                    SELECT ConversationId, SessionId, HostId, Protocol, Title,
+                           LastActivityUtcTicks, IsDeleted
+                    FROM AiHistory;
+
+                    DROP TABLE AiHistory;
+                    ALTER TABLE AiHistory_Next RENAME TO AiHistory;
+
+                    CREATE INDEX IX_AiHistory_Active_LastActivity
+                    ON AiHistory (LastActivityUtcTicks DESC, ConversationId ASC)
+                    WHERE IsDeleted = 0;
+
+                    CREATE INDEX IX_AiHistory_Session_LastActivity
+                    ON AiHistory (SessionId, LastActivityUtcTicks DESC, ConversationId ASC)
+                    WHERE IsDeleted = 0;
+                    """;
+                await migrationCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             if (version < SchemaVersion)
             {
                 using var recordVersionCommand = connection.CreateCommand();
@@ -647,6 +796,14 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
             }
 
             transaction.Commit();
+            }
+            finally
+            {
+                using var foreignKeysOn = connection.CreateCommand();
+                foreignKeysOn.CommandText = "PRAGMA foreign_keys = ON;";
+                await foreignKeysOn.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+
             _initialized = true;
         }
         finally
@@ -667,6 +824,25 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
         command.CommandText = "PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;";
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         return connection;
+    }
+
+    private static async Task<bool> TableExistsAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string tableName,
+        CancellationToken cancellationToken)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT 1
+            FROM sqlite_master
+            WHERE type = 'table' AND name = $name
+            LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$name", tableName);
+        return await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false)
+            is not null;
     }
 
     private async Task ReserveLoginSecretAsync(
@@ -797,6 +973,8 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                 HostSecretReferences.TryGetSshLogin(host.Id, host.CredentialReference, out reference),
             ConnectionProtocol.Rdp =>
                 HostSecretReferences.TryGetRdpLogin(host.Id, host.CredentialReference, out reference),
+            ConnectionProtocol.Vnc =>
+                HostSecretReferences.TryGetVncLogin(host.Id, host.CredentialReference, out reference),
             _ => false
         };
     }
@@ -868,11 +1046,11 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
             INSERT INTO HostProfiles (
                 Id, Name, Address, Port, Username, Protocol, GroupPath, Tags,
                 Notes, IsPinned, LastConnectedUtc, Revision, CredentialReference, PrivateKeyReference,
-                CredentialStrategy, SshOptions, RdpOptions)
+                CredentialStrategy, SshOptions, RdpOptions, TelnetOptions, SerialOptions, VncOptions)
             VALUES (
                 $id, $name, $address, $port, $username, $protocol, $groupPath, $tags,
                 $notes, $isPinned, $lastConnectedUtc, $revision, $credentialReference, $privateKeyReference,
-                $credentialStrategy, $sshOptions, $rdpOptions);
+                $credentialStrategy, $sshOptions, $rdpOptions, $telnetOptions, $serialOptions, $vncOptions);
             """;
         AddHostParameters(command, host, revision);
         return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
@@ -903,7 +1081,10 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                 PrivateKeyReference = $privateKeyReference,
                 CredentialStrategy = $credentialStrategy,
                 SshOptions = $sshOptions,
-                RdpOptions = $rdpOptions
+                RdpOptions = $rdpOptions,
+                TelnetOptions = $telnetOptions,
+                SerialOptions = $serialOptions,
+                VncOptions = $vncOptions
             WHERE Id = $id AND Revision = $revision;
             """;
         AddHostParameters(command, host, host.Revision);
@@ -944,9 +1125,14 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
             }
         }
         else if (protocol == ConnectionProtocol.Rdp &&
-                 HostSecretReferences.TryGetRdpLogin(hostId, credentialReference, out var login))
+                 HostSecretReferences.TryGetRdpLogin(hostId, credentialReference, out var rdpLogin))
         {
-            references.Add(login);
+            references.Add(rdpLogin);
+        }
+        else if (protocol == ConnectionProtocol.Vnc &&
+                 HostSecretReferences.TryGetVncLogin(hostId, credentialReference, out var vncLogin))
+        {
+            references.Add(vncLogin);
         }
 
         if (HostSecretReferences.TryGetRdpGateway(
@@ -1148,6 +1334,15 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
         command.Parameters.AddWithValue(
             "$rdpOptions",
             JsonSerializer.Serialize(host.RdpOptions, HostJson.RdpOptions));
+        command.Parameters.AddWithValue(
+            "$telnetOptions",
+            JsonSerializer.Serialize(host.TelnetOptions, HostJson.TelnetOptions));
+        command.Parameters.AddWithValue(
+            "$serialOptions",
+            JsonSerializer.Serialize(host.SerialOptions, HostJson.SerialOptions));
+        command.Parameters.AddWithValue(
+            "$vncOptions",
+            JsonSerializer.Serialize(host.VncOptions, HostJson.VncOptions));
     }
 
     private static HostProfile ReadHost(DbDataReader reader)
@@ -1166,6 +1361,9 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
         var privateKeyOrdinal = reader.GetOrdinal("PrivateKeyReference");
         var sshOptions = ReadOptions(reader, "SshOptions", HostJson.SshOptions);
         var rdpOptions = ReadOptions(reader, "RdpOptions", HostJson.RdpOptions);
+        var telnetOptions = ReadOptions(reader, "TelnetOptions", HostJson.TelnetOptions);
+        var serialOptions = ReadOptions(reader, "SerialOptions", HostJson.SerialOptions);
+        var vncOptions = ReadOptions(reader, "VncOptions", HostJson.VncOptions);
 
         return new HostProfile
         {
@@ -1189,7 +1387,10 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                 ? null
                 : reader.GetString(privateKeyOrdinal),
             SshOptions = sshOptions,
-            RdpOptions = rdpOptions
+            RdpOptions = rdpOptions,
+            TelnetOptions = telnetOptions,
+            SerialOptions = serialOptions,
+            VncOptions = vncOptions
         };
     }
 

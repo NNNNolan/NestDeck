@@ -3666,5 +3666,13 @@ public sealed class SshMonitorUiTests
             Stages.Add(draft.Stage);
             return ValueTask.FromResult(EventLogWriteResult.Recorded);
         }
+
+        public Task<int> PurgeExpiredAsync(
+            int retentionDays,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(0);
+        }
     }
 }

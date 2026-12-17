@@ -283,6 +283,9 @@
             <arc:SegmentedItem Content="{res:Loc Key=AllProtocols}" />
             <arc:SegmentedItem Content="SSH" />
             <arc:SegmentedItem Content="RDP" />
+            <arc:SegmentedItem Content="Telnet" />
+            <arc:SegmentedItem Content="Serial" />
+            <arc:SegmentedItem Content="VNC" />
           </arc:SegmentedControl>
           <arc:SegmentedControl x:Name="HostViewMode" Grid.Column="2" Height="28" SelectedIndex="{Binding ViewIndex, Mode=TwoWay}"
                                 AutomationProperties.Name="{res:Loc Key=HostViewMode}">
@@ -549,40 +552,24 @@
                        Foreground="{DynamicResource Amber}"
                        TextWrapping="Wrap" />
 
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
-              <arc:Input Label="{res:Loc Key=Name}" Loaded="OnHostNameLoaded"
-                         Size="Small"
-                         Text="{Binding Name, Mode=TwoWay}"
-                         ErrorMessage="{Binding NameError}" />
-              <arc:Input Grid.Column="1"
-                         Label="{res:Loc Key=Tags}"
-                         Size="Small"
-                         Placeholder="{res:Loc Key=TagsPlaceholder}"
-                         Text="{Binding TagsText, Mode=TwoWay}" />
-            </Grid>
-
-            <Grid ColumnDefinitions="*,90"
-                  ColumnSpacing="10">
-              <arc:Input Label="{res:Loc Key=Address}" FontFamily="{DynamicResource TerminalFontFamily}"
-                         Size="Small"
-                         Placeholder="{res:Loc Key=AddressPlaceholder}"
-                         Text="{Binding Address, Mode=TwoWay}"
-                         ErrorMessage="{Binding AddressError}" />
-              <arc:Input Grid.Column="1"
-                         Label="{res:Loc Key=Port}"
-                         FontFamily="{DynamicResource TerminalFontFamily}"
-                         Size="Small"
-                         Text="{Binding PortText, Mode=TwoWay}"
-                         ErrorMessage="{Binding PortError}" />
-            </Grid>
-
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
-              <arc:Select Label="{res:Loc Key=Protocol}"
-                          Size="Small"
-                          SelectedValue="{Binding Protocol, Mode=TwoWay}">
-                <arc:SelectItem Content="SSH" Value="{x:Static core:ConnectionProtocol.Ssh}" />
-                <arc:SelectItem Content="RDP" Value="{x:Static core:ConnectionProtocol.Rdp}" />
-              </arc:Select>
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+              <StackPanel>
+                <TextBlock Text="{res:Loc Key=Protocol}"
+                           Margin="0,0,0,4"
+                           Foreground="{DynamicResource Muted}"
+                           FontSize="{DynamicResource UiFontSize12}" />
+                <arc:SegmentedControl x:Name="HostProtocolSelector"
+                                      Height="28"
+                                      Loaded="OnHostProtocolLoaded"
+                                      SelectedIndex="{Binding ProtocolIndex, Mode=TwoWay}"
+                                      AutomationProperties.Name="{res:Loc Key=Protocol}">
+                  <arc:SegmentedItem Content="SSH" />
+                  <arc:SegmentedItem Content="RDP" />
+                  <arc:SegmentedItem Content="Telnet" />
+                  <arc:SegmentedItem Content="Serial" />
+                  <arc:SegmentedItem Content="VNC" />
+                </arc:SegmentedControl>
+              </StackPanel>
               <StackPanel Grid.Column="1"
                           Spacing="2">
                 <arc:Combobox x:Name="HostGroupCombobox"
@@ -603,8 +590,64 @@
               </StackPanel>
             </Grid>
 
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+              <arc:Input Label="{res:Loc Key=Name}"
+                         Size="Small"
+                         Text="{Binding Name, Mode=TwoWay}"
+                         ErrorMessage="{Binding NameError}" />
+              <arc:Input Grid.Column="1"
+                         Label="{res:Loc Key=Tags}"
+                         Size="Small"
+                         Placeholder="{res:Loc Key=TagsPlaceholder}"
+                         Text="{Binding TagsText, Mode=TwoWay}" />
+            </Grid>
+
+            <Grid ColumnDefinitions="*,90"
+                  ColumnSpacing="10"
+                  IsVisible="{Binding !IsSerial}">
+              <arc:Input Label="{res:Loc Key=Address}" FontFamily="{DynamicResource TerminalFontFamily}"
+                         Size="Small"
+                         Placeholder="{res:Loc Key=AddressPlaceholder}"
+                         Text="{Binding Address, Mode=TwoWay}"
+                         ErrorMessage="{Binding AddressError}" />
+              <arc:Input Grid.Column="1"
+                         Label="{res:Loc Key=Port}"
+                         FontFamily="{DynamicResource TerminalFontFamily}"
+                         Size="Small"
+                         IsVisible="{Binding ShowPort}"
+                         Text="{Binding PortText, Mode=TwoWay}"
+                         ErrorMessage="{Binding PortError}" />
+            </Grid>
+            <Grid ColumnDefinitions="*,*,Auto"
+                  ColumnSpacing="10"
+                  IsVisible="{Binding IsSerial}">
+              <arc:Input Label="{res:Loc Key=SerialPort}"
+                         FontFamily="{DynamicResource TerminalFontFamily}"
+                         Size="Small"
+                         Placeholder="{res:Loc Key=SerialPortPlaceholder}"
+                         Text="{Binding Address, Mode=TwoWay}"
+                         ErrorMessage="{Binding AddressError}" />
+              <arc:Combobox Grid.Column="1"
+                            MinWidth="0"
+                            Label="{res:Loc Key=SerialPortsAvailable}"
+                            Size="Small"
+                            Placeholder="{Binding SerialPortsPlaceholder}"
+                            IsEnabled="{Binding !SerialPortsReadFailed}"
+                            EmptyText="{res:Loc Key=SerialPortsEmpty}"
+                            ItemsSource="{Binding SerialPortChoices}"
+                            SelectedItem="{Binding SelectedSerialPortChoice, Mode=TwoWay}" />
+              <arc:Button Grid.Column="2"
+                          Variant="Secondary"
+                          Size="Small"
+                          Margin="0,20,0,0"
+                          VerticalAlignment="Top"
+                          Content="{res:Loc Key=SerialRefreshPorts}"
+                          Command="{Binding RefreshSerialPortsCommand}" />
+            </Grid>
+
             <Grid ColumnDefinitions="*,*"
-                  ColumnSpacing="10">
+                  ColumnSpacing="10"
+                  IsVisible="{Binding ShowUsername}">
               <arc:Input Label="{res:Loc Key=Username}" FontFamily="{DynamicResource TerminalFontFamily}"
                          Size="Small"
                          Text="{Binding Username, Mode=TwoWay}"
@@ -627,7 +670,8 @@
               </arc:Select>
             </Grid>
 
-            <Grid ColumnDefinitions="Auto,*">
+            <Grid ColumnDefinitions="Auto,*"
+                  IsVisible="{Binding ShowCredentialOptions}">
               <arc:Select Label="{res:Loc Key=CredentialStrategyLabel}"
                           Size="Small"
                           MinWidth="156"
@@ -678,6 +722,179 @@
                            TextWrapping="Wrap" />
               </StackPanel>
             </Grid>
+
+            <Grid ColumnDefinitions="*,*"
+                  RowDefinitions="Auto,Auto"
+                  ColumnSpacing="10"
+                  RowSpacing="10"
+                  IsVisible="{Binding IsTelnet}">
+              <arc:Input x:Name="TelnetTerminalTypeInput"
+                         Label="{res:Loc Key=TelnetTerminalType}"
+                         FontFamily="{DynamicResource TerminalFontFamily}"
+                         Size="Small"
+                         Text="{Binding TelnetTerminalType, Mode=TwoWay}" />
+              <arc:Select x:Name="TelnetEnterModeSelect"
+                          Grid.Column="1"
+                          Label="{res:Loc Key=TelnetEnterMode}"
+                          Size="Small"
+                          SelectedValue="{Binding TelnetEnterMode, Mode=TwoWay}">
+                <arc:SelectItem Content="CRLF" Value="{x:Static core:TelnetEnterMode.CrLf}" />
+                <arc:SelectItem Content="CR NUL" Value="{x:Static core:TelnetEnterMode.CrNul}" />
+                <arc:SelectItem Content="CR" Value="{x:Static core:TelnetEnterMode.Cr}" />
+              </arc:Select>
+              <arc:Checkbox Grid.Row="1"
+                            Content="{res:Loc Key=TelnetRequestBinary}"
+                            IsChecked="{Binding TelnetRequestBinary, Mode=TwoWay}"
+                            VerticalAlignment="Bottom"
+                            Margin="0,0,0,4" />
+              <arc:Select x:Name="TelnetLocalEchoSelect"
+                          Grid.Row="1"
+                          Grid.Column="1"
+                          Label="{res:Loc Key=TerminalLocalEcho}"
+                          Size="Small"
+                          SelectedValue="{Binding TelnetLocalEcho, Mode=TwoWay}">
+                <arc:SelectItem Content="{res:Loc Key=LocalEchoAuto}"
+                                Value="{x:Static core:TelnetLocalEcho.Auto}" />
+                <arc:SelectItem Content="{res:Loc Key=LocalEchoOn}"
+                                Value="{x:Static core:TelnetLocalEcho.On}" />
+                <arc:SelectItem Content="{res:Loc Key=LocalEchoOff}"
+                                Value="{x:Static core:TelnetLocalEcho.Off}" />
+              </arc:Select>
+            </Grid>
+
+            <StackPanel Spacing="10"
+                        IsVisible="{Binding IsSerial}">
+              <Grid ColumnDefinitions="*,*,*,*"
+                    ColumnSpacing="10">
+                <arc:Input Label="{res:Loc Key=SerialBaudRate}"
+                           Size="Small"
+                           Text="{Binding SerialBaudRateText, Mode=TwoWay}" />
+                <arc:Input Grid.Column="1"
+                           Label="{res:Loc Key=SerialDataBits}"
+                           Size="Small"
+                           Text="{Binding SerialDataBitsText, Mode=TwoWay}" />
+                <arc:Select Grid.Column="2"
+                            MinWidth="0"
+                            Label="{res:Loc Key=SerialStopBits}"
+                            Size="Small"
+                            SelectedValue="{Binding SerialStopBits, Mode=TwoWay}">
+                  <arc:SelectItem Content="1" Value="{x:Static core:SerialStopBits.One}" />
+                  <arc:SelectItem Content="1.5" Value="{x:Static core:SerialStopBits.OnePointFive}" />
+                  <arc:SelectItem Content="2" Value="{x:Static core:SerialStopBits.Two}" />
+                </arc:Select>
+                <arc:Select Grid.Column="3"
+                            MinWidth="0"
+                            Label="{res:Loc Key=SerialParity}"
+                            Size="Small"
+                            SelectedValue="{Binding SerialParity, Mode=TwoWay}">
+                  <arc:SelectItem Content="None" Value="{x:Static core:SerialParity.None}" />
+                  <arc:SelectItem Content="Even" Value="{x:Static core:SerialParity.Even}" />
+                  <arc:SelectItem Content="Odd" Value="{x:Static core:SerialParity.Odd}" />
+                  <arc:SelectItem Content="Mark" Value="{x:Static core:SerialParity.Mark}" />
+                  <arc:SelectItem Content="Space" Value="{x:Static core:SerialParity.Space}" />
+                </arc:Select>
+              </Grid>
+              <Grid ColumnDefinitions="2*,*,*"
+                    ColumnSpacing="10">
+                <arc:Select Label="{res:Loc Key=SerialFlowControl}"
+                            Size="Small"
+                            SelectedValue="{Binding SerialFlowControl, Mode=TwoWay}">
+                  <arc:SelectItem Content="None" Value="{x:Static core:SerialFlowControl.None}" />
+                  <arc:SelectItem Content="RTS/CTS" Value="{x:Static core:SerialFlowControl.RtsCts}" />
+                  <arc:SelectItem Content="XON/XOFF" Value="{x:Static core:SerialFlowControl.XOnXOff}" />
+                  <arc:SelectItem Content="RTS/CTS + XON/XOFF" Value="{x:Static core:SerialFlowControl.Both}" />
+                </arc:Select>
+                <arc:Checkbox Grid.Column="1" Content="DTR"
+                              VerticalAlignment="Bottom" Margin="0,0,0,4"
+                              IsChecked="{Binding SerialDtr, Mode=TwoWay}" />
+                <arc:Checkbox Grid.Column="2" Content="RTS"
+                              VerticalAlignment="Bottom" Margin="0,0,0,4"
+                              IsEnabled="{Binding CanSetSerialRts}"
+                              IsChecked="{Binding SerialRts, Mode=TwoWay}" />
+              </Grid>
+              <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                <arc:Select MinWidth="0"
+                            Label="{res:Loc Key=TerminalEnterMode}"
+                            Size="Small"
+                            SelectedValue="{Binding SerialEnterMode, Mode=TwoWay}">
+                  <arc:SelectItem Content="CR" Value="{x:Static core:SerialEnterMode.Cr}" />
+                  <arc:SelectItem Content="LF" Value="{x:Static core:SerialEnterMode.Lf}" />
+                  <arc:SelectItem Content="CRLF" Value="{x:Static core:SerialEnterMode.CrLf}" />
+                </arc:Select>
+                <arc:Input Grid.Column="1"
+                           Label="{res:Loc Key=SerialTxDelayPerByte}"
+                           Size="Small"
+                           Text="{Binding SerialTxDelayPerByteText, Mode=TwoWay}" />
+                <arc:Input Grid.Column="2"
+                           Label="{res:Loc Key=SerialTxDelayPerLine}"
+                           Size="Small"
+                           Text="{Binding SerialTxDelayPerLineText, Mode=TwoWay}" />
+              </Grid>
+              <Grid ColumnDefinitions="Auto,*,*" ColumnSpacing="10">
+                <arc:Checkbox Content="{res:Loc Key=TerminalLocalEcho}"
+                              IsChecked="{Binding SerialLocalEcho, Mode=TwoWay}" />
+                <arc:Checkbox Grid.Column="1"
+                              Content="{res:Loc Key=SerialImplicitLf}"
+                              IsChecked="{Binding SerialImplicitLf, Mode=TwoWay}" />
+                <arc:Checkbox Grid.Column="2"
+                              Content="{res:Loc Key=SerialImplicitCr}"
+                              IsChecked="{Binding SerialImplicitCr, Mode=TwoWay}" />
+              </Grid>
+            </StackPanel>
+
+            <StackPanel Spacing="10"
+                        IsVisible="{Binding IsVnc}">
+              <Grid ColumnDefinitions="*,*"
+                    ColumnSpacing="10">
+                <arc:Select x:Name="VncSecuritySelect"
+                            Label="{res:Loc Key=VncSecurity}"
+                            Size="Small"
+                            SelectedValue="{Binding VncSecurity, Mode=TwoWay}">
+                  <arc:SelectItem Content="{res:Loc Key=VncSecurityAuto}"
+                                  Value="{x:Static core:VncSecurityMode.Auto}" />
+                  <arc:SelectItem Content="None" Value="{x:Static core:VncSecurityMode.None}" />
+                  <arc:SelectItem Content="VNC" Value="{x:Static core:VncSecurityMode.VncAuthentication}" />
+                  <arc:SelectItem Content="VeNCrypt" Value="{x:Static core:VncSecurityMode.VeNCrypt}" />
+                  <arc:SelectItem Content="Apple Remote Desktop"
+                                  Value="{x:Static core:VncSecurityMode.AppleRemoteDesktop}" />
+                </arc:Select>
+                <arc:Select x:Name="VncEncodingSelect"
+                            Grid.Column="1"
+                            Label="{res:Loc Key=VncEncoding}"
+                            Size="Small"
+                            SelectedValue="{Binding VncEncoding, Mode=TwoWay}">
+                  <arc:SelectItem Content="{res:Loc Key=VncEncodingAuto}"
+                                  Value="{x:Static core:VncEncodingPreference.Auto}" />
+                  <arc:SelectItem Content="Tight" Value="{x:Static core:VncEncodingPreference.Tight}" />
+                  <arc:SelectItem Content="ZRLE" Value="{x:Static core:VncEncodingPreference.Zrle}" />
+                  <arc:SelectItem Content="Hextile" Value="{x:Static core:VncEncodingPreference.Hextile}" />
+                  <arc:SelectItem Content="Raw" Value="{x:Static core:VncEncodingPreference.Raw}" />
+                </arc:Select>
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto,Auto"
+                    ColumnSpacing="12">
+                <arc:Input x:Name="VncCompressionInput"
+                           Label="{res:Loc Key=VncCompressionLevel}"
+                           Size="Small"
+                           Text="{Binding VncCompressionLevelText, Mode=TwoWay}" />
+                <arc:Checkbox Grid.Column="1"
+                              Content="{res:Loc Key=VncShared}"
+                              IsChecked="{Binding VncShared, Mode=TwoWay}"
+                              VerticalAlignment="Bottom"
+                              Margin="0,0,0,4" />
+                <arc:Checkbox Grid.Column="2"
+                              Content="{res:Loc Key=VncTextClipboard}"
+                              IsChecked="{Binding VncTextClipboardEnabled, Mode=TwoWay}"
+                              VerticalAlignment="Bottom"
+                              Margin="0,0,0,4" />
+              </Grid>
+            </StackPanel>
+
+            <TextBlock Text="{Binding OptionsError}"
+                       IsVisible="{Binding HasOptionsError}"
+                       Foreground="{DynamicResource Amber}"
+                       FontSize="{DynamicResource UiFontSize12}"
+                       TextWrapping="Wrap" />
           </StackPanel>
         </DataTemplate>
       </ContentControl.ContentTemplate>

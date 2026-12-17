@@ -704,6 +704,7 @@ public sealed class HostImportUiTests
             finally
             {
                 window.Close();
+                await workspace.DisposeAsync();
             }
         });
     }

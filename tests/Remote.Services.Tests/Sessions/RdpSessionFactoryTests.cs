@@ -1040,5 +1040,10 @@ public sealed class RdpSessionFactoryTests
             EventLogQuery query,
             CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<EventLogEntry>>([]);
+
+        public Task<int> DeleteBeforeAsync(
+            DateTimeOffset cutoffUtc,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(0);
     }
 }

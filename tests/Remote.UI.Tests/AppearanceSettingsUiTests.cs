@@ -11,6 +11,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Remote.Core.Connections;
+using Remote.Core.Events;
 using Remote.Core.Hosts;
 using Remote.Core.Security;
 using Remote.Data.Hosts;
@@ -122,6 +123,8 @@ public sealed class AppearanceSettingsUiTests
         Assert.IsNull(preferences.TerminalFontFamily);
         Assert.AreEqual(AppearancePreferences.DefaultUiFontSize, preferences.UiFontSize);
         Assert.AreEqual(AppearancePreferences.DefaultTerminalFontSize, preferences.TerminalFontSize);
+        Assert.AreEqual(AppearancePreferences.DefaultLogRetentionDays, preferences.LogRetentionDays);
+        Assert.AreEqual(7, preferences.LogRetentionDays);
     }
 
     [TestMethod]
@@ -854,6 +857,34 @@ public sealed class AppearanceSettingsUiTests
 
         Assert.ThrowsExactly<InvalidDataException>(
             () => store.Load(AppearanceTheme.Light));
+
+        File.WriteAllText(
+            AppearancePath,
+            """
+            {
+              "version": 1,
+              "theme": "light",
+              "transparency": null,
+              "logRetentionDays": 0
+            }
+            """);
+
+        Assert.ThrowsExactly<InvalidDataException>(
+            () => store.Load(AppearanceTheme.Light));
+
+        File.WriteAllText(
+            AppearancePath,
+            """
+            {
+              "version": 1,
+              "theme": "light",
+              "transparency": null,
+              "logRetentionDays": 3651
+            }
+            """);
+
+        Assert.ThrowsExactly<InvalidDataException>(
+            () => store.Load(AppearanceTheme.Light));
     }
 
     [TestMethod]
@@ -887,6 +918,91 @@ public sealed class AppearanceSettingsUiTests
             StringAssert.Contains(
                 json,
                 "\"uiLanguage\": \"zh-Hans\"");
+        });
+    }
+
+    [TestMethod]
+    public Task LogRetention_DefaultsToSevenAndSavePurgesConfiguredDays()
+    {
+        return UiTestRunner.RunAsync(async () =>
+        {
+            Palette.Apply(dark: false);
+            var store = new AppearanceSettingsStore(AppearancePath);
+            var purgeDays = new List<int>();
+            var viewModel = new AppearanceSettingsViewModel(
+                store,
+                new RecordingEventLogService(purgeDays));
+            viewModel.BeginEdit();
+            var view = new SettingsView { DataContext = viewModel };
+            var window = new ArcWindow
+            {
+                Width = 900,
+                Height = 800,
+                Content = view
+            };
+            Palette.AttachWindow(window);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var field = view.FindControl<NumberField>(
+                    "LogRetentionDaysField")!;
+                Assert.AreEqual(7m, field.Value);
+                Assert.AreEqual(1m, field.Minimum);
+                Assert.AreEqual(3650m, field.Maximum);
+                Assert.AreEqual(7m, viewModel.LogRetentionDays);
+
+                await viewModel.PurgeExpiredLogsAsync();
+                field.Value = 30m;
+                Dispatcher.UIThread.RunJobs();
+                Assert.AreEqual(30m, viewModel.LogRetentionDays);
+
+                await viewModel.SaveCommand.ExecuteAsync(null);
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.IsFalse(viewModel.HasError, viewModel.ErrorMessage);
+                Assert.AreEqual(
+                    30,
+                    store.Load(AppearanceTheme.Light).LogRetentionDays);
+                CollectionAssert.AreEqual(new[] { 7, 30 }, purgeDays);
+
+                viewModel.LogRetentionDays = 60m;
+                viewModel.CancelCommand.Execute(null);
+                Dispatcher.UIThread.RunJobs();
+                Assert.AreEqual(30m, field.Value);
+            }
+            finally
+            {
+                window.Close();
+                Palette.Apply(dark: false);
+            }
+        });
+    }
+
+    [TestMethod]
+    public Task LogRetention_CleanupFailureIsReportedWithoutRejectingSave()
+    {
+        return UiTestRunner.RunAsync(async () =>
+        {
+            Palette.Apply(dark: false);
+            Strings.UseCulture(CultureInfo.GetCultureInfo("en"));
+            var store = new AppearanceSettingsStore(AppearancePath);
+            var viewModel = new AppearanceSettingsViewModel(
+                store,
+                new RecordingEventLogService([], failPurge: true));
+            viewModel.BeginEdit();
+            viewModel.LogRetentionDays = 14m;
+
+            await viewModel.SaveCommand.ExecuteAsync(null);
+
+            Assert.IsTrue(viewModel.HasError);
+            Assert.AreEqual(
+                Strings.Get("SettingsLogRetentionCleanupFailed"),
+                viewModel.ErrorMessage);
+            Assert.AreEqual(
+                14,
+                store.Load(AppearanceTheme.Light).LogRetentionDays);
+            Assert.IsFalse(viewModel.HasChanges);
         });
     }
 
@@ -1370,6 +1486,9 @@ public sealed class AppearanceSettingsUiTests
                 Assert.AreEqual(
                     dark ? "dark" : "light",
                     themeChoices.SelectedValue);
+                Assert.IsTrue(themeChoices.MinColumnWidth >= 160d);
+                AssertLabelFits(themeChoices, "浅色");
+                AssertLabelFits(themeChoices, "深色");
                 Assert.AreEqual(
                     Palette.DefaultWindowTransparency,
                     appearance.Transparency,
@@ -1429,6 +1548,8 @@ public sealed class AppearanceSettingsUiTests
                 Dispatcher.UIThread.RunJobs();
                 Assert.IsTrue(settingsView.IsEffectivelyVisible);
                 Assert.IsTrue(themeChoices.IsEffectivelyVisible);
+                AssertLabelFits(themeChoices, "浅色");
+                AssertLabelFits(themeChoices, "深色");
                 Assert.IsTrue(slider.IsEffectivelyVisible);
                 CaptureScreenshot(
                     window,
@@ -1453,6 +1574,8 @@ public sealed class AppearanceSettingsUiTests
                 Assert.AreEqual(
                     "en",
                     languageChoices.SelectedValue);
+                AssertLabelFits(themeChoices, "Light");
+                AssertLabelFits(themeChoices, "Dark");
                 Assert.AreSame(session, workspace.Sessions.Single());
                 Assert.AreEqual(
                     sessionId,
@@ -1497,6 +1620,49 @@ public sealed class AppearanceSettingsUiTests
 
     private string AppearancePath =>
         Path.Combine(_testDirectory, "appearance.json");
+
+    private sealed class RecordingEventLogService(
+        List<int> purgeDays,
+        bool failPurge = false) : IEventLogService
+    {
+        public event EventHandler<EventLogWriteFailedEventArgs>? WriteFailed
+        {
+            add { }
+            remove { }
+        }
+
+        public Task<IReadOnlyList<EventLogEntry>> QueryAsync(
+            EventLogQuery query,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<IReadOnlyList<EventLogEntry>>([]);
+        }
+
+        public ValueTask<EventLogWriteResult> RecordAsync(
+            EventLogDraft draft,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult(EventLogWriteResult.Recorded);
+        }
+
+        public Task<int> PurgeExpiredAsync(
+            int retentionDays,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            purgeDays.Add(retentionDays);
+            if (failPurge)
+            {
+                throw new EventLogException(
+                    EventLogError.StorageUnavailable,
+                    "Event log cleanup failed.");
+            }
+
+            return Task.FromResult(0);
+        }
+    }
 
     private static Color ResourceColor(string key)
     {
@@ -1565,6 +1731,34 @@ public sealed class AppearanceSettingsUiTests
             .Any(block =>
                 block.IsEffectivelyVisible &&
                 block.Text == text);
+    }
+
+    private static void AssertLabelFits(Visual root, string label)
+    {
+        var blocks = root.GetVisualDescendants()
+            .OfType<TextBlock>()
+            .Where(block =>
+                block.IsEffectivelyVisible &&
+                block.Text == label)
+            .ToArray();
+        Assert.IsTrue(blocks.Length > 0, $"The label '{label}' is missing.");
+        foreach (var block in blocks)
+        {
+            var typeface = new Typeface(
+                block.FontFamily,
+                block.FontStyle,
+                block.FontWeight);
+            var required = new FormattedText(
+                label,
+                CultureInfo.CurrentUICulture,
+                FlowDirection.LeftToRight,
+                typeface,
+                block.FontSize,
+                block.Foreground ?? Brushes.Black).Width;
+            Assert.IsTrue(
+                block.Bounds.Width + 0.5 >= required,
+                $"The label '{label}' is clipped to {block.Bounds.Width:0.##}px, but needs {required:0.##}px.");
+        }
     }
 
     private static int FindRowContaining(FrameSnapshot snapshot, string text)

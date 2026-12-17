@@ -66,11 +66,11 @@
                         ToolTip.Tip="{Binding TabAccessibleName}">
               <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Terminal}"
                             Size="14"
-                            IsVisible="{Binding IsSsh}"
+                            IsVisible="{Binding ShowsTerminalIcon}"
                             Foreground="{DynamicResource Muted}" />
               <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Monitor}"
                             Size="14"
-                            IsVisible="{Binding IsRdp}"
+                            IsVisible="{Binding ShowsGraphicIcon}"
                             Foreground="{DynamicResource Muted}" />
               <TextBlock Text="{Binding TabTitle}"
                          FontSize="{DynamicResource UiFontSize12}"
@@ -302,6 +302,50 @@
             </arc:DropdownMenu>
           </StackPanel>
 
+          <StackPanel x:Name="TerminalTitleTools"
+                      Orientation="Horizontal"
+                      Spacing="2"
+                      VerticalAlignment="Center"
+                      IsVisible="{Binding IsTerminalSessionVisible}">
+            <arc:Button x:Name="TerminalDisconnectButton"
+                        Variant="Ghost"
+                        Size="Small"
+                        Width="32"
+                        Height="32"
+                        MinWidth="0"
+                        MinHeight="0"
+                        Padding="0"
+                        IsEnabled="{Binding SelectedTerminalSession.CanDisconnect}"
+                        Command="{Binding SelectedTerminalSession.DisconnectCommand}"
+                        ToolTip.ShowOnDisabled="True"
+                        AutomationProperties.Name="{res:Loc Key=SessionDisconnectAction}"
+                        ToolTip.Tip="{res:Loc Key=SessionDisconnectAction}">
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.X}" Size="15" />
+            </arc:Button>
+          </StackPanel>
+
+          <StackPanel x:Name="VncTitleTools"
+                      Orientation="Horizontal"
+                      Spacing="2"
+                      VerticalAlignment="Center"
+                      IsVisible="{Binding IsVncSessionVisible}">
+            <arc:Button x:Name="VncDisconnectButton"
+                        Variant="Ghost"
+                        Size="Small"
+                        Width="32"
+                        Height="32"
+                        MinWidth="0"
+                        MinHeight="0"
+                        Padding="0"
+                        IsEnabled="{Binding SelectedVncSession.CanDisconnect}"
+                        Command="{Binding SelectedVncSession.DisconnectCommand}"
+                        ToolTip.ShowOnDisabled="True"
+                        AutomationProperties.Name="{res:Loc Key=SessionDisconnectAction}"
+                        ToolTip.Tip="{res:Loc Key=SessionDisconnectAction}">
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.X}" Size="15" />
+            </arc:Button>
+          </StackPanel>
+
           <arc:Button x:Name="SftpTransfersButton"
                       Classes.expanded="{Binding #TransfersPopover.IsOpen}"
                       Variant="Ghost"
@@ -486,6 +530,12 @@
         <Grid IsVisible="{Binding IsRdpSessionVisible}">
           <sessions:RdpSessionView x:Name="RdpSessionHost"
                                    DataContext="{Binding SelectedRdpSession}" />
+        </Grid>
+        <Grid IsVisible="{Binding IsTerminalSessionVisible}">
+          <Border x:Name="TerminalSessionHost" DataContext="{Binding SelectedTerminalSession}" />
+        </Grid>
+        <Grid IsVisible="{Binding IsVncSessionVisible}">
+          <Border x:Name="VncSessionHost" DataContext="{Binding SelectedVncSession}" />
         </Grid>
         <Border x:Name="SftpHost" IsVisible="{Binding IsSftpVisible}" />
         <Border x:Name="LogsHost" IsVisible="{Binding IsLogsVisible}" />

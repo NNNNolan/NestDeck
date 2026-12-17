@@ -162,7 +162,7 @@ public sealed partial class QuickLauncherViewModel : LocalizedObservableObject
 
         if (!SelectedResult.CanOpen)
         {
-            SetNotice(new LocalizedMessage("RdpUnavailable"));
+            SetNotice(new LocalizedMessage("SessionProtocolUnavailable"));
             return;
         }
 

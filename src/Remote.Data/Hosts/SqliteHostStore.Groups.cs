@@ -306,7 +306,7 @@ public sealed partial class SqliteHostStore
         command.CommandText = """
             SELECT Id, Name, Address, Port, Username, Protocol, GroupPath, Tags,
                    Notes, IsPinned, LastConnectedUtc, Revision, CredentialReference, PrivateKeyReference,
-                   CredentialStrategy, SshOptions, RdpOptions
+                   CredentialStrategy, SshOptions, RdpOptions, TelnetOptions, SerialOptions, VncOptions
             FROM HostProfiles
             WHERE Id = $id;
             """;

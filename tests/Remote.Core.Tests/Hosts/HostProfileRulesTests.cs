@@ -52,8 +52,91 @@ public sealed class HostProfileRulesTests
             .ToHashSet(StringComparer.Ordinal)
             .ToArray();
         CollectionAssert.IsSubsetOf(
-            new[] { "id", "name", "address", "username", "protocol", "port", "revision" },
+            new[] { "id", "name", "address", "protocol", "port", "revision" },
             fields);
+    }
+
+    [TestMethod]
+    public void NormalizeOrThrow_RequiresUsernameOnlyForSshAndRdp()
+    {
+        var ssh = CreateHost() with { Username = string.Empty };
+        var sshError = Assert.Throws<HostValidationException>(
+            () => HostProfileRules.NormalizeOrThrow(ssh));
+        CollectionAssert.Contains(
+            sshError.Errors.Select(error => error.Field).ToArray(),
+            "username");
+
+        var rdp = CreateHost() with
+        {
+            Protocol = ConnectionProtocol.Rdp,
+            Port = 3389,
+            Username = string.Empty
+        };
+        var rdpError = Assert.Throws<HostValidationException>(
+            () => HostProfileRules.NormalizeOrThrow(rdp));
+        CollectionAssert.Contains(
+            rdpError.Errors.Select(error => error.Field).ToArray(),
+            "username");
+
+        var optionalUsernameHosts = new[]
+        {
+            CreateHost() with
+            {
+                Protocol = ConnectionProtocol.Telnet,
+                Port = 23,
+                Username = string.Empty
+            },
+            CreateHost() with
+            {
+                Protocol = ConnectionProtocol.Serial,
+                Port = 1,
+                Address = "COM3",
+                Username = string.Empty
+            },
+            CreateHost() with
+            {
+                Protocol = ConnectionProtocol.Vnc,
+                Port = 5900,
+                Username = string.Empty
+            }
+        };
+        foreach (var host in optionalUsernameHosts)
+        {
+            var normalized = HostProfileRules.NormalizeOrThrow(host);
+            Assert.AreEqual(string.Empty, normalized.Username);
+        }
+    }
+
+    [TestMethod]
+    public void NormalizeOrThrow_TelnetTerminalTypeAcceptsPrintableAsciiAndDefaultsWhenEmpty()
+    {
+        var name = new string('x', 37) + " ~!";
+        var host = CreateHost() with
+        {
+            Protocol = ConnectionProtocol.Telnet,
+            Port = 23,
+            TelnetOptions = new TelnetOptions { TerminalType = $"  {name}  " }
+        };
+        Assert.AreEqual(name, HostProfileRules.NormalizeOrThrow(host).TelnetOptions.TerminalType);
+        var blank = host with { TelnetOptions = new TelnetOptions { TerminalType = "  " } };
+        Assert.AreEqual("xterm-256color", HostProfileRules.NormalizeOrThrow(blank).TelnetOptions.TerminalType);
+    }
+
+    [TestMethod]
+    [DataRow("12345678901234567890123456789012345678901", "too-long")]
+    [DataRow("xterm终端", "invalid-character")]
+    [DataRow("xterm\u007f256", "invalid-character")]
+    [DataRow("xterm\t256", "invalid-character")]
+    public void NormalizeOrThrow_RejectsInvalidTelnetTerminalType(string terminalType, string code)
+    {
+        var host = CreateHost() with
+        {
+            Protocol = ConnectionProtocol.Telnet,
+            Port = 23,
+            TelnetOptions = new TelnetOptions { TerminalType = terminalType }
+        };
+        var error = Assert.Throws<HostValidationException>(() => HostProfileRules.NormalizeOrThrow(host));
+        Assert.AreEqual(code, error.Errors.Single(e => e.Field == "telnetTerminalType").Code);
     }
 
     [TestMethod]

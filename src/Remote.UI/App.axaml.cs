@@ -81,6 +81,7 @@ public sealed partial class App : Application
                     Dispatcher.UIThread.Post(mainWindow.ShowQuickLauncher);
                 launcherHotkey.ApplySaved(appearance.LauncherShortcutText);
                 trayIcon.Start();
+                _ = appearance.PurgeExpiredLogsAsync();
                 if (StartHidden)
                 {
                     trayIcon.HideOnStartup();

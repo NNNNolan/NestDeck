@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Remote.Core.AI;
 using Remote.Core.Events;
 using Remote.Core.Hosts;
 using Remote.Core.Importing;
@@ -208,7 +209,7 @@ public sealed class SqliteHostStoreTests : IDisposable
         command.CommandText = "SELECT Version FROM SchemaMetadata WHERE Component = 'hosts';";
         var version = Convert.ToInt32(await command.ExecuteScalarAsync());
 
-        Assert.AreEqual(11, version);
+        Assert.AreEqual(13, version);
 
         using var tableCommand = connection.CreateCommand();
         tableCommand.CommandText = """
@@ -251,7 +252,7 @@ public sealed class SqliteHostStoreTests : IDisposable
         Assert.AreEqual(string.Empty, host.SshOptions.SftpStartupPath);
         Assert.AreEqual(RdpGatewayMode.Direct, host.RdpOptions.GatewayMode);
         Assert.IsTrue(host.RdpOptions.TextClipboardEnabled);
-        Assert.AreEqual(11, await ReadSchemaVersionAsync());
+        Assert.AreEqual(13, await ReadSchemaVersionAsync());
         Assert.IsTrue(await TableExistsAsync("PendingSecretCleanups"));
         Assert.IsTrue(await TableExistsAsync("ImportSourceBindings"));
         Assert.IsTrue(await TableExistsAsync("EventLog"));
@@ -273,7 +274,7 @@ public sealed class SqliteHostStoreTests : IDisposable
 
         Assert.AreEqual(1, hosts.Count);
         Assert.AreEqual(legacyId, hosts[0].Id);
-        Assert.AreEqual(11, await ReadSchemaVersionAsync());
+        Assert.AreEqual(13, await ReadSchemaVersionAsync());
         Assert.IsTrue(await TableExistsAsync("PendingSecretCleanups"));
         Assert.IsTrue(await TableExistsAsync("ImportSourceBindings"));
         Assert.IsTrue(await TableExistsAsync("EventLog"));
@@ -292,7 +293,7 @@ public sealed class SqliteHostStoreTests : IDisposable
         Assert.AreEqual(1, catalog.Hosts.Count);
         Assert.AreEqual(legacyId, catalog.Hosts[0].Id);
         Assert.AreEqual(0, catalog.SourceBindings.Count);
-        Assert.AreEqual(11, await ReadSchemaVersionAsync());
+        Assert.AreEqual(13, await ReadSchemaVersionAsync());
         Assert.IsTrue(await TableExistsAsync("PendingSecretCleanups"));
         Assert.IsTrue(await TableExistsAsync("ImportSourceBindings"));
         Assert.IsTrue(await TableExistsAsync("EventLog"));
@@ -339,7 +340,7 @@ public sealed class SqliteHostStoreTests : IDisposable
         Assert.AreEqual(ImportFormat.OneRemoteJson, catalog.SourceBindings[0].Source.Format);
         Assert.AreEqual("legacy-record", catalog.SourceBindings[0].Source.RecordId);
         Assert.AreEqual(legacyId, catalog.SourceBindings[0].HostId);
-        Assert.AreEqual(11, await ReadSchemaVersionAsync());
+        Assert.AreEqual(13, await ReadSchemaVersionAsync());
         Assert.IsTrue(await TableExistsAsync("EventLog"));
         Assert.IsTrue(await TableExistsAsync("AiHistory"));
         Assert.IsTrue(await TableExistsAsync("AiHistoryMessages"));
@@ -361,7 +362,7 @@ public sealed class SqliteHostStoreTests : IDisposable
         Assert.AreEqual(1, hosts.Count);
         Assert.AreEqual(legacyId, hosts[0].Id);
         Assert.AreEqual("Version five", hosts[0].Name);
-        Assert.AreEqual(11, await ReadSchemaVersionAsync());
+        Assert.AreEqual(13, await ReadSchemaVersionAsync());
         Assert.AreEqual(1, events.Count);
         Assert.AreEqual(EventProtocol.Ssh, events[0].Protocol);
         Assert.AreEqual(EventCategory.Connection, events[0].Category);
@@ -395,8 +396,124 @@ public sealed class SqliteHostStoreTests : IDisposable
             new[] { "Team", "Team/Production" },
             (await _store.ListGroupsAsync()).ToArray());
         Assert.AreEqual("Team/Production", (await _store.ListAsync()).Single().GroupPath);
-        Assert.AreEqual(11, await ReadSchemaVersionAsync());
+        Assert.AreEqual(13, await ReadSchemaVersionAsync());
         Assert.IsTrue(await TableExistsAsync("HostGroups"));
+    }
+
+    [TestMethod]
+    public async Task Initialization_MigratesVersion12ProtocolConstraintsAndPreservesHistory()
+    {
+        var hostId = Guid.NewGuid();
+        var conversationId = Guid.NewGuid();
+        var sessionId = Guid.NewGuid();
+        var actionId = Guid.NewGuid();
+        var paneId = Guid.NewGuid();
+        const long oldEventId = 41;
+        await CreateVersion12DatabaseAsync(
+            hostId,
+            conversationId,
+            sessionId,
+            oldEventId,
+            actionId,
+            paneId);
+
+        _ = await _store.ListAsync();
+
+        Assert.AreEqual(13, await ReadSchemaVersionAsync());
+        var events = await _store.QueryAsync(new EventLogQuery
+        {
+            FromUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
+            ToUtcExclusive = new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero),
+        });
+        Assert.AreEqual(1, events.Count);
+        Assert.AreEqual(oldEventId, events[0].Id);
+        Assert.AreEqual(EventProtocol.Ssh, events[0].Protocol);
+        Assert.AreEqual(hostId, events[0].HostId);
+
+        var addedEvent = await _store.AddAsync(
+            new EventLogDraft
+            {
+                Protocol = EventProtocol.Vnc,
+                Category = EventCategory.Connection,
+                Stage = EventStage.Succeeded,
+                HostId = hostId,
+                SessionId = sessionId,
+            },
+            new DateTimeOffset(2026, 7, 1, 0, 0, 0, TimeSpan.Zero));
+        Assert.IsGreaterThan(oldEventId, addedEvent.Id);
+
+        IAiHistoryStore history = _store;
+        var migrated = await history.GetAsync(conversationId);
+        Assert.IsNotNull(migrated);
+        Assert.AreEqual<ConnectionProtocol?>(
+            ConnectionProtocol.Rdp,
+            migrated.Summary.Protocol);
+        Assert.AreEqual("Legacy AI", migrated.Summary.Title);
+        Assert.AreEqual("legacy prompt", migrated.Messages.Single().Content);
+        Assert.AreEqual(actionId, migrated.SshActions.Single().Id);
+        Assert.AreEqual("permission-hash", migrated.SshPermissionHashes.Single());
+
+        var vncConversationId = Guid.NewGuid();
+        var writeStatus = await history.UpsertAsync(new AiHistoryTranscript(
+            new AiHistorySummary(
+                vncConversationId,
+                sessionId,
+                hostId,
+                ConnectionProtocol.Vnc,
+                "VNC session",
+                new DateTimeOffset(2026, 8, 1, 0, 0, 0, TimeSpan.Zero)),
+            [new AiMessage(AiRole.User, "show desktop")]));
+        Assert.AreEqual(AiHistoryWriteStatus.Saved, writeStatus);
+        var vncHistory = await history.GetAsync(vncConversationId);
+        Assert.IsNotNull(vncHistory);
+        Assert.AreEqual(ConnectionProtocol.Vnc, vncHistory.Summary.Protocol);
+
+        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = _databasePath,
+            ForeignKeys = true,
+        }.ToString());
+        await connection.OpenAsync();
+        using (var indexCommand = connection.CreateCommand())
+        {
+            indexCommand.CommandText = """
+                SELECT COUNT(*)
+                FROM sqlite_master
+                WHERE type = 'index'
+                  AND name IN (
+                      'IX_EventLog_OccurredUtc_Protocol',
+                      'IX_EventLog_HostId_OccurredUtc',
+                      'IX_AiHistory_Active_LastActivity',
+                      'IX_AiHistory_Session_LastActivity');
+                """;
+            Assert.AreEqual(4, Convert.ToInt32(await indexCommand.ExecuteScalarAsync()));
+        }
+
+        using (var foreignKeyCommand = connection.CreateCommand())
+        {
+            foreignKeyCommand.CommandText = "PRAGMA foreign_key_check;";
+            await using var reader = await foreignKeyCommand.ExecuteReaderAsync();
+            Assert.IsFalse(await reader.ReadAsync());
+        }
+
+        using (var deleteCommand = connection.CreateCommand())
+        {
+            deleteCommand.CommandText = """
+                DELETE FROM AiHistory WHERE ConversationId = $conversationId;
+                SELECT
+                    (SELECT COUNT(*) FROM AiHistoryMessages WHERE ConversationId = $conversationId),
+                    (SELECT COUNT(*) FROM AiHistorySshActions WHERE ConversationId = $conversationId),
+                    (SELECT COUNT(*) FROM AiHistorySshPermissions WHERE ConversationId = $conversationId);
+                """;
+            deleteCommand.Parameters.AddWithValue(
+                "$conversationId",
+                conversationId.ToString("D"));
+            await using var reader = await deleteCommand.ExecuteReaderAsync();
+            Assert.IsTrue(await reader.ReadAsync());
+            Assert.AreEqual(0, reader.GetInt32(0));
+            Assert.AreEqual(0, reader.GetInt32(1));
+            Assert.AreEqual(0, reader.GetInt32(2));
+        }
     }
 
     [TestMethod]
@@ -1591,6 +1708,106 @@ public sealed class SqliteHostStoreTests : IDisposable
         command.Parameters.AddWithValue(
             "$occurredUtcTicks",
             new DateTimeOffset(2026, 6, 7, 8, 9, 10, TimeSpan.Zero).UtcTicks);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private async Task CreateVersion12DatabaseAsync(
+        Guid hostId,
+        Guid conversationId,
+        Guid sessionId,
+        long eventId,
+        Guid actionId,
+        Guid paneId)
+    {
+        using (var seedStore = new SqliteHostStore(_databasePath))
+        {
+            _ = await seedStore.ListAsync();
+        }
+
+        await using var connection = new SqliteConnection($"Data Source={_databasePath}");
+        await connection.OpenAsync();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            PRAGMA foreign_keys = OFF;
+            UPDATE SchemaMetadata SET Version = 12 WHERE Component = 'hosts';
+
+            DROP TABLE EventLog;
+            CREATE TABLE EventLog (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                OccurredUtcTicks INTEGER NOT NULL,
+                Protocol INTEGER NOT NULL CHECK (Protocol IN (1, 2, 3)),
+                Category INTEGER NOT NULL CHECK (Category IN (1, 2, 3, 4, 5, 6)),
+                Stage INTEGER NOT NULL CHECK (Stage IN (1, 2, 3, 4, 5)),
+                FailureReason INTEGER NULL
+                    CHECK (FailureReason IS NULL OR FailureReason BETWEEN 1 AND 10),
+                HostId TEXT NULL,
+                SessionId TEXT NULL,
+                TaskId TEXT NULL
+            );
+            CREATE INDEX IX_EventLog_OccurredUtc_Protocol
+            ON EventLog (OccurredUtcTicks DESC, Protocol, Id DESC);
+            CREATE INDEX IX_EventLog_HostId_OccurredUtc
+            ON EventLog (HostId, OccurredUtcTicks DESC, Id DESC);
+            INSERT INTO EventLog (
+                Id, OccurredUtcTicks, Protocol, Category, Stage, FailureReason,
+                HostId, SessionId, TaskId)
+            VALUES (
+                $eventId, $eventTicks, 1, 1, 1, NULL,
+                $hostId, NULL, NULL);
+
+            DROP TABLE AiHistory;
+            CREATE TABLE AiHistory (
+                ConversationId TEXT NOT NULL PRIMARY KEY,
+                SessionId TEXT NULL,
+                HostId TEXT NULL,
+                Protocol INTEGER NULL CHECK (Protocol IS NULL OR Protocol IN (1, 2)),
+                Title TEXT NOT NULL,
+                LastActivityUtcTicks INTEGER NOT NULL,
+                IsDeleted INTEGER NOT NULL DEFAULT 0 CHECK (IsDeleted IN (0, 1))
+            );
+            CREATE INDEX IX_AiHistory_Active_LastActivity
+            ON AiHistory (LastActivityUtcTicks DESC, ConversationId ASC)
+            WHERE IsDeleted = 0;
+            CREATE INDEX IX_AiHistory_Session_LastActivity
+            ON AiHistory (SessionId, LastActivityUtcTicks DESC, ConversationId ASC)
+            WHERE IsDeleted = 0;
+            INSERT INTO AiHistory (
+                ConversationId, SessionId, HostId, Protocol, Title,
+                LastActivityUtcTicks, IsDeleted)
+            VALUES (
+                $conversationId, $sessionId, $hostId, 2, 'Legacy AI',
+                $historyTicks, 0);
+            INSERT INTO AiHistoryMessages (
+                ConversationId, Sequence, Role, Content)
+            VALUES ($conversationId, 0, 0, 'legacy prompt');
+            INSERT INTO AiHistorySshActions (
+                ConversationId, Sequence, Id, MessageSequence, Kind, ToolTarget,
+                TargetIdentity, Label, Input, SessionId, HostId, Generation,
+                PaneId, Host, Account, WorkingDirectory, Name, Command,
+                TimeoutSeconds, Purpose, Impact, CreatedAtUtcTicks, Status,
+                Summary, Output, CanUseResult)
+            VALUES (
+                $conversationId, 0, $actionId, 0, 0, 'ssh',
+                'legacy-target', 'Legacy action', '{}', $sessionId, $hostId, 1,
+                $paneId, 'legacy.example.com', 'operator', '/srv', NULL, NULL,
+                NULL, NULL, 'read-only', $historyTicks, 0,
+                'Legacy summary', NULL, 1);
+            INSERT INTO AiHistorySshPermissions (
+                ConversationId, PermissionHash)
+            VALUES ($conversationId, 'permission-hash');
+            """;
+        command.Parameters.AddWithValue("$eventId", eventId);
+        command.Parameters.AddWithValue(
+            "$eventTicks",
+            new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero).UtcTicks);
+        command.Parameters.AddWithValue(
+            "$historyTicks",
+            new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero).UtcTicks);
+        command.Parameters.AddWithValue("$hostId", hostId.ToString("D"));
+        command.Parameters.AddWithValue("$sessionId", sessionId.ToString("D"));
+        command.Parameters.AddWithValue("$conversationId", conversationId.ToString("D"));
+        command.Parameters.AddWithValue("$actionId", actionId.ToString("D"));
+        command.Parameters.AddWithValue("$paneId", paneId.ToString("D"));
         await command.ExecuteNonQueryAsync();
     }
 

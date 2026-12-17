@@ -4,7 +4,10 @@ namespace Remote.Core.Hosts;
 
 public static class HostProfileRules
 {
+    public const int MaxTelnetTerminalTypeLength = 40;
+
     private const int MaxPrivateKeyPassphraseReferenceLength = 4096;
+    private const int MaxSerialBaudRate = 4_000_000;
 
     public static int GetDefaultPort(ConnectionProtocol protocol)
     {
@@ -12,6 +15,9 @@ public static class HostProfileRules
         {
             ConnectionProtocol.Ssh => 22,
             ConnectionProtocol.Rdp => 3389,
+            ConnectionProtocol.Telnet => 23,
+            ConnectionProtocol.Serial => 1,
+            ConnectionProtocol.Vnc => 5900,
             _ => throw new ArgumentOutOfRangeException(nameof(protocol), protocol, "Unsupported connection protocol.")
         };
     }
@@ -19,10 +25,17 @@ public static class HostProfileRules
     public static string FormatEndpoint(HostProfile host)
     {
         ArgumentNullException.ThrowIfNull(host);
+        if (host.Protocol == ConnectionProtocol.Serial)
+        {
+            return host.Address;
+        }
+
         var address = host.Address.Contains(':') && !host.Address.StartsWith('[')
             ? $"[{host.Address}]"
             : host.Address;
-        var endpoint = string.IsNullOrWhiteSpace(host.Username) ? address : $"{host.Username}@{address}";
+        var endpoint = host.Protocol == ConnectionProtocol.Telnet || string.IsNullOrWhiteSpace(host.Username)
+            ? address
+            : $"{host.Username}@{address}";
         return host.Port == 0 || host.Port == GetDefaultPort(host.Protocol)
             ? endpoint
             : $"{endpoint}:{host.Port}";
@@ -35,7 +48,20 @@ public static class HostProfileRules
         var errors = new List<HostValidationError>();
         var name = NormalizeRequiredText(host.Name, 200, "name", errors);
         var address = NormalizeRequiredText(host.Address, 255, "address", errors);
-        var username = NormalizeRequiredText(host.Username, 256, "username", errors);
+        var protocolDefined = Enum.IsDefined(host.Protocol);
+        if (!protocolDefined)
+        {
+            errors.Add(new HostValidationError("protocol", "unsupported"));
+        }
+
+        var username = host.Protocol switch
+        {
+            ConnectionProtocol.Ssh or ConnectionProtocol.Rdp =>
+                NormalizeRequiredText(host.Username, 256, "username", errors),
+            ConnectionProtocol.Vnc when host.VncOptions?.Security != VncSecurityMode.None =>
+                NormalizeOptionalText(host.Username, 256, "username", errors),
+            _ => string.Empty
+        };
         var groupPath = NormalizeGroupPath(host.GroupPath, errors);
         var tags = NormalizeTags(host.Tags, errors);
         var notes = host.Notes ?? string.Empty;
@@ -43,16 +69,13 @@ public static class HostProfileRules
         var privateKeyReference = NormalizeOptionalReference(host.PrivateKeyReference);
         var sshOptions = NormalizeSshOptions(host.SshOptions, errors);
         var rdpOptions = NormalizeRdpOptions(host.RdpOptions, errors);
+        var telnetOptions = NormalizeTelnetOptions(host, errors);
+        var serialOptions = NormalizeSerialOptions(host.SerialOptions, errors);
+        var vncOptions = NormalizeVncOptions(host.VncOptions, errors);
 
         if (host.Id == Guid.Empty)
         {
             errors.Add(new HostValidationError("id", "required"));
-        }
-
-        var protocolDefined = Enum.IsDefined(host.Protocol);
-        if (!protocolDefined)
-        {
-            errors.Add(new HostValidationError("protocol", "unsupported"));
         }
 
         if (!Enum.IsDefined(host.CredentialStrategy))
@@ -60,7 +83,9 @@ public static class HostProfileRules
             errors.Add(new HostValidationError("credentialStrategy", "unsupported"));
         }
 
-        var portValid = host.Port is >= 1 and <= 65535;
+        var portValid = host.Protocol == ConnectionProtocol.Serial
+            ? host.Port == GetDefaultPort(ConnectionProtocol.Serial)
+            : host.Port is >= 1 and <= 65535;
         if (!portValid)
         {
             errors.Add(new HostValidationError("port", "out-of-range"));
@@ -72,17 +97,24 @@ public static class HostProfileRules
         }
 
         var addressInvalid = address.Length > 0 &&
-            (address.Any(char.IsWhiteSpace) ||
-             address.Any(char.IsControl) ||
-             address.Contains('/') ||
-             address.Contains('\\') ||
-             address.Contains("://", StringComparison.Ordinal));
+            (host.Protocol == ConnectionProtocol.Serial
+                ? address.Any(char.IsControl) ||
+                  address.Contains("://", StringComparison.Ordinal)
+                : address.Any(char.IsWhiteSpace) ||
+                  address.Any(char.IsControl) ||
+                  address.Contains('/') ||
+                  address.Contains('\\') ||
+                  address.Contains("://", StringComparison.Ordinal));
         if (addressInvalid)
         {
             errors.Add(new HostValidationError("address", "invalid"));
         }
 
-        if (!addressInvalid && address.Length > 0 && portValid && protocolDefined)
+        if (!addressInvalid &&
+            address.Length > 0 &&
+            portValid &&
+            protocolDefined &&
+            host.Protocol != ConnectionProtocol.Serial)
         {
             try
             {
@@ -94,6 +126,7 @@ public static class HostProfileRules
             }
         }
 
+        var credentialStrategy = host.CredentialStrategy;
         if (protocolDefined)
         {
             if (host.Protocol == ConnectionProtocol.Ssh)
@@ -122,7 +155,7 @@ public static class HostProfileRules
                     errors.Add(new HostValidationError("privateKeyReference", "required-for-stored-strategy"));
                 }
             }
-            else
+            else if (host.Protocol == ConnectionProtocol.Rdp)
             {
                 privateKeyReference = null;
                 sshOptions = sshOptions with { PrivateKeyPassphraseReference = null };
@@ -136,6 +169,25 @@ public static class HostProfileRules
                 {
                     errors.Add(new HostValidationError("credentialReference", "required-for-stored-strategy"));
                 }
+            }
+            else if (host.Protocol == ConnectionProtocol.Vnc && vncOptions.Security != VncSecurityMode.None)
+            {
+                privateKeyReference = null;
+                sshOptions = sshOptions with { PrivateKeyPassphraseReference = null };
+                rdpOptions = rdpOptions with { GatewayCredentialReference = null };
+                if (host.CredentialStrategy == CredentialStrategy.StoredReference &&
+                    credentialReference is null)
+                {
+                    errors.Add(new HostValidationError("credentialReference", "required-for-stored-strategy"));
+                }
+            }
+            else
+            {
+                credentialStrategy = CredentialStrategy.AskEveryTime;
+                credentialReference = null;
+                privateKeyReference = null;
+                sshOptions = sshOptions with { PrivateKeyPassphraseReference = null };
+                rdpOptions = rdpOptions with { GatewayCredentialReference = null };
             }
         }
 
@@ -153,11 +205,14 @@ public static class HostProfileRules
             Tags = tags,
             Notes = notes,
             LastConnectedUtc = host.LastConnectedUtc?.ToUniversalTime(),
-            CredentialStrategy = host.CredentialStrategy,
+            CredentialStrategy = credentialStrategy,
             CredentialReference = credentialReference,
             PrivateKeyReference = privateKeyReference,
             SshOptions = sshOptions,
-            RdpOptions = rdpOptions
+            RdpOptions = rdpOptions,
+            TelnetOptions = telnetOptions,
+            SerialOptions = serialOptions,
+            VncOptions = vncOptions
         };
     }
 
@@ -187,6 +242,10 @@ public static class HostProfileRules
                     GatewayCredentialReference = KeepNewReference(
                         existing.RdpOptions?.GatewayCredentialReference,
                         proposed.RdpOptions?.GatewayCredentialReference)
+                },
+                VncOptions = (proposed.VncOptions ?? new VncOptions()) with
+                {
+                    CertificateSha256 = null
                 }
             };
         }
@@ -212,6 +271,16 @@ public static class HostProfileRules
                 };
         }
 
+        if (existing.Protocol is ConnectionProtocol.Telnet or ConnectionProtocol.Serial)
+        {
+            return proposed with
+            {
+                CredentialStrategy = CredentialStrategy.AskEveryTime,
+                CredentialReference = null,
+                PrivateKeyReference = null
+            };
+        }
+
         var result = HostIdentityComparer.AreSameTarget(existing, proposed)
             ? proposed
             : proposed with
@@ -220,7 +289,19 @@ public static class HostProfileRules
                     existing.CredentialReference,
                     proposed.CredentialReference)
             };
-        if (!HostIdentityComparer.AreSameRoute(existing, proposed))
+        if (existing.Protocol == ConnectionProtocol.Vnc &&
+            !HostIdentityComparer.AreSameTarget(existing, proposed))
+        {
+            result = result with
+            {
+                VncOptions = (result.VncOptions ?? new VncOptions()) with
+                {
+                    CertificateSha256 = null
+                }
+            };
+        }
+        if (existing.Protocol == ConnectionProtocol.Rdp &&
+            !HostIdentityComparer.AreSameRoute(existing, proposed))
         {
             result = result with
             {
@@ -443,6 +524,125 @@ public static class HostProfileRules
             GatewayUsername = gatewayUsername,
             GatewayCredentialReference = gatewayCredentialReference
         };
+    }
+
+    private static TelnetOptions NormalizeTelnetOptions(
+        HostProfile host,
+        List<HostValidationError> errors)
+    {
+        var value = host.TelnetOptions ?? new TelnetOptions();
+        var terminalType = value.TerminalType?.Trim() ?? string.Empty;
+        if (terminalType.Length == 0)
+        {
+            terminalType = new TelnetOptions().TerminalType;
+        }
+        else if (host.Protocol == ConnectionProtocol.Telnet)
+        {
+            if (terminalType.Length > MaxTelnetTerminalTypeLength)
+            {
+                errors.Add(new HostValidationError("telnetTerminalType", "too-long"));
+            }
+            else if (terminalType.Any(static ch => ch is < ' ' or > '~'))
+            {
+                errors.Add(new HostValidationError("telnetTerminalType", "invalid-character"));
+            }
+        }
+
+        if (!Enum.IsDefined(value.EnterMode))
+        {
+            errors.Add(new HostValidationError("telnetEnterMode", "unsupported"));
+        }
+
+        if (!Enum.IsDefined(value.LocalEcho))
+        {
+            errors.Add(new HostValidationError("telnetLocalEcho", "unsupported"));
+        }
+
+        return value with { TerminalType = terminalType };
+    }
+
+    private static SerialOptions NormalizeSerialOptions(
+        SerialOptions? options,
+        List<HostValidationError> errors)
+    {
+        var value = options ?? new SerialOptions();
+        if (value.BaudRate is < 1 or > MaxSerialBaudRate)
+        {
+            errors.Add(new HostValidationError("serialBaudRate", "out-of-range"));
+        }
+
+        if (value.DataBits is < 5 or > 8)
+        {
+            errors.Add(new HostValidationError("serialDataBits", "out-of-range"));
+        }
+
+        if (!Enum.IsDefined(value.StopBits))
+        {
+            errors.Add(new HostValidationError("serialStopBits", "unsupported"));
+        }
+
+        if (!Enum.IsDefined(value.Parity))
+        {
+            errors.Add(new HostValidationError("serialParity", "unsupported"));
+        }
+
+        if (!Enum.IsDefined(value.FlowControl))
+        {
+            errors.Add(new HostValidationError("serialFlowControl", "unsupported"));
+        }
+
+        if (!Enum.IsDefined(value.EnterMode))
+        {
+            errors.Add(new HostValidationError("serialEnterMode", "unsupported"));
+        }
+
+        if (value.TxDelayPerByteMs is < 0 or > 1000)
+        {
+            errors.Add(new HostValidationError("serialTxDelayPerByte", "out-of-range"));
+        }
+
+        if (value.TxDelayPerLineMs is < 0 or > 1000)
+        {
+            errors.Add(new HostValidationError("serialTxDelayPerLine", "out-of-range"));
+        }
+
+        return value;
+    }
+
+    private static VncOptions NormalizeVncOptions(
+        VncOptions? options,
+        List<HostValidationError> errors)
+    {
+        var value = options ?? new VncOptions();
+        if (!Enum.IsDefined(value.Security))
+        {
+            errors.Add(new HostValidationError("vncSecurity", "unsupported"));
+        }
+
+        if (!Enum.IsDefined(value.Encoding))
+        {
+            errors.Add(new HostValidationError("vncEncoding", "unsupported"));
+        }
+
+        if (value.CompressionLevel is < 0 or > 9)
+        {
+            errors.Add(new HostValidationError("vncCompressionLevel", "out-of-range"));
+        }
+
+        var pin = value.CertificateSha256?
+            .Replace(":", string.Empty, StringComparison.Ordinal)
+            .Trim()
+            .ToUpperInvariant();
+        if (string.IsNullOrEmpty(pin))
+        {
+            pin = null;
+        }
+        else if (pin.Length != 64 || !pin.All(char.IsAsciiHexDigit))
+        {
+            errors.Add(new HostValidationError("vncCertificatePin", "invalid"));
+        }
+
+        return value with { CertificateSha256 = pin };
     }
 
     private static string NormalizeOptionalText(

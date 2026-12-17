@@ -223,6 +223,10 @@
   <data name="SettingsThemeDark" xml:space="preserve"><value>深色</value></data>
   <data name="SettingsLanguage" xml:space="preserve"><value>界面语言</value></data>
   <data name="SettingsLanguageSystem" xml:space="preserve"><value>跟随系统</value></data>
+<data name="SettingsLogRetention" xml:space="preserve"><value>事件日志</value></data>
+<data name="SettingsLogRetentionDays" xml:space="preserve"><value>日志保留天数</value></data>
+<data name="SettingsLogRetentionUnit" xml:space="preserve"><value>天</value></data>
+<data name="SettingsLogRetentionCleanupFailed" xml:space="preserve"><value>无法清理超过保留天数的日志。</value></data>
   <data name="SettingsTransparency" xml:space="preserve"><value>整体透明度</value></data>
   <data name="SettingsUiFont" xml:space="preserve"><value>界面字体</value></data>
   <data name="SettingsUiFontSize" xml:space="preserve"><value>界面字号</value></data>
@@ -1191,4 +1195,66 @@
   <data name="AiSshInlineTaskExitCode" xml:space="preserve"><value>退出码 {0}</value></data>
   <data name="AiSshInlineTaskStep" xml:space="preserve"><value>第 {0} 步</value></data>
   <data name="RdpResizeFailed" xml:space="preserve"><value>无法调整远程桌面分辨率</value></data>
+  <data name="LocalEchoAuto" xml:space="preserve"><value>自动</value></data>
+  <data name="LocalEchoOff" xml:space="preserve"><value>关闭</value></data>
+  <data name="LocalEchoOn" xml:space="preserve"><value>开启</value></data>
+  <data name="ReconnectTargetChanged" xml:space="preserve"><value>连接目标已更改，请从主机列表重新连接</value></data>
+  <data name="RemoteConfigurationError" xml:space="preserve"><value>请检查 {0} 连接配置</value></data>
+  <data name="RemoteConnectionFailed" xml:space="preserve"><value>无法连接到 {0} 服务器 {1}</value></data>
+  <data name="RemoteConnectionTimeout" xml:space="preserve"><value>连接 {0} 服务器 {1} 超时</value></data>
+  <data name="RemoteProtocolError" xml:space="preserve"><value>{1} 返回了无效的 {0} 响应</value></data>
+  <data name="SerialBaudRate" xml:space="preserve"><value>波特率</value></data>
+  <data name="SerialBreak" xml:space="preserve"><value>发送中断</value></data>
+  <data name="SerialDataBits" xml:space="preserve"><value>数据位</value></data>
+  <data name="SerialDtrPulse" xml:space="preserve"><value>脉冲 DTR</value></data>
+  <data name="SerialDtrToggle" xml:space="preserve"><value>切换 DTR</value></data>
+  <data name="SerialFlowControl" xml:space="preserve"><value>流控制</value></data>
+  <data name="SerialOptionsInvalid" xml:space="preserve"><value>请输入有效的串口参数。</value></data>
+  <data name="SerialParity" xml:space="preserve"><value>校验位</value></data>
+  <data name="SerialPort" xml:space="preserve"><value>串口</value></data>
+  <data name="SerialPortPlaceholder" xml:space="preserve"><value>COM3 或 /dev/ttyUSB0</value></data>
+  <data name="SerialPortUnavailable" xml:space="preserve"><value>串口 {0} 不可用，请检查设备、端口占用和串口参数</value></data>
+  <data name="SerialRtsPulse" xml:space="preserve"><value>脉冲 RTS</value></data>
+  <data name="SerialRtsToggle" xml:space="preserve"><value>切换 RTS</value></data>
+  <data name="SerialSignalFailed" xml:space="preserve"><value>无法更改串口信号。</value></data>
+  <data name="SerialSignals" xml:space="preserve"><value>串口信号</value></data>
+  <data name="SerialStopBits" xml:space="preserve"><value>停止位</value></data>
+  <data name="SerialImplicitCr" xml:space="preserve"><value>将 LF 转为 CRLF</value></data>
+  <data name="SerialImplicitLf" xml:space="preserve"><value>将 CR 转为 CRLF</value></data>
+  <data name="SerialPortsAvailable" xml:space="preserve"><value>检测到的串口</value></data>
+  <data name="SerialPortsEmpty" xml:space="preserve"><value>未检测到串口</value></data>
+  <data name="SerialPortsReadFailed" xml:space="preserve"><value>无法读取串口列表</value></data>
+  <data name="SerialPortsSelect" xml:space="preserve"><value>搜索或选择串口</value></data>
+  <data name="SerialRefreshPorts" xml:space="preserve"><value>刷新串口</value></data>
+  <data name="SerialTxDelayPerByte" xml:space="preserve"><value>字节延时 (ms)</value></data>
+  <data name="SerialTxDelayPerLine" xml:space="preserve"><value>行延时 (ms)</value></data>
+  <data name="SessionProtocolUnavailable" xml:space="preserve"><value>此连接协议暂不可用。</value></data>
+  <data name="TelnetEnterMode" xml:space="preserve"><value>回车键</value></data>
+  <data name="TelnetRequestBinary" xml:space="preserve"><value>请求二进制模式</value></data>
+  <data name="TelnetTerminalType" xml:space="preserve"><value>终端类型</value></data>
+  <data name="TelnetTerminalTypeInvalid" xml:space="preserve"><value>终端类型最多允许 {0} 个可打印的 ASCII 字符</value></data>
+  <data name="TerminalEnterMode" xml:space="preserve"><value>回车键</value></data>
+  <data name="TerminalLocalEcho" xml:space="preserve"><value>本地回显</value></data>
+  <data name="VncAcceptAndRememberCertificate" xml:space="preserve"><value>信任此证书</value></data>
+  <data name="VncAcceptCertificateOnce" xml:space="preserve"><value>仅本次接受</value></data>
+  <data name="VncCertificateChangedTitle" xml:space="preserve"><value>VNC 证书已更改</value></data>
+  <data name="VncCertificatePinMismatch" xml:space="preserve"><value>证书指纹与已保存的值不一致。核对服务器后再接受。</value></data>
+  <data name="VncCertificateTitle" xml:space="preserve"><value>VNC 服务器证书</value></data>
+  <data name="VncCertificateRejected" xml:space="preserve"><value>已拒绝 VNC 服务器证书</value></data>
+  <data name="VncCertificateUnavailable" xml:space="preserve"><value>无法验证 VNC 服务器证书</value></data>
+  <data name="VncClipboardFailed" xml:space="preserve"><value>无法同步 VNC 剪贴板</value></data>
+  <data name="VncClipboardTooLarge" xml:space="preserve"><value>剪贴板文本过大，无法发送。</value></data>
+  <data name="VncCompressionInvalid" xml:space="preserve"><value>请输入 0 到 9 的压缩级别。</value></data>
+  <data name="VncCompressionLevel" xml:space="preserve"><value>压缩级别</value></data>
+  <data name="VncCredentialReferenceMissing" xml:space="preserve"><value>已保存的 VNC 密码缺失。请重新输入或保存一次。</value></data>
+  <data name="VncCredentialStoreUnavailable" xml:space="preserve"><value>系统凭据存储不可用。</value></data>
+  <data name="VncCredentialTitle" xml:space="preserve"><value>{0} {1} 的 VNC 凭据</value></data>
+  <data name="VncEncoding" xml:space="preserve"><value>编码</value></data>
+  <data name="VncEncodingAuto" xml:space="preserve"><value>自动</value></data>
+  <data name="VncRejectCertificate" xml:space="preserve"><value>拒绝</value></data>
+  <data name="VncSecurity" xml:space="preserve"><value>安全</value></data>
+  <data name="VncSecurityAuto" xml:space="preserve"><value>自动</value></data>
+  <data name="VncSendCtrlAltDelete" xml:space="preserve"><value>发送 Ctrl+Alt+Del</value></data>
+  <data name="VncShared" xml:space="preserve"><value>允许共享会话</value></data>
+  <data name="VncTextClipboard" xml:space="preserve"><value>文本剪贴板</value></data>
 </root>

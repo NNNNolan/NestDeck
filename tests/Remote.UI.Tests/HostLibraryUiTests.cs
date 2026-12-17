@@ -929,14 +929,15 @@ public sealed class HostLibraryUiTests
                     "Typing a new group path did not reach the editor.");
                 Assert.AreEqual("QA/Release", group.InputBox?.Text);
 
-                var protocol = window.GetVisualDescendants()
-                    .OfType<TKCode.Arc.Select>()
-                    .Single(select => select.Label == Strings.Get("Protocol"));
-                protocol.SelectedValue = ConnectionProtocol.Rdp;
+                var protocol = FindNamed<SegmentedControl>(
+                    window,
+                    "HostProtocolSelector");
+                Assert.AreEqual(5, protocol.Items.Count);
+                protocol.SelectedIndex = 1;
                 Dispatcher.UIThread.RunJobs();
                 await WaitUntilAsync(
                     () => viewModel.HostLibrary.Editor?.Protocol == ConnectionProtocol.Rdp,
-                    "The protocol select did not switch the editor to RDP.");
+                    "The protocol segment did not switch the editor to RDP.");
 
                 var name = FindByLabel<TKCode.Arc.Input>(window, Strings.Get("Name"));
                 var address = FindByLabel<TKCode.Arc.Input>(window, Strings.Get("Address"));
@@ -1262,6 +1263,269 @@ public sealed class HostLibraryUiTests
             {
                 window.Close();
                 Dispatcher.UIThread.RunJobs();
+                Strings.UseCulture(CultureInfo.GetCultureInfo("en"));
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task HostEditor_ProtocolSegmentsAndMinimumWindowFitTelnetSerialAndVnc()
+    {
+        var screenshotDirectory = Path.Combine(
+            FindRepositoryRoot(),
+            "artifacts",
+            "ui-snapshots");
+        Directory.CreateDirectory(screenshotDirectory);
+
+        await RunUiAsync(async () =>
+        {
+            Strings.UseCulture(CultureInfo.GetCultureInfo("zh-Hans"));
+            Palette.Apply(dark: false);
+            var viewModel = new WorkspaceViewModel(_service, new UiSshConnectionFactory());
+            var window = new WorkspaceWindow(viewModel);
+            try
+            {
+                window.Show();
+                await WaitUntilAsync(
+                    () => viewModel.HostLibrary.ShowEmptyLibrary,
+                    "The empty host library did not render before opening the protocol editor.");
+                var minimumClientSize = await SetWindowToMinimumAsync(window);
+                var dialog = await OpenNewHostEditorAsync(window, viewModel);
+                var editor = viewModel.HostLibrary.Editor;
+                Assert.IsNotNull(editor);
+
+                var protocol = FindNamed<SegmentedControl>(
+                    window,
+                    "HostProtocolSelector");
+                Assert.AreEqual(5, protocol.Items.Count);
+                await WaitUntilAsync(
+                    () => protocol.IsKeyboardFocusWithin,
+                    "The host editor did not focus the protocol selector first.");
+                AssertControlsUseDistinctRows(
+                    window,
+                    protocol,
+                    FindByLabel<TKCode.Arc.Input>(window, Strings.Get("Name")),
+                    "Protocol before host details");
+                var expectedProtocols = new[]
+                {
+                    ConnectionProtocol.Ssh,
+                    ConnectionProtocol.Rdp,
+                    ConnectionProtocol.Telnet,
+                    ConnectionProtocol.Serial,
+                    ConnectionProtocol.Vnc
+                };
+                for (var index = 0; index < expectedProtocols.Length; index++)
+                {
+                    protocol.SelectedIndex = index;
+                    Dispatcher.UIThread.RunJobs();
+                    await WaitUntilAsync(
+                        () => editor.Protocol == expectedProtocols[index],
+                        $"Protocol segment {index} did not select {expectedProtocols[index]}.");
+                    if (editor.IsSerial)
+                    {
+                        AssertEditorFormFits(window, dialog);
+                        AssertNotClipped(
+                            FindVisibleEditorCheckbox(window, Strings.Get("SerialImplicitCr")),
+                            window,
+                            "Serial LF to CRLF");
+                        CaptureScreenshot(
+                            window,
+                            screenshotDirectory,
+                            "editor-serial-minimum.png",
+                            expectedHeight: (int)Math.Round(minimumClientSize.Height),
+                            expectedWidth: (int)Math.Round(minimumClientSize.Width));
+                    }
+                }
+
+                protocol.SelectedIndex = 2;
+                Dispatcher.UIThread.RunJobs();
+                await WaitUntilAsync(
+                    () => editor.Protocol == ConnectionProtocol.Telnet,
+                    "The protocol segment did not switch the editor to Telnet.");
+                editor.Name = "Telnet minimum";
+                editor.Address = "[REDACTED]";
+                editor.Username = "operator";
+
+                var telnetTerminalType = FindNamed<TKCode.Arc.Input>(
+                    window,
+                    "TelnetTerminalTypeInput");
+                var telnetEnterMode = FindNamed<TKCode.Arc.Select>(
+                    window,
+                    "TelnetEnterModeSelect");
+                var telnetLocalEcho = FindNamed<TKCode.Arc.Select>(
+                    window,
+                    "TelnetLocalEchoSelect");
+                telnetTerminalType.Text = "vt100";
+                telnetEnterMode.SelectedValue = TelnetEnterMode.CrNul;
+                telnetLocalEcho.SelectedValue = TelnetLocalEcho.Off;
+                editor.TelnetRequestBinary = false;
+                Dispatcher.UIThread.RunJobs();
+                await WaitUntilAsync(
+                    () => editor.TelnetTerminalType == "vt100" &&
+                          editor.TelnetEnterMode == TelnetEnterMode.CrNul &&
+                          editor.TelnetLocalEcho == TelnetLocalEcho.Off &&
+                          !editor.TelnetRequestBinary,
+                    "The Telnet option controls did not update the editor.");
+                AssertEditorFormFits(window, dialog);
+                AssertControlsUseDistinctRows(
+                    window,
+                    telnetTerminalType,
+                    telnetLocalEcho,
+                    "Telnet");
+                var telnetCheckbox = FindVisibleEditorCheckbox(
+                    window,
+                    Strings.Get("TelnetRequestBinary"));
+                AssertNotClipped(telnetCheckbox, window, "Telnet request binary");
+                CaptureScreenshot(
+                    window,
+                    screenshotDirectory,
+                    "editor-telnet-minimum.png",
+                    expectedHeight: (int)Math.Round(minimumClientSize.Height),
+                    expectedWidth: (int)Math.Round(minimumClientSize.Width));
+
+                await SaveEditorAsync(window);
+                await WaitUntilAsync(
+                    () => !dialog.IsOpen && viewModel.HostLibrary.Editor?.IsOpen != true,
+                    "The Telnet editor did not close after saving.");
+                var savedTelnet = (await _service.ListAsync(new HostLibraryQuery
+                {
+                    SearchText = "Telnet minimum"
+                })).Single();
+                Assert.AreEqual(ConnectionProtocol.Telnet, savedTelnet.Protocol);
+                Assert.AreEqual("vt100", savedTelnet.TelnetOptions?.TerminalType);
+                Assert.AreEqual(TelnetEnterMode.CrNul, savedTelnet.TelnetOptions?.EnterMode);
+                Assert.AreEqual(TelnetLocalEcho.Off, savedTelnet.TelnetOptions?.LocalEcho);
+                Assert.IsFalse(savedTelnet.TelnetOptions?.RequestBinary ?? true);
+
+                await ReopenHostAsync(window, viewModel, savedTelnet.Id);
+                var reopenedTelnet = viewModel.HostLibrary.Editor;
+                Assert.IsNotNull(reopenedTelnet);
+                protocol = FindNamed<SegmentedControl>(window, "HostProtocolSelector");
+                await WaitUntilAsync(
+                    () => protocol.SelectedIndex == 2,
+                    "The reopened Telnet host did not restore its protocol segment.");
+                Assert.AreEqual(
+                    "vt100",
+                    FindNamed<TKCode.Arc.Input>(window, "TelnetTerminalTypeInput").Text);
+                AssertEditorFormFits(window, dialog);
+                reopenedTelnet.CancelCommand.Execute(null);
+                await WaitUntilAsync(
+                    () => !dialog.IsOpen && viewModel.HostLibrary.Editor?.IsOpen != true,
+                    "The reopened Telnet editor did not close.");
+
+                dialog = await OpenNewHostEditorAsync(window, viewModel);
+                editor = viewModel.HostLibrary.Editor;
+                Assert.IsNotNull(editor);
+                protocol = FindNamed<SegmentedControl>(window, "HostProtocolSelector");
+                protocol.SelectedIndex = 4;
+                Dispatcher.UIThread.RunJobs();
+                await WaitUntilAsync(
+                    () => editor.Protocol == ConnectionProtocol.Vnc,
+                    "The protocol segment did not switch the editor to VNC.");
+                editor.Name = "VNC minimum";
+                editor.Address = "[REDACTED]";
+                editor.Username = "operator";
+                var vncSecret = Guid.NewGuid().ToString("N");
+                editor.CredentialStrategy = CredentialStrategy.StoredReference;
+                editor.LoginPassword = vncSecret;
+
+                var vncSecurity = FindNamed<TKCode.Arc.Select>(
+                    window,
+                    "VncSecuritySelect");
+                var vncEncoding = FindNamed<TKCode.Arc.Select>(
+                    window,
+                    "VncEncodingSelect");
+                var vncCompression = FindNamed<TKCode.Arc.Input>(
+                    window,
+                    "VncCompressionInput");
+                vncSecurity.SelectedValue = VncSecurityMode.VncAuthentication;
+                vncEncoding.SelectedValue = VncEncodingPreference.Tight;
+                vncCompression.Text = "6";
+                editor.VncShared = false;
+                editor.VncTextClipboardEnabled = false;
+                Dispatcher.UIThread.RunJobs();
+                await WaitUntilAsync(
+                    () => editor.VncSecurity == VncSecurityMode.VncAuthentication &&
+                          editor.VncEncoding == VncEncodingPreference.Tight &&
+                          editor.VncCompressionLevelText == "6" &&
+                          !editor.VncShared &&
+                          !editor.VncTextClipboardEnabled &&
+                          editor.ShowLoginPassword &&
+                          FindNamedOrDefault<TKCode.Arc.PasswordField>(
+                              window,
+                              "LoginPasswordField") is { IsVisible: true },
+                    "The VNC option controls did not update the editor.");
+                AssertEditorFormFits(window, dialog);
+                AssertControlsUseDistinctRows(
+                    window,
+                    vncSecurity,
+                    vncCompression,
+                    "VNC");
+                AssertNotClipped(
+                    FindVisibleEditorCheckbox(window, Strings.Get("VncShared")),
+                    window,
+                    "VNC shared session");
+                AssertNotClipped(
+                    FindVisibleEditorCheckbox(window, Strings.Get("VncTextClipboard")),
+                    window,
+                    "VNC text clipboard");
+                CaptureScreenshot(
+                    window,
+                    screenshotDirectory,
+                    "editor-vnc-minimum.png",
+                    expectedHeight: (int)Math.Round(minimumClientSize.Height),
+                    expectedWidth: (int)Math.Round(minimumClientSize.Width));
+
+                await SaveEditorAsync(window);
+                await WaitUntilAsync(
+                    () => !dialog.IsOpen && viewModel.HostLibrary.Editor?.IsOpen != true,
+                    "The VNC editor did not close after saving.");
+                var savedVnc = (await _service.ListAsync(new HostLibraryQuery
+                {
+                    SearchText = "VNC minimum"
+                })).Single();
+                Assert.AreEqual(ConnectionProtocol.Vnc, savedVnc.Protocol);
+                Assert.AreEqual(VncSecurityMode.VncAuthentication, savedVnc.VncOptions?.Security);
+                Assert.AreEqual(VncEncodingPreference.Tight, savedVnc.VncOptions?.Encoding);
+                Assert.AreEqual(6, savedVnc.VncOptions?.CompressionLevel);
+                Assert.IsFalse(savedVnc.VncOptions?.Shared ?? true);
+                Assert.IsFalse(savedVnc.VncOptions?.TextClipboardEnabled ?? true);
+                Assert.IsTrue(HostSecretReferences.TryGetVncLogin(
+                    savedVnc.Id,
+                    savedVnc.CredentialReference,
+                    out var vncReference));
+                using (var resolved = await _secretStore.ResolveAsync(
+                           vncReference,
+                           CancellationToken.None))
+                {
+                    Assert.IsNotNull(resolved);
+                    Assert.AreEqual(vncSecret, resolved.CopyAsString());
+                }
+
+                await ReopenHostAsync(window, viewModel, savedVnc.Id);
+                var reopenedVnc = viewModel.HostLibrary.Editor;
+                Assert.IsNotNull(reopenedVnc);
+                protocol = FindNamed<SegmentedControl>(window, "HostProtocolSelector");
+                await WaitUntilAsync(
+                    () => protocol.SelectedIndex == 4 &&
+                          reopenedVnc.ShowLoginPassword &&
+                          FindNamedOrDefault<TKCode.Arc.PasswordField>(
+                              window,
+                              "LoginPasswordField") is { IsVisible: true },
+                    "The reopened VNC host did not restore its protocol and stored login.");
+                AssertEditorFormFits(window, dialog);
+                Assert.AreEqual(
+                    VncEncodingPreference.Tight,
+                    FindNamed<TKCode.Arc.Select>(window, "VncEncodingSelect").SelectedValue);
+                reopenedVnc.CancelCommand.Execute(null);
+                await WaitUntilAsync(
+                    () => !dialog.IsOpen && viewModel.HostLibrary.Editor?.IsOpen != true,
+                    "The reopened VNC editor did not close.");
+            }
+            finally
+            {
+                window.Close();
+                await viewModel.DisposeAsync();
                 Strings.UseCulture(CultureInfo.GetCultureInfo("en"));
             }
         });
@@ -2463,7 +2727,8 @@ public sealed class HostLibraryUiTests
     {
         return control is TKCode.Arc.FieldTextBox or
             TKCode.Arc.Combobox or
-            TKCode.Arc.Select;
+            TKCode.Arc.Select or
+            SegmentedControl;
     }
 
     private static bool HasEditorFieldAncestor(Control control, Control form)
@@ -2526,6 +2791,57 @@ public sealed class HostLibraryUiTests
                 ancestorBounds,
                 $"{label} clipped by {ancestor.GetType().Name}");
         }
+    }
+
+    private static void AssertControlsUseDistinctRows(
+        Window window,
+        Control upper,
+        Control lower,
+        string label)
+    {
+        var upperBounds = GetWindowBounds(upper, window);
+        var lowerBounds = GetWindowBounds(lower, window);
+        Assert.IsTrue(
+            lowerBounds.Top >= upperBounds.Bottom - 0.5,
+            $"{label} controls overlap vertically: {upperBounds} and {lowerBounds}.");
+    }
+
+    private static TKCode.Arc.Checkbox FindVisibleEditorCheckbox(
+        Window window,
+        string content)
+    {
+        return window.GetVisualDescendants()
+            .OfType<TKCode.Arc.Checkbox>()
+            .Single(checkbox =>
+                checkbox.IsEffectivelyVisible &&
+                Equals(checkbox.Content, content));
+    }
+
+    private static async Task SaveEditorAsync(Window window)
+    {
+        var save = FindEditorActionButton(window, Strings.Get("Save"));
+        var saveCommand = save.Command as IAsyncRelayCommand;
+        Assert.IsNotNull(saveCommand);
+        await saveCommand.ExecuteAsync(null);
+    }
+
+    private static async Task ReopenHostAsync(
+        Window window,
+        WorkspaceViewModel viewModel,
+        Guid hostId)
+    {
+        await WaitUntilAsync(
+            () => viewModel.HostLibrary.Hosts.Any(card => card.Profile.Id == hostId),
+            "The saved host did not refresh into the library.");
+        viewModel.HostLibrary.Hosts
+            .Single(card => card.Profile.Id == hostId)
+            .EditCommand.Execute(null);
+        await WaitUntilAsync(
+            () => viewModel.HostLibrary.Editor is { IsOpen: true } &&
+                  FindNamedOrDefault<TKCode.Arc.Dialog>(
+                      window,
+                      "HostEditorDialog") is { IsOpen: true },
+            "The saved host editor did not reopen.");
     }
 
     private static bool HasText(Visual root, string text)

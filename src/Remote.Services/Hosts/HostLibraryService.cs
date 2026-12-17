@@ -167,6 +167,16 @@ public sealed class HostLibraryService : IDisposable
                 return ValueTask.FromResult<SecretMaterial?>(null);
             }
         }
+        else if (host.Protocol == ConnectionProtocol.Vnc)
+        {
+            if (!HostSecretReferences.TryGetVncLogin(
+                    host.Id,
+                    host.CredentialReference,
+                    out reference))
+            {
+                return ValueTask.FromResult<SecretMaterial?>(null);
+            }
+        }
         else
         {
             return ValueTask.FromResult<SecretMaterial?>(null);
@@ -371,6 +381,10 @@ public sealed class HostLibraryService : IDisposable
             RdpOptions = (source.RdpOptions ?? new RdpOptions()) with
             {
                 GatewayCredentialReference = null
+            },
+            VncOptions = (source.VncOptions ?? new VncOptions()) with
+            {
+                CertificateSha256 = null
             }
         });
 
@@ -531,6 +545,13 @@ public sealed class HostLibraryService : IDisposable
                 [new HostValidationError("credentialStrategy", "stored-reference-required")]);
         }
 
+        if (host.Protocol is ConnectionProtocol.Telnet or ConnectionProtocol.Serial ||
+            host.Protocol == ConnectionProtocol.Vnc && host.VncOptions?.Security == VncSecurityMode.None)
+        {
+            throw new HostValidationException(
+                [new HostValidationError("protocol", "credential-unsupported")]);
+        }
+
         if (host.Protocol == ConnectionProtocol.Ssh &&
             (host.SshOptions ?? new SshOptions()).AuthenticationMethod != SshAuthenticationMethod.Password)
         {
@@ -545,6 +566,7 @@ public sealed class HostLibraryService : IDisposable
         {
             ConnectionProtocol.Ssh => HostSecretReferences.CreateSshLogin(hostId, Guid.NewGuid()),
             ConnectionProtocol.Rdp => HostSecretReferences.CreateRdpLogin(hostId, Guid.NewGuid()),
+            ConnectionProtocol.Vnc => HostSecretReferences.CreateVncLogin(hostId, Guid.NewGuid()),
             _ => throw new ArgumentOutOfRangeException(nameof(protocol), protocol, "Unsupported connection protocol.")
         };
     }

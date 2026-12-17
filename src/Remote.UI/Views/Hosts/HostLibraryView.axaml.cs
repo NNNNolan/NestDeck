@@ -126,8 +126,7 @@ public partial class HostLibraryView : UserControl
 
     public HostLibraryView()
     {
-        InitializeComponent();
-        HostCardItems.ItemsSource = _cardItems;
+        // Apply the sizing tokens before controls start observing dynamic resources.
         SetCompactSizing(Resources, 12);
         Resources[ButtonTokens.Key(ButtonTokenKind.InlinePaddingSM)] = new Thickness(10, 0);
         Resources[BadgeTokens.Key(BadgeTokenKind.PillHeightSM)] = 18d;
@@ -141,6 +140,9 @@ public partial class HostLibraryView : UserControl
         Resources[SegmentedControlTokens.Key(SegmentedControlTokenKind.SegmentRadius)] = new CornerRadius(6);
         Resources[SegmentedControlTokens.Key(SegmentedControlTokenKind.SelectionRadius)] = new CornerRadius(6);
         Resources[SegmentedItemTokens.Key(SegmentedItemTokenKind.SegmentMinHeight)] = 24d;
+
+        InitializeComponent();
+        HostCardItems.ItemsSource = _cardItems;
         GroupTree.ChildrenSelector = item => ((HostGroupFilter)item).Children;
         GroupTree.AddHandler(PointerPressedEvent, OnGroupPressed, RoutingStrategies.Tunnel);
         GroupTree.AddHandler(PointerMovedEvent, OnGroupMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -723,11 +725,12 @@ public partial class HostLibraryView : UserControl
         }
     }
 
-    private void OnHostNameLoaded(object? sender, RoutedEventArgs args)
+    private void OnHostProtocolLoaded(object? sender, RoutedEventArgs args)
     {
-        if (sender is Input input && !HostEditorForm.IsKeyboardFocusWithin)
+        if (sender is SegmentedControl { SelectedItem: SegmentedItem item } &&
+            !HostEditorForm.IsKeyboardFocusWithin)
         {
-            input.Focus();
+            item.Focus();
         }
     }
 

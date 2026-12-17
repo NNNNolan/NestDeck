@@ -1,6 +1,7 @@
 <Solution>
   <Project Path="vendor/velashell/ssh/VelaShell.Ssh.csproj" />
   <Project Path="vendor/velashell/rdp/VelaShell.Rdp.csproj" />
+  <Project Path="vendor/velashell/vnc/VelaShell.Vnc.csproj" />
   <Project Path="src/Remote.Core/Remote.Core.csproj" />
   <Project Path="src/Remote.Data/Remote.Data.csproj" />
   <Project Path="src/Remote.Security/Remote.Security.csproj" />
@@ -8,6 +9,8 @@
   <Project Path="src/Remote.Ssh/Remote.Ssh.csproj" />
   <Project Path="src/Remote.Sftp/Remote.Sftp.csproj" />
   <Project Path="src/Remote.Rdp/Remote.Rdp.csproj" />
+  <Project Path="src/Remote.Terminal/Remote.Terminal.csproj" />
+  <Project Path="src/Remote.Vnc/Remote.Vnc.csproj" />
   <Project Path="src/Remote.Transfers/Remote.Transfers.csproj" />
   <Project Path="src/Remote.AI/Remote.AI.csproj" />
   <Project Path="src/Remote.Services/Remote.Services.csproj" />

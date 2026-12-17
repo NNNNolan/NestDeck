@@ -137,6 +137,58 @@ public sealed class EventLogServiceTests
     }
 
     [TestMethod]
+    public async Task PurgeExpiredAsync_DeletesOnlyEventsBeforeRetentionCutoff()
+    {
+        var now = new DateTimeOffset(2026, 6, 10, 12, 0, 0, TimeSpan.Zero);
+        var store = new StubEventLogStore
+        {
+            DeleteBefore = (cutoff, _) =>
+            {
+                Assert.AreEqual(now.AddDays(-7), cutoff);
+                return Task.FromResult(3);
+            },
+        };
+        var service = new EventLogService(store, new FixedTimeProvider(now));
+
+        var deleted = await service.PurgeExpiredAsync(7);
+
+        Assert.AreEqual(3, deleted);
+        Assert.AreEqual(1, store.DeleteCount);
+    }
+
+    [DataTestMethod]
+    [DataRow(0)]
+    [DataRow(3651)]
+    public async Task PurgeExpiredAsync_RejectsOutOfRangeRetention(int retentionDays)
+    {
+        var store = new StubEventLogStore();
+        var service = new EventLogService(store);
+
+        await Assert.ThrowsExactlyAsync<ArgumentOutOfRangeException>(
+            () => service.PurgeExpiredAsync(retentionDays));
+
+        Assert.AreEqual(0, store.DeleteCount);
+    }
+
+    [TestMethod]
+    public async Task PurgeExpiredAsync_StorageFailureIsReportedAsStorageUnavailable()
+    {
+        var store = new StubEventLogStore
+        {
+            DeleteBefore = (_, _) => throw new EventLogException(
+                EventLogError.StorageUnavailable,
+                "The raw database failure is not UI text."),
+        };
+        var service = new EventLogService(store);
+
+        var exception = await Assert.ThrowsExactlyAsync<EventLogException>(
+            () => service.PurgeExpiredAsync(7));
+
+        Assert.AreEqual(EventLogError.StorageUnavailable, exception.Error);
+        Assert.IsFalse(exception.Message.Contains("raw database", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [TestMethod]
     public void ForLocalDates_ConvertsInclusiveLocalDaysToUtcHalfOpenRange()
     {
         var timeZone = TimeZoneInfo.CreateCustomTimeZone(
@@ -171,7 +223,14 @@ public sealed class EventLogServiceTests
             set;
         } = static (_, _) => Task.FromResult<IReadOnlyList<EventLogEntry>>([]);
 
+        public Func<DateTimeOffset, CancellationToken, Task<int>> DeleteBefore
+        {
+            get;
+            set;
+        } = static (_, _) => Task.FromResult(0);
+
         public int AddCount { get; private set; }
+        public int DeleteCount { get; private set; }
 
         public Task<EventLogEntry> AddAsync(
             EventLogDraft draft,
@@ -187,6 +246,14 @@ public sealed class EventLogServiceTests
             CancellationToken cancellationToken = default)
         {
             return Query(query, cancellationToken);
+        }
+
+        public Task<int> DeleteBeforeAsync(
+            DateTimeOffset cutoffUtc,
+            CancellationToken cancellationToken = default)
+        {
+            DeleteCount++;
+            return DeleteBefore(cutoffUtc, cancellationToken);
         }
     }
 

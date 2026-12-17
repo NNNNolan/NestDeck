@@ -14,6 +14,9 @@ public sealed class HostCardViewModel : LocalizedObservableObject
     private static readonly IBrush Database = Gradient("#968BFF", "#6050D6");
     private static readonly IBrush Cloud = Gradient("#29CBCF", "#008AAB");
     private static readonly IBrush Container = Gradient("#FAAC50", "#EF7028");
+    private static readonly IBrush Telnet = Gradient("#3FB8AF", "#117C78");
+    private static readonly IBrush Serial = Gradient("#E8A84C", "#9D6216");
+    private static readonly IBrush RemoteDesktop = Gradient("#948BFF", "#5D4DD7");
     private readonly HostLibraryViewModel _owner;
 
     public HostCardViewModel(HostProfile profile, HostLibraryViewModel owner)
@@ -49,11 +52,24 @@ public sealed class HostCardViewModel : LocalizedObservableObject
 
     public bool IsRdp => Profile.Protocol == ConnectionProtocol.Rdp;
 
+    public bool IsTelnet => Profile.Protocol == ConnectionProtocol.Telnet;
+
+    public bool IsSerial => Profile.Protocol == ConnectionProtocol.Serial;
+
+    public bool IsVnc => Profile.Protocol == ConnectionProtocol.Vnc;
+
     public Geometry ProtocolIcon { get; }
 
     public IBrush IconBackground { get; }
 
-    public string ProtocolLabel => IsRdp ? "RDP" : "SSH";
+    public string ProtocolLabel => Profile.Protocol switch
+    {
+        ConnectionProtocol.Rdp => "RDP",
+        ConnectionProtocol.Telnet => "Telnet",
+        ConnectionProtocol.Serial => "Serial",
+        ConnectionProtocol.Vnc => "VNC",
+        _ => "SSH",
+    };
 
     public bool IsPinned => Profile.IsPinned;
 
@@ -150,9 +166,16 @@ public sealed class HostCardViewModel : LocalizedObservableObject
 
     private static (Geometry Icon, IBrush Background) GetSymbol(HostProfile host)
     {
-        if (host.Protocol == ConnectionProtocol.Rdp)
+        switch (host.Protocol)
         {
-            return (ArcIcons.Monitor, Desktop);
+            case ConnectionProtocol.Rdp:
+                return (ArcIcons.Monitor, Desktop);
+            case ConnectionProtocol.Telnet:
+                return (ArcIcons.Wifi, Telnet);
+            case ConnectionProtocol.Serial:
+                return (ArcIcons.Cpu, Serial);
+            case ConnectionProtocol.Vnc:
+                return (ArcIcons.Image, RemoteDesktop);
         }
 
         bool HasTag(string tag) => host.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase);

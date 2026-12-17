@@ -71,8 +71,6 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
         Endpoint,
         StateLabel);
 
-    public override bool IsRdp => true;
-
     public string Endpoint
     {
         get

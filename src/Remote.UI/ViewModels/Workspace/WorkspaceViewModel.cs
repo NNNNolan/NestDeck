@@ -33,6 +33,8 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
     private readonly HostLibraryService _hostLibraryService;
     private readonly ISshConnectionFactory _connectionFactory;
     private readonly IRdpSessionConnectionFactory? _rdpFactory;
+    private readonly ITerminalConnectionFactory? _terminalFactory;
+    private readonly IVncSessionFactory? _vncFactory;
     private readonly ISftpConnectionFactory? _filesFactory;
     private readonly ITransferQueue? _transferQueue;
     private readonly LocalUploadBatchPlanner? _uploadPlanner;
@@ -46,7 +48,7 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         _tabsView;
     private readonly Dictionary<SessionTabViewModel, long> _sessionUseOrder = [];
     private readonly object _disposeLock = new();
-    private IDisposable? _pendingRdpCollection;
+    private IDisposable? _pendingMemoryCollection;
     private Task? _disposeTask;
     private Task? _sftpSuspension;
     private SessionTabViewModel? _assistantSession;
@@ -69,7 +71,9 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         SftpFileOperations? fileOperations = null,
         IAiChatService? aiChatService = null,
         IAiConversationHistoryService? aiHistoryService = null,
-        RemoteFileBatchPlanner? remotePlanner = null)
+        RemoteFileBatchPlanner? remotePlanner = null,
+        ITerminalConnectionFactory? terminalFactory = null,
+        IVncSessionFactory? vncFactory = null)
         : this(
             hostLibrary,
             connectionFactory,
@@ -85,7 +89,9 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
             fileOperations,
             aiChatService,
             aiHistoryService,
-            remotePlanner)
+            remotePlanner,
+            terminalFactory,
+            vncFactory)
     {
     }
 
@@ -102,7 +108,9 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         SftpFileOperations? fileOperations = null,
         IAiChatService? aiChatService = null,
         IAiConversationHistoryService? aiHistoryService = null,
-        RemoteFileBatchPlanner? remotePlanner = null)
+        RemoteFileBatchPlanner? remotePlanner = null,
+        ITerminalConnectionFactory? terminalFactory = null,
+        IVncSessionFactory? vncFactory = null)
         : this(
             hostLibrary,
             connectionFactory,
@@ -118,7 +126,9 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
             fileOperations,
             aiChatService,
             aiHistoryService,
-            remotePlanner)
+            remotePlanner,
+            terminalFactory,
+            vncFactory)
     {
         ArgumentNullException.ThrowIfNull(importService);
     }
@@ -137,7 +147,9 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         SftpFileOperations? fileOperations = null,
         IAiChatService? aiChatService = null,
         IAiConversationHistoryService? aiHistoryService = null,
-        RemoteFileBatchPlanner? remotePlanner = null)
+        RemoteFileBatchPlanner? remotePlanner = null,
+        ITerminalConnectionFactory? terminalFactory = null,
+        IVncSessionFactory? vncFactory = null)
         : this(
             hostLibrary,
             connectionFactory,
@@ -153,7 +165,9 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
             fileOperations,
             aiChatService,
             aiHistoryService,
-            remotePlanner)
+            remotePlanner,
+            terminalFactory,
+            vncFactory)
     {
         ArgumentNullException.ThrowIfNull(importService);
     }
@@ -173,7 +187,9 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         SftpFileOperations? fileOperations = null,
         IAiChatService? aiChatService = null,
         IAiConversationHistoryService? aiHistoryService = null,
-        RemoteFileBatchPlanner? remotePlanner = null)
+        RemoteFileBatchPlanner? remotePlanner = null,
+        ITerminalConnectionFactory? terminalFactory = null,
+        IVncSessionFactory? vncFactory = null)
         : this(
             hostLibrary,
             connectionFactory,
@@ -189,7 +205,9 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
             fileOperations,
             aiChatService,
             aiHistoryService,
-            remotePlanner)
+            remotePlanner,
+            terminalFactory,
+            vncFactory)
     {
         ArgumentNullException.ThrowIfNull(importService);
     }
@@ -209,7 +227,9 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         SftpFileOperations? fileOperations,
         IAiChatService? aiChatService,
         IAiConversationHistoryService? aiHistoryService,
-        RemoteFileBatchPlanner? remotePlanner)
+        RemoteFileBatchPlanner? remotePlanner,
+        ITerminalConnectionFactory? terminalFactory,
+        IVncSessionFactory? vncFactory)
     {
         ArgumentNullException.ThrowIfNull(hostLibrary);
         ArgumentNullException.ThrowIfNull(connectionFactory);
@@ -217,6 +237,8 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         _hostLibraryService = hostLibrary;
         _connectionFactory = connectionFactory;
         _rdpFactory = rdpFactory;
+        _terminalFactory = terminalFactory;
+        _vncFactory = vncFactory;
         _filesFactory = filesFactory;
         _transferQueue = transferQueue;
         _uploadPlanner = uploadPlanner;
@@ -339,6 +361,8 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
     [NotifyPropertyChangedFor(nameof(IsSessionVisible))]
     [NotifyPropertyChangedFor(nameof(IsSshSessionVisible))]
     [NotifyPropertyChangedFor(nameof(IsRdpSessionVisible))]
+    [NotifyPropertyChangedFor(nameof(IsTerminalSessionVisible))]
+    [NotifyPropertyChangedFor(nameof(IsVncSessionVisible))]
     [NotifyPropertyChangedFor(nameof(IsHostLibraryVisible))]
     [NotifyPropertyChangedFor(nameof(AreTitleActionsVisible))]
     private SessionTabViewModel? _selectedTab;
@@ -347,6 +371,8 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
     [NotifyPropertyChangedFor(nameof(IsSessionVisible))]
     [NotifyPropertyChangedFor(nameof(IsSshSessionVisible))]
     [NotifyPropertyChangedFor(nameof(IsRdpSessionVisible))]
+    [NotifyPropertyChangedFor(nameof(IsTerminalSessionVisible))]
+    [NotifyPropertyChangedFor(nameof(IsVncSessionVisible))]
     [NotifyPropertyChangedFor(nameof(IsHostLibraryVisible))]
     [NotifyPropertyChangedFor(nameof(AreTitleActionsVisible))]
     private bool _isSftpVisible;
@@ -355,6 +381,8 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
     [NotifyPropertyChangedFor(nameof(IsSessionVisible))]
     [NotifyPropertyChangedFor(nameof(IsSshSessionVisible))]
     [NotifyPropertyChangedFor(nameof(IsRdpSessionVisible))]
+    [NotifyPropertyChangedFor(nameof(IsTerminalSessionVisible))]
+    [NotifyPropertyChangedFor(nameof(IsVncSessionVisible))]
     [NotifyPropertyChangedFor(nameof(IsHostLibraryVisible))]
     private bool _isLogsVisible;
 
@@ -362,6 +390,8 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
     [NotifyPropertyChangedFor(nameof(IsSessionVisible))]
     [NotifyPropertyChangedFor(nameof(IsSshSessionVisible))]
     [NotifyPropertyChangedFor(nameof(IsRdpSessionVisible))]
+    [NotifyPropertyChangedFor(nameof(IsTerminalSessionVisible))]
+    [NotifyPropertyChangedFor(nameof(IsVncSessionVisible))]
     [NotifyPropertyChangedFor(nameof(IsHostLibraryVisible))]
     private bool _isSettingsVisible;
 
@@ -384,6 +414,12 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
     public RdpSessionTabViewModel? SelectedRdpSession =>
         SelectedTab as RdpSessionTabViewModel;
 
+    public TerminalSessionTabViewModel? SelectedTerminalSession =>
+        SelectedTab as TerminalSessionTabViewModel;
+
+    public VncSessionTabViewModel? SelectedVncSession =>
+        SelectedTab as VncSessionTabViewModel;
+
     public bool IsSessionVisible =>
         SelectedTab is not null &&
         !IsSftpVisible &&
@@ -395,6 +431,12 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
 
     public bool IsRdpSessionVisible =>
         IsSessionVisible && SelectedRdpSession is not null;
+
+    public bool IsTerminalSessionVisible =>
+        IsSessionVisible && SelectedTerminalSession is not null;
+
+    public bool IsVncSessionVisible =>
+        IsSessionVisible && SelectedVncSession is not null;
 
     public bool IsHostLibraryVisible =>
         SelectedTab is null &&
@@ -518,11 +560,51 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
                 _rdpFactory,
                 RecordSuccessfulConnectionAsync)
             {
-                ConnectionReleased = ScheduleRdpMemoryRelease
+                ConnectionReleased = ScheduleMemoryRelease
             };
             AddSession(rdp);
             SelectedTab = rdp;
             await rdp.ConnectAsync().ConfigureAwait(true);
+            return;
+        }
+
+        if (latest.Protocol == ConnectionProtocol.Vnc)
+        {
+            if (_vncFactory is null)
+            {
+                throw new HostConnectionException(
+                    HostConnectionError.Configuration,
+                    "The VNC session is not configured.");
+            }
+
+            var vnc = new VncSessionTabViewModel(
+                latest,
+                _vncFactory,
+                RecordSuccessfulConnectionAsync,
+                _hostLibraryService.GetAsync);
+            AddSession(vnc);
+            SelectedTab = vnc;
+            await vnc.ConnectAsync().ConfigureAwait(true);
+            return;
+        }
+
+        if (latest.Protocol is ConnectionProtocol.Telnet or ConnectionProtocol.Serial)
+        {
+            if (_terminalFactory is null)
+            {
+                throw new HostConnectionException(
+                    HostConnectionError.Configuration,
+                    "The terminal connection is not configured.");
+            }
+
+            var terminal = new TerminalSessionTabViewModel(
+                latest,
+                _terminalFactory,
+                RecordSuccessfulConnectionAsync,
+                _hostLibraryService.GetAsync);
+            AddSession(terminal);
+            SelectedTab = terminal;
+            await terminal.ConnectAsync().ConfigureAwait(true);
             return;
         }
 
@@ -588,7 +670,7 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         RefreshAssistantLiveSessions();
     }
 
-    private void ScheduleRdpMemoryRelease()
+    private void ScheduleMemoryRelease()
     {
         // Allow the tab removal, render queue and completed connection tasks to drop their references.
         if (Volatile.Read(ref _disposed) != 0)
@@ -596,10 +678,18 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
             return;
         }
 
-        _pendingRdpCollection?.Dispose();
-        _pendingRdpCollection = DispatcherTimer.RunOnce(() =>
+        if (!Dispatcher.UIThread.CheckAccess())
         {
-            _pendingRdpCollection = null;
+            Dispatcher.UIThread.Post(
+                ScheduleMemoryRelease,
+                DispatcherPriority.Background);
+            return;
+        }
+
+        _pendingMemoryCollection?.Dispose();
+        _pendingMemoryCollection = DispatcherTimer.RunOnce(() =>
+        {
+            _pendingMemoryCollection = null;
             if (!_tabs.Any(tab => tab.IsConnected) &&
                 !Transfers.Tasks.Any(task => task.IsActive))
             {
@@ -614,6 +704,10 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         if (args.PropertyName == nameof(SessionTabViewModel.IsConnected) && sender is SessionTabViewModel session)
         {
             HostLibrary.NotifySessionChanged(session.Host.Id);
+            if (!session.IsConnected)
+            {
+                ScheduleMemoryRelease();
+            }
         }
     }
 
@@ -699,6 +793,7 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         session.CloseRequested -= OnSessionCloseRequested;
         session.PropertyChanged -= OnSessionStatusChanged;
         _tabs.RemoveAt(currentIndex);
+        ScheduleMemoryRelease();
         HostLibrary.NotifySessionChanged(session.Host.Id);
 
         _sessionUseOrder.Remove(session);
@@ -747,8 +842,8 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
     private async Task DisposeCoreOnUiThreadAsync()
     {
         Interlocked.Exchange(ref _disposed, 1);
-        _pendingRdpCollection?.Dispose();
-        _pendingRdpCollection = null;
+        _pendingMemoryCollection?.Dispose();
+        _pendingMemoryCollection = null;
         Assistant.Close();
         Assistant.CloseRequested -= OnAssistantCloseRequested;
         Assistant.SettingsRequested -= OnAssistantSettingsRequested;
@@ -928,6 +1023,8 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         newValue?.SetSelected(true);
         OnPropertyChanged(nameof(SelectedSession));
         OnPropertyChanged(nameof(SelectedRdpSession));
+        OnPropertyChanged(nameof(SelectedTerminalSession));
+        OnPropertyChanged(nameof(SelectedVncSession));
         if (newValue is not null)
         {
             _sessionUseOrder[newValue] = ++_sessionUseSequence;
@@ -1273,6 +1370,11 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
     private void OnThemeChanged(object? sender, EventArgs e)
     {
         foreach (var session in Tabs.OfType<SshSessionTabViewModel>())
+        {
+            session.ApplyTheme();
+        }
+
+        foreach (var session in Tabs.OfType<TerminalSessionTabViewModel>())
         {
             session.ApplyTheme();
         }

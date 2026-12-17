@@ -87,7 +87,7 @@
                 <arc:RadioCards x:Name="ThemeChoices"
                                 SelectedValue="{Binding SelectedTheme, Mode=TwoWay}"
                                 IsEnabled="{Binding IsNotSaving}"
-                                MinColumnWidth="110"
+                                MinColumnWidth="160"
                                 AutomationProperties.Name="{res:Loc Key=SettingsWindowTheme}">
                   <arc:RadioCardOption Value="light"
                                        Label="{res:Loc Key=SettingsThemeLight}"
@@ -190,6 +190,22 @@
                                 IsEnabled="{Binding IsNotSaving}"
                                 MinColumnWidth="120"
                                 AutomationProperties.Name="{res:Loc Key=SettingsLanguage}" />
+              </arc:SettingsRow>
+            </arc:SettingsGroup>
+
+            <arc:SettingsGroup Header="{res:Loc Key=SettingsLogRetention}">
+              <arc:SettingsRow Header="{res:Loc Key=SettingsLogRetentionDays}">
+                <arc:NumberField x:Name="LogRetentionDaysField"
+                                 Width="180"
+                                 Minimum="{Binding MinimumLogRetentionDays}"
+                                 Maximum="{Binding MaximumLogRetentionDays}"
+                                 Step="1"
+                                 MinimumFractionDigits="0"
+                                 MaximumFractionDigits="0"
+                                 Value="{Binding LogRetentionDays, Mode=TwoWay}"
+                                 Suffix="{res:Loc Key=SettingsLogRetentionUnit}"
+                                 IsEnabled="{Binding IsNotSaving}"
+                                 AutomationProperties.Name="{res:Loc Key=SettingsLogRetentionDays}" />
               </arc:SettingsRow>
             </arc:SettingsGroup>
 

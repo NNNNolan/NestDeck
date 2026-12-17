@@ -72,6 +72,38 @@ public sealed class EventLogService : IEventLogService
         }
     }
 
+    /// <inheritdoc />
+    public async Task<int> PurgeExpiredAsync(
+        int retentionDays,
+        CancellationToken cancellationToken = default)
+    {
+        if (!EventLogRetention.IsValid(retentionDays))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(retentionDays),
+                retentionDays,
+                $"Event log retention must be between {EventLogRetention.MinimumDays} and {EventLogRetention.MaximumDays} days.");
+        }
+
+        var cutoffUtc = _timeProvider
+            .GetUtcNow()
+            .ToUniversalTime()
+            .AddDays(-retentionDays);
+        try
+        {
+            return await _store
+                .DeleteBeforeAsync(cutoffUtc, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (EventLogException exception)
+        {
+            throw new EventLogException(
+                exception.Error,
+                "The expired event log records could not be removed.",
+                exception);
+        }
+    }
+
     private static void ValidateQuery(EventLogQuery query)
     {
         ArgumentNullException.ThrowIfNull(query);

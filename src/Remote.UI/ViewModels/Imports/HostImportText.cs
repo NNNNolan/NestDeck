@@ -213,6 +213,9 @@ internal static class HostImportText
         {
             ConnectionProtocol.Ssh => "SSH",
             ConnectionProtocol.Rdp => "RDP",
+            ConnectionProtocol.Telnet => "Telnet",
+            ConnectionProtocol.Serial => "Serial",
+            ConnectionProtocol.Vnc => "VNC",
             _ => Strings.Get("ImportUnspecified")
         };
     }

@@ -19,4 +19,7 @@ public sealed record HostProfile
     public string? PrivateKeyReference { get; init; }
     public SshOptions SshOptions { get; init; } = new();
     public RdpOptions RdpOptions { get; init; } = new();
+    public TelnetOptions TelnetOptions { get; init; } = new();
+    public SerialOptions SerialOptions { get; init; } = new();
+    public VncOptions VncOptions { get; init; } = new();
 }

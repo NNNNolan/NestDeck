@@ -13,6 +13,8 @@
     <ProjectReference Include="..\Remote.Ssh\Remote.Ssh.csproj" />
     <ProjectReference Include="..\Remote.Sftp\Remote.Sftp.csproj" />
     <ProjectReference Include="..\Remote.Rdp\Remote.Rdp.csproj" />
+    <ProjectReference Include="..\Remote.Terminal\Remote.Terminal.csproj" />
+    <ProjectReference Include="..\Remote.Vnc\Remote.Vnc.csproj" />
     <ProjectReference Include="..\Remote.Transfers\Remote.Transfers.csproj" />
     <ProjectReference Include="..\Remote.AI\Remote.AI.csproj" />
   </ItemGroup>

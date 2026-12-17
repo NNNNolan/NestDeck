@@ -27,14 +27,26 @@ public sealed partial class LauncherHostItemViewModel : LocalizedObservableObjec
 
     public string GroupPath => Profile.GroupPath;
 
-    public string ProtocolLabel =>
-        Profile.Protocol == ConnectionProtocol.Rdp ? "RDP" : "SSH";
+    public string ProtocolLabel => Profile.Protocol switch
+    {
+        ConnectionProtocol.Rdp => "RDP",
+        ConnectionProtocol.Telnet => "Telnet",
+        ConnectionProtocol.Serial => "Serial",
+        ConnectionProtocol.Vnc => "VNC",
+        _ => "SSH",
+    };
 
     public bool IsSsh => Profile.Protocol == ConnectionProtocol.Ssh;
 
     public bool IsRdp => Profile.Protocol == ConnectionProtocol.Rdp;
 
-    public bool CanOpen => IsSsh || IsRdp;
+    public bool IsTelnet => Profile.Protocol == ConnectionProtocol.Telnet;
+
+    public bool IsSerial => Profile.Protocol == ConnectionProtocol.Serial;
+
+    public bool IsVnc => Profile.Protocol == ConnectionProtocol.Vnc;
+
+    public bool CanOpen => IsSsh || IsRdp || IsTelnet || IsSerial || IsVnc;
 
     public string AccessibleName =>
         Strings.Format("QuickLauncherResultAccessible", Name, ProtocolLabel, Endpoint);

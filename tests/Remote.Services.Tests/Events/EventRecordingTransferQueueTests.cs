@@ -446,6 +446,14 @@ public sealed class EventRecordingTransferQueueTests
 
             return EventLogWriteResult.Recorded;
         }
+
+        public Task<int> PurgeExpiredAsync(
+            int retentionDays,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(0);
+        }
     }
 
     private sealed class CapturingEventLogStore : IEventLogStore
@@ -475,6 +483,14 @@ public sealed class EventRecordingTransferQueueTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult<IReadOnlyList<EventLogEntry>>([]);
+        }
+
+        public Task<int> DeleteBeforeAsync(
+            DateTimeOffset cutoffUtc,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(0);
         }
     }
 

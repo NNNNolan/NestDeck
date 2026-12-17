@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Remote.Core.Events;
 using Remote.Services.Ai;
 using Remote.Ssh.OhMyPosh;
 using Remote.UI.Models.Settings;
@@ -22,6 +23,7 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
     private const string DarkValue = "dark";
 
     private readonly IAppearanceSettingsStore _store;
+    private readonly IEventLogService? _eventLog;
     private readonly Func<string?> _readSystemLanguage;
     private readonly AiSettingsViewModel? _aiSettings;
     private readonly ILaunchAtLoginService _launchAtLogin;
@@ -31,6 +33,7 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
     private LaunchAtLoginStatus _launchAtLoginStatus;
     private string? _loadErrorKey;
     private LocalizedMessage? _saveError;
+    private string? _logRetentionErrorKey;
     private LocalizedMessage? _shortcutError;
     private LocalizedMessage? _launchAtLoginError;
     private bool _updatingFields;
@@ -135,15 +138,49 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
     {
     }
 
+    public AppearanceSettingsViewModel(
+        AppearanceSettingsStore store,
+        AiSettingsViewModel aiSettings,
+        ILaunchAtLoginService launchAtLogin,
+        ILauncherHotkeyService launcherHotkey,
+        OhMyPoshThemeStore promptThemes,
+        IEventLogService eventLog)
+        : this(
+            store,
+            Localization.ReadSystemLanguage,
+            aiSettings,
+            launchAtLogin,
+            launcherHotkey,
+            promptThemes,
+            eventLog)
+    {
+    }
+
+    internal AppearanceSettingsViewModel(
+        IAppearanceSettingsStore store,
+        IEventLogService eventLog)
+        : this(
+            store,
+            Localization.ReadSystemLanguage,
+            aiSettings: null,
+            new StandaloneLaunchAtLoginService(),
+            new StandaloneLauncherHotkeyService(),
+            promptThemes: null,
+            eventLog)
+    {
+    }
+
     private AppearanceSettingsViewModel(
         IAppearanceSettingsStore store,
         Func<string?> readSystemLanguage,
         AiSettingsViewModel? aiSettings,
         ILaunchAtLoginService launchAtLogin,
         ILauncherHotkeyService launcherHotkey,
-        OhMyPoshThemeStore? promptThemes)
+        OhMyPoshThemeStore? promptThemes,
+        IEventLogService? eventLog = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
+        _eventLog = eventLog;
         _readSystemLanguage = readSystemLanguage
             ?? throw new ArgumentNullException(nameof(readSystemLanguage));
         _aiSettings = aiSettings;
@@ -243,6 +280,14 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasChanges))]
     private string _translationProviderDraft = PublicDescriptionTranslationService.MyMemory;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasChanges))]
+    private decimal _logRetentionDays = AppearancePreferences.DefaultLogRetentionDays;
+
+    public decimal MinimumLogRetentionDays => AppearancePreferences.MinimumLogRetentionDays;
+
+    public decimal MaximumLogRetentionDays => AppearancePreferences.MaximumLogRetentionDays;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasChanges))]
@@ -359,7 +404,8 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
 
     public string? ErrorMessage =>
         _saveError?.Text ??
-        (_loadErrorKey is null ? null : Strings.Get(_loadErrorKey));
+        (_loadErrorKey is null ? null : Strings.Get(_loadErrorKey)) ??
+        (_logRetentionErrorKey is null ? null : Strings.Get(_logRetentionErrorKey));
 
     public bool HasError => ErrorMessage is not null;
 
@@ -474,6 +520,11 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
         Localization.ApplyPreference(_saved.UiLanguage, readSystemLanguage);
     }
 
+    public Task PurgeExpiredLogsAsync(CancellationToken cancellationToken = default)
+    {
+        return ApplyLogRetentionAsync(_saved.LogRetentionDays, cancellationToken);
+    }
+
     public void BeginEdit()
     {
         _aiSettings?.BeginSettings();
@@ -562,6 +613,7 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
             ApplySaved();
             ApplySavedLanguage(languageCulture);
             OnPropertyChanged(nameof(HasChanges));
+            await ApplyLogRetentionAsync(snapshot.LogRetentionDays).ConfigureAwait(true);
             AppearanceSaved?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception exception) when (IsSaveFailure(exception))
@@ -830,7 +882,8 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
             SelectedTerminalFont?.Name,
             (int)Math.Round(TerminalFontSize, MidpointRounding.AwayFromZero),
             TranslatePublicDescriptionsDraft,
-            TranslationProviderDraft);
+            TranslationProviderDraft,
+            (int)Math.Round(LogRetentionDays, MidpointRounding.AwayFromZero));
     }
 
     private void Preview()
@@ -864,6 +917,7 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
             SelectedSshPromptTheme = _saved.SshPromptTheme;
             TranslatePublicDescriptionsDraft = _saved.TranslatePublicDescriptions;
             TranslationProviderDraft = _saved.TranslationProvider;
+            LogRetentionDays = _saved.LogRetentionDays;
             ShortcutDraft = SavedShortcut.Text;
             RestoreFontFields();
             _usesDefaultTransparency = _saved.Transparency is null;
@@ -875,6 +929,39 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
         }
 
         OnPropertyChanged(nameof(HasChanges));
+    }
+
+    private async Task ApplyLogRetentionAsync(
+        int retentionDays,
+        CancellationToken cancellationToken = default)
+    {
+        if (_eventLog is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _ = await _eventLog
+                .PurgeExpiredAsync(retentionDays, cancellationToken)
+                .ConfigureAwait(true);
+        }
+        catch (EventLogException)
+        {
+            if (_logRetentionErrorKey != "SettingsLogRetentionCleanupFailed")
+            {
+                _logRetentionErrorKey = "SettingsLogRetentionCleanupFailed";
+                NotifyErrorChanged();
+            }
+
+            return;
+        }
+
+        if (_logRetentionErrorKey is not null)
+        {
+            _logRetentionErrorKey = null;
+            NotifyErrorChanged();
+        }
     }
 
     private void RestoreFontFields()

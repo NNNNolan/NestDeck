@@ -1,3 +1,4 @@
+using Remote.Core.Events;
 using Remote.Services.Ai;
 using Remote.Ssh.OhMyPosh;
 
@@ -21,7 +22,8 @@ public sealed record AppearancePreferences(
     string? TerminalFontFamily = null,
     int TerminalFontSize = AppearancePreferences.DefaultTerminalFontSize,
     bool TranslatePublicDescriptions = false,
-    string TranslationProvider = PublicDescriptionTranslationService.MyMemory)
+    string TranslationProvider = PublicDescriptionTranslationService.MyMemory,
+    int LogRetentionDays = AppearancePreferences.DefaultLogRetentionDays)
 {
     public const int CurrentVersion = 1;
     public const string SystemLanguage = SupportedLanguages.SystemValue;
@@ -30,6 +32,9 @@ public sealed record AppearancePreferences(
     public const string PowerlinePromptTheme = "powerline";
     public const int DefaultUiFontSize = 14;
     public const int DefaultTerminalFontSize = 15;
+    public const int DefaultLogRetentionDays = EventLogRetention.DefaultDays;
+    public const int MinimumLogRetentionDays = EventLogRetention.MinimumDays;
+    public const int MaximumLogRetentionDays = EventLogRetention.MaximumDays;
     public const double MinimumFontSize = 10;
     public const double MaximumFontSize = 24;
     public const string EnglishLanguage =
@@ -64,6 +69,12 @@ public sealed record AppearancePreferences(
         {
             throw new InvalidDataException(
                 "Appearance transparency must be between 0 and 100.");
+        }
+
+        if (!EventLogRetention.IsValid(LogRetentionDays))
+        {
+            throw new InvalidDataException(
+                $"Log retention must be between {MinimumLogRetentionDays} and {MaximumLogRetentionDays} days.");
         }
 
         if (UiLanguage is null)

@@ -156,6 +156,40 @@ public sealed class SqliteEventLogTests : IDisposable
     }
 
     [TestMethod]
+    public async Task DeleteBefore_RemovesOnlyEventsStrictlyOlderThanCutoff()
+    {
+        var hostId = Guid.NewGuid();
+        var cutoff = new DateTimeOffset(2026, 6, 10, 12, 0, 0, TimeSpan.Zero);
+        _ = await AddAsync(
+            hostId,
+            EventProtocol.Ssh,
+            EventCategory.Connection,
+            cutoff.AddTicks(-1));
+        var boundary = await AddAsync(
+            hostId,
+            EventProtocol.Ssh,
+            EventCategory.Connection,
+            cutoff);
+        var newer = await AddAsync(
+            hostId,
+            EventProtocol.Ssh,
+            EventCategory.Connection,
+            cutoff.AddTicks(1));
+
+        var deleted = await _store.DeleteBeforeAsync(cutoff);
+
+        Assert.AreEqual(1, deleted);
+        var entries = await _store.QueryAsync(new EventLogQuery
+        {
+            FromUtc = cutoff.AddDays(-1),
+            ToUtcExclusive = cutoff.AddDays(1),
+        });
+        CollectionAssert.AreEqual(
+            new[] { newer.Id, boundary.Id },
+            entries.Select(entry => entry.Id).ToArray());
+    }
+
+    [TestMethod]
     public async Task EventTable_HasOnlyClosedAndLocalIdentifierColumns()
     {
         _ = await _store.ListAsync();

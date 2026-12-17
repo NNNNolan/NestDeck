@@ -44,7 +44,14 @@ public static class AppServiceRegistration
         services.AddSingleton<ILauncherHotkeyService>(
             _ => LauncherHotkeyService.CreateDefault());
         services.AddSingleton<AiSettingsViewModel>();
-        services.AddSingleton<AppearanceSettingsViewModel>();
+        services.AddSingleton<AppearanceSettingsViewModel>(static provider =>
+            new AppearanceSettingsViewModel(
+                provider.GetRequiredService<AppearanceSettingsStore>(),
+                provider.GetRequiredService<AiSettingsViewModel>(),
+                provider.GetRequiredService<ILaunchAtLoginService>(),
+                provider.GetRequiredService<ILauncherHotkeyService>(),
+                provider.GetRequiredService<OhMyPoshThemeStore>(),
+                provider.GetRequiredService<IEventLogService>()));
         services.AddSingleton<EventLogViewModel>(static provider =>
             new EventLogViewModel(
                 provider.GetRequiredService<IEventLogService>(),
@@ -88,7 +95,11 @@ public static class AppServiceRegistration
                 aiHistoryService:
                     provider.GetRequiredService<IAiConversationHistoryService>(),
                 remotePlanner:
-                    provider.GetRequiredService<RemoteFileBatchPlanner>())
+                    provider.GetRequiredService<RemoteFileBatchPlanner>(),
+                terminalFactory:
+                    provider.GetRequiredService<ITerminalConnectionFactory>(),
+                vncFactory:
+                    provider.GetRequiredService<IVncSessionFactory>())
             {
                 PublicTranslations = provider.GetRequiredService<PublicDescriptionTranslationService>(),
                 AiRuntimeSettingsService = provider.GetRequiredService<AiSettingsService>()

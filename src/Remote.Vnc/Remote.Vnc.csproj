@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="Remote.Services" />
+    <InternalsVisibleTo Include="Remote.Vnc.Tests" />
+    <InternalsVisibleTo Include="Remote.Services.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Remote.Core\Remote.Core.csproj" />
+    <ProjectReference Include="..\..\vendor\velashell\vnc\VelaShell.Vnc.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,18 +1,26 @@
+using Remote.Core.Connections;
 using Remote.Core.Hosts;
+using Remote.UI.Resources;
 
 namespace Remote.UI.ViewModels.Sessions;
 
 public abstract class SessionTabViewModel : LocalizedObservableObject, IAsyncDisposable
 {
-    protected SessionTabViewModel(HostProfile host)
+    private readonly Func<Guid, CancellationToken, Task<HostProfile?>>? _reloadHost;
+    private LocalizedMessage? _reloadError;
+
+    protected SessionTabViewModel(
+        HostProfile host,
+        Func<Guid, CancellationToken, Task<HostProfile?>>? reloadHost = null)
     {
         ArgumentNullException.ThrowIfNull(host);
         Host = host;
+        _reloadHost = reloadHost;
     }
 
     public event Action<SessionTabViewModel>? CloseRequested;
 
-    public HostProfile Host { get; }
+    public HostProfile Host { get; private set; }
 
     public abstract Guid SessionId { get; }
 
@@ -20,9 +28,25 @@ public abstract class SessionTabViewModel : LocalizedObservableObject, IAsyncDis
 
     public abstract string TabAccessibleName { get; }
 
-    public virtual bool IsRdp => false;
+    public ConnectionProtocol Protocol => Host.Protocol;
 
-    public bool IsSsh => !IsRdp;
+    public bool IsSsh => Protocol == ConnectionProtocol.Ssh;
+
+    public bool IsRdp => Protocol == ConnectionProtocol.Rdp;
+
+    public bool IsTelnet => Protocol == ConnectionProtocol.Telnet;
+
+    public bool IsSerial => Protocol == ConnectionProtocol.Serial;
+
+    public bool IsVnc => Protocol == ConnectionProtocol.Vnc;
+
+    public bool ShowsTerminalIcon =>
+        Protocol is ConnectionProtocol.Ssh or
+            ConnectionProtocol.Telnet or
+            ConnectionProtocol.Serial;
+
+    public bool ShowsGraphicIcon =>
+        Protocol is ConnectionProtocol.Rdp or ConnectionProtocol.Vnc;
 
     public abstract bool IsConnected { get; }
 
@@ -33,6 +57,98 @@ public abstract class SessionTabViewModel : LocalizedObservableObject, IAsyncDis
     internal virtual ValueTask CloseByUserAsync() => DisposeAsync();
 
     public abstract ValueTask DisposeAsync();
+
+    protected async ValueTask<bool> RefreshHostForReconnectAsync(CancellationToken cancellationToken)
+    {
+        if (_reloadHost is null)
+        {
+            return true;
+        }
+
+        HostProfile? latest;
+        try
+        {
+            latest = await _reloadHost(Host.Id, cancellationToken).ConfigureAwait(true);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (latest is null)
+            {
+                _reloadError = new LocalizedMessage("HostDeleted");
+                return false;
+            }
+
+            if (latest.Id != Host.Id || !HostIdentityComparer.AreSameEndpoint(Host, latest))
+            {
+                _reloadError = new LocalizedMessage("ReconnectTargetChanged");
+                return false;
+            }
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            _reloadError = new LocalizedMessage("ReloadHostError", exception.Message);
+            return false;
+        }
+
+        _reloadError = null;
+        Host = latest;
+        OnPropertyChanged(nameof(Host));
+        OnPropertyChanged(nameof(TabTitle));
+        OnPropertyChanged(nameof(TabAccessibleName));
+        return true;
+    }
+
+    protected string DescribeConnectionFailure(HostConnectionError? error, string endpoint)
+    {
+        if (error == HostConnectionError.Configuration && _reloadError is not null)
+        {
+            return _reloadError.Text;
+        }
+
+        if (IsSerial)
+        {
+            return Strings.Format("SerialPortUnavailable", endpoint);
+        }
+
+        var protocol = IsVnc ? "VNC" : "Telnet";
+        return error switch
+        {
+            HostConnectionError.Authentication => Strings.Get("ConnectionAuthenticationFailed"),
+            HostConnectionError.HostKeyRejected => Strings.Get("VncCertificateRejected"),
+            HostConnectionError.HostKeyVerificationUnavailable => Strings.Get("VncCertificateUnavailable"),
+            HostConnectionError.Timeout => Strings.Format("RemoteConnectionTimeout", protocol, endpoint),
+            HostConnectionError.Protocol => Strings.Format("RemoteProtocolError", protocol, endpoint),
+            HostConnectionError.Configuration => Strings.Format("RemoteConfigurationError", protocol),
+            _ => Strings.Format("RemoteConnectionFailed", protocol, endpoint)
+        };
+    }
+
+    protected static HostConnectionException? FindHostError(Exception exception)
+    {
+        while (exception is not null)
+        {
+            if (exception is HostConnectionException hostError)
+            {
+                return hostError;
+            }
+
+            if (exception is AggregateException aggregate)
+            {
+                foreach (var inner in aggregate.Flatten().InnerExceptions)
+                {
+                    var found = FindHostError(inner);
+                    if (found is not null)
+                    {
+                        return found;
+                    }
+                }
+
+                return null;
+            }
+
+            exception = exception.InnerException!;
+        }
+
+        return null;
+    }
 
     protected void NotifyCloseRequested()
     {
