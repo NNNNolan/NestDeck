@@ -1,9 +1,11 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Remote.Core.AI;
 using Remote.Core.Files;
 using Remote.Ssh.Completion;
 using Remote.UI.Models.Sftp;
+using Remote.UI.ViewModels.Sftp;
 using TKCode.Terminal.Core;
 
 namespace Remote.UI.ViewModels.Sessions;
@@ -12,7 +14,13 @@ public sealed partial class SshTerminalPaneViewModel
 {
     private const int MaximumDraftLength = 512;
     private const int MaximumHistoryEntries = 32;
+    private const int MaximumCachedPathEntries = 4096;
+    private static readonly TimeSpan PathCompletionDebounceDelay = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan PathCompletionCacheLifetime = TimeSpan.FromSeconds(3);
     private readonly List<string> _completionHistory = [];
+    private PathDirectoryCache? _pathDirectoryCache;
+    private PathDirectoryRequest? _pathDirectoryRequest;
+    private CancellationTokenSource? _pathCacheExpiration;
     private bool _primaryPromptPending;
     private string? _completionDraft;
     private ShellAnchor? _completionStart;
@@ -255,7 +263,9 @@ public sealed partial class SshTerminalPaneViewModel
         }
 
         var revision = CompletionRevision;
-        var entries = await files.ListDirectoryAsync(directory, cancellationToken).ConfigureAwait(true);
+        var entries = await GetPathDirectoryEntriesAsync(
+                files, directory, explicitlyRequested, cancellationToken)
+            .ConfigureAwait(true);
         if (!CanCompleteInput || CompletionRevision != revision)
         {
             return [];
@@ -286,8 +296,141 @@ public sealed partial class SshTerminalPaneViewModel
             .ToArray();
     }
 
+    private async Task<IReadOnlyList<FileEntry>> GetPathDirectoryEntriesAsync(
+        SftpPaneViewModel files,
+        string directory,
+        bool refresh,
+        CancellationToken cancellationToken)
+    {
+        var filesId = files.InstanceId;
+        var remoteGeneration = files.RemoteGeneration;
+        var navigationRevision = files.NavigationRevision;
+        if (_pathDirectoryRequest is { } request &&
+            request.Matches(filesId, remoteGeneration, navigationRevision, directory))
+        {
+            return await request.Task.WaitAsync(cancellationToken).ConfigureAwait(true);
+        }
+
+        if (!refresh &&
+            _pathDirectoryCache is { } cache &&
+            cache.Matches(
+                filesId,
+                remoteGeneration,
+                navigationRevision,
+                directory,
+                Stopwatch.GetTimestamp()))
+        {
+            return cache.Entries;
+        }
+
+        if (!refresh)
+        {
+            await Task.Delay(PathCompletionDebounceDelay, cancellationToken).ConfigureAwait(true);
+            if (_pathDirectoryRequest is { } delayedRequest &&
+                delayedRequest.Matches(filesId, remoteGeneration, navigationRevision, directory))
+            {
+                return await delayedRequest.Task.WaitAsync(cancellationToken).ConfigureAwait(true);
+            }
+
+            if (_pathDirectoryCache is { } delayedCache &&
+                delayedCache.Matches(
+                    filesId,
+                    remoteGeneration,
+                    navigationRevision,
+                    directory,
+                    Stopwatch.GetTimestamp()))
+            {
+                return delayedCache.Entries;
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var task = files.ListDirectoryAsync(directory, files.RemoteSessionToken);
+        var nextRequest = new PathDirectoryRequest(
+            filesId, remoteGeneration, navigationRevision, directory, task);
+        _pathDirectoryRequest = nextRequest;
+        _ = ObservePathDirectoryRequestAsync(nextRequest);
+        return await task.WaitAsync(cancellationToken).ConfigureAwait(true);
+    }
+
+    private async Task ObservePathDirectoryRequestAsync(PathDirectoryRequest request)
+    {
+        IReadOnlyList<FileEntry>? entries = null;
+        try
+        {
+            entries = await request.Task.ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception)
+        {
+        }
+
+        if (!ReferenceEquals(_pathDirectoryRequest, request))
+        {
+            return;
+        }
+
+        _pathDirectoryRequest = null;
+        if (entries is null || entries.Count > MaximumCachedPathEntries)
+        {
+            return;
+        }
+
+        _pathDirectoryCache = new PathDirectoryCache(
+            request.FilesId,
+            request.RemoteGeneration,
+            request.NavigationRevision,
+            request.Directory,
+            Stopwatch.GetTimestamp() + (long)(PathCompletionCacheLifetime.TotalSeconds * Stopwatch.Frequency),
+            entries as FileEntry[] ?? entries.ToArray());
+        StartPathCacheExpiration();
+    }
+
+    private void StartPathCacheExpiration()
+    {
+        var previous = _pathCacheExpiration;
+        _pathCacheExpiration = null;
+        previous?.Cancel();
+        var expiration = new CancellationTokenSource();
+        _pathCacheExpiration = expiration;
+        _ = ExpirePathCacheAsync(expiration);
+    }
+
+    private async Task ExpirePathCacheAsync(CancellationTokenSource expiration)
+    {
+        try
+        {
+            await Task.Delay(PathCompletionCacheLifetime, expiration.Token).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException) when (expiration.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            if (ReferenceEquals(_pathCacheExpiration, expiration))
+            {
+                _pathDirectoryCache = null;
+                _pathCacheExpiration = null;
+            }
+
+            expiration.Dispose();
+        }
+    }
+
+    private void ClearPathCompletionCache()
+    {
+        _pathDirectoryCache = null;
+        _pathDirectoryRequest = null;
+        var expiration = _pathCacheExpiration;
+        _pathCacheExpiration = null;
+        expiration?.Cancel();
+    }
+
     private void ResetCompletion()
     {
+        ClearPathCompletionCache();
         _inlinePromptStart = null;
         _pendingAnchor = null;
         _primaryPromptPending = false;
@@ -305,6 +448,7 @@ public sealed partial class SshTerminalPaneViewModel
         switch (prompt.Kind)
         {
             case SemanticPromptKind.PromptStart:
+                ClearPathCompletionCache();
                 _pendingSubmittedCommand = null;
                 _primaryPromptPending = prompt.PrimaryPrompt;
                 _inlinePromptStart = null;
@@ -363,6 +507,7 @@ public sealed partial class SshTerminalPaneViewModel
 
     private void ObserveWorkingDirectory()
     {
+        ClearPathCompletionCache();
         CompletionRevision++;
         OnPropertyChanged(nameof(HeaderLocation));
     }
@@ -570,6 +715,55 @@ public sealed partial class SshTerminalPaneViewModel
 
     private static bool IsSimpleInputCharacter(char character) =>
         char.IsAsciiLetterOrDigit(character) || character is ' ' or '-' or '_' or '=' or '.' or '/' or '~';
+
+    private readonly record struct PathDirectoryCache(
+        Guid FilesId,
+        int RemoteGeneration,
+        int NavigationRevision,
+        string Directory,
+        long ExpiresAt,
+        FileEntry[] Entries)
+    {
+        public bool Matches(
+            Guid filesId,
+            int remoteGeneration,
+            int navigationRevision,
+            string directory,
+            long now) =>
+            FilesId == filesId &&
+            RemoteGeneration == remoteGeneration &&
+            NavigationRevision == navigationRevision &&
+            string.Equals(Directory, directory, StringComparison.Ordinal) &&
+            now < ExpiresAt;
+    }
+
+    private sealed class PathDirectoryRequest(
+        Guid filesId,
+        int remoteGeneration,
+        int navigationRevision,
+        string directory,
+        Task<IReadOnlyList<FileEntry>> task)
+    {
+        public Guid FilesId { get; } = filesId;
+
+        public int RemoteGeneration { get; } = remoteGeneration;
+
+        public int NavigationRevision { get; } = navigationRevision;
+
+        public string Directory { get; } = directory;
+
+        public Task<IReadOnlyList<FileEntry>> Task { get; } = task;
+
+        public bool Matches(
+            Guid candidateFilesId,
+            int candidateRemoteGeneration,
+            int candidateNavigationRevision,
+            string candidateDirectory) =>
+            FilesId == candidateFilesId &&
+            RemoteGeneration == candidateRemoteGeneration &&
+            NavigationRevision == candidateNavigationRevision &&
+            string.Equals(Directory, candidateDirectory, StringComparison.Ordinal);
+    }
 }
 
 internal sealed record InlineCompletionRequest(

@@ -604,6 +604,80 @@ public sealed class SshSessionUiTests
     }
 
     [TestMethod]
+    public async Task InlineCompletion_RapidTypingRequestsOnlyFinalDraft()
+    {
+        var host = await _service.CreateAsync(CreateHost("Inline debounce", "[REDACTED]"));
+        var channel = new FakeSshTerminalChannel("\u001b]133;A\a$ \u001b]133;B\a");
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(new FakeSshSessionConnection(channel));
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            using var secrets = new UiMemorySecretStore();
+            using var models = new AiModelCatalogClient();
+            var redactor = new SensitiveTextRedactor();
+            var settings = new AiSettingsService(
+                Path.Combine(_testDirectory, "remote.db"),
+                secrets,
+                models,
+                redactor);
+            using var key = SecretMaterial.FromString(string.Join('-', "inline", "rapid", "key"));
+            await settings.SaveAsync(
+                "https://ai.example.test/v1",
+                "inline-test",
+                AiProtocol.OpenAiChatCompletions,
+                AiKeyChange.Replace,
+                key,
+                enableSshInlineCompletion: true);
+            var streamer = new SelectionTranslationStreamer { Reply = "tatus" };
+            var chat = new AiChatService(settings, streamer, redactor, new ConversationAliasRegistry());
+            var workspace = new WorkspaceViewModel(_service, factory, aiChatService: chat)
+            {
+                AiRuntimeSettingsService = settings,
+            };
+            var window = new WorkspaceWindow(workspace) { Width = 1200, Height = 800 };
+            try
+            {
+                window.Show();
+                await workspace.ConnectHostAsync(host);
+                var pane = workspace.SelectedSession!.Panes[0];
+                await WaitUntilAsync(
+                    () => pane.CanCompleteInput &&
+                          window.GetVisualDescendants().OfType<TerminalView>()
+                              .Any(view => view.IsFocused),
+                    "A trusted terminal prompt did not become active.");
+                var view = window.GetVisualDescendants()
+                    .OfType<SshTerminalPaneView>()
+                    .Single();
+
+                foreach (var character in "git s")
+                {
+                    var text = character.ToString();
+                    var writesBefore = channel.Writes.Count;
+                    window.KeyTextInput(text);
+                    await WaitUntilAsync(
+                        () => channel.Writes.Count > writesBefore,
+                        "The typed character did not reach SSH.");
+                    channel.EmitOutput(text);
+                    Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(100);
+                }
+
+                await WaitUntilAsync(
+                    () => view.InlineCompletionSuffix == "tatus",
+                    "The final draft did not receive its inline completion.");
+                Assert.AreEqual(1, streamer.Requests.Count);
+            }
+            finally
+            {
+                window.Close();
+                await workspace.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
     public async Task InlineCompletion_SettingSavedAfterDialogClosesAppliesToOpenPane()
     {
         var host = await _service.CreateAsync(CreateHost("Inline completion settings", "192.0.2.40"));
@@ -814,6 +888,138 @@ public sealed class SshSessionUiTests
             }
             finally
             {
+                await workspace.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task TerminalCompletion_CdReusesDirectoryListingWhileTyping()
+    {
+        var host = await _service.CreateAsync(CreateHost("Directory cache", "[REDACTED]"));
+        var channel = new FakeSshTerminalChannel(
+            "\u001b]7;file://example.test/work\a\u001b]133;A\a$ \u001b]133;B\a");
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(new FakeSshSessionConnection(channel));
+        var files = new UiSftpDirectorySession { WorkingDirectory = "/home/example" };
+        files.SetEntries("/home/example");
+        files.SetEntries("/work",
+            new FileEntry("/work/folder", "folder", FileEntryKind.Directory, 0, null),
+            new FileEntry("/work/foobar", "foobar", FileEntryKind.Directory, 0, null));
+        var filesFactory = new UiSftpConnectionFactory();
+        filesFactory.EnqueueSession(files);
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var workspace = new WorkspaceViewModel(_service, factory, filesFactory: filesFactory);
+            try
+            {
+                await workspace.ConnectHostAsync(host);
+                var session = (SshSessionTabViewModel)workspace.SelectedSession!;
+                var pane = session.Panes[0];
+                await session.Files!.EnsureOpenAsync(session.Generation);
+                await WaitUntilAsync(() => pane.CanCompleteInput && session.Files?.Pane.IsReady == true,
+                    "The primary prompt or SFTP session was unavailable.");
+
+                pane.TrackCompletionText("cd ");
+                var currentDirectory = await pane.GetPathCompletionsAsync(
+                    explicitlyRequested: false, CancellationToken.None);
+                var reads = files.ListedPaths.Count;
+                var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                files.ListGatePath = "/work";
+                files.ListGate = gate;
+
+                pane.TrackCompletionText("fo");
+                var partialDirectoryTask = pane.GetPathCompletionsAsync(
+                    explicitlyRequested: false, CancellationToken.None);
+                Assert.IsTrue(
+                    partialDirectoryTask.IsCompletedSuccessfully,
+                    "Typing inside the cached directory waited for another SFTP request.");
+                var partialDirectory = await partialDirectoryTask;
+
+                CollectionAssert.AreEqual(
+                    new[] { "folder/", "foobar/" },
+                    currentDirectory.Select(candidate => candidate.DisplayText).ToArray());
+                CollectionAssert.AreEqual(
+                    new[] { "folder/", "foobar/" },
+                    partialDirectory.Select(candidate => candidate.DisplayText).ToArray());
+                Assert.AreEqual("lder/", partialDirectory[0].InsertText);
+                Assert.AreEqual("obar/", partialDirectory[1].InsertText);
+                Assert.AreEqual(reads, files.ListedPaths.Count);
+            }
+            finally
+            {
+                files.ListGate?.TrySetResult();
+                await workspace.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task TerminalCompletion_CdCancellationKeepsSharedDirectoryRequest()
+    {
+        var host = await _service.CreateAsync(CreateHost("Directory coalescing", "[REDACTED]"));
+        var channel = new FakeSshTerminalChannel(
+            "\u001b]7;file://example.test/work\a\u001b]133;A\a$ \u001b]133;B\a");
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(new FakeSshSessionConnection(channel));
+        var files = new UiSftpDirectorySession { WorkingDirectory = "/home/example" };
+        files.SetEntries("/home/example");
+        files.SetEntries("/work",
+            new FileEntry("/work/folder", "folder", FileEntryKind.Directory, 0, null));
+        var filesFactory = new UiSftpConnectionFactory();
+        filesFactory.EnqueueSession(files);
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var workspace = new WorkspaceViewModel(_service, factory, filesFactory: filesFactory);
+            try
+            {
+                await workspace.ConnectHostAsync(host);
+                var session = (SshSessionTabViewModel)workspace.SelectedSession!;
+                var pane = session.Panes[0];
+                await session.Files!.EnsureOpenAsync(session.Generation);
+                await WaitUntilAsync(() => pane.CanCompleteInput && session.Files?.Pane.IsReady == true,
+                    "The primary prompt or SFTP session was unavailable.");
+
+                pane.TrackCompletionText("cd ");
+                var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                files.ListGatePath = "/work";
+                files.ListGate = gate;
+                var reads = files.ListedPaths.Count;
+                using var cancellation = new CancellationTokenSource();
+                var canceled = pane.GetPathCompletionsAsync(
+                    explicitlyRequested: false, cancellation.Token);
+                await WaitUntilAsync(
+                    () => files.ListedPaths.Count > reads,
+                    "The shared SFTP directory request did not start.");
+                var joined = pane.GetPathCompletionsAsync(
+                    explicitlyRequested: false, CancellationToken.None);
+
+                cancellation.Cancel();
+                try
+                {
+                    await canceled;
+                    Assert.Fail("Canceling the caller did not stop its completion request.");
+                }
+                catch (OperationCanceledException)
+                {
+                }
+
+                Assert.IsFalse(joined.IsCompleted);
+
+                gate.SetResult();
+                var paths = await joined;
+
+                Assert.AreEqual(1, paths.Count);
+                Assert.AreEqual("folder/", paths[0].DisplayText);
+                Assert.AreEqual(reads + 1, files.ListedPaths.Count);
+            }
+            finally
+            {
+                files.ListGate?.TrySetResult();
                 await workspace.DisposeAsync();
             }
         });

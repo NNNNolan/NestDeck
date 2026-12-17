@@ -422,6 +422,7 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
         }
 
         StopReads();
+        ClearPathCompletionCache();
         _handle = null;
         await WaitForPendingWritesAsync().ConfigureAwait(true);
         _input.Dispose();

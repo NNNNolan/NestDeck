@@ -15,6 +15,7 @@ namespace Remote.UI.Views.Sessions;
 
 public partial class SshTerminalPaneView
 {
+    private static readonly TimeSpan InlineCompletionDebounceDelay = TimeSpan.FromMilliseconds(325);
     private AiChatService? _inlineCompletionService;
     private AiSettingsViewModel? _inlineSettingsSource;
     private AiSettingsSnapshot? _inlineRuntimeSettings;
@@ -169,7 +170,7 @@ public partial class SshTerminalPaneView
     {
         try
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(225), cancellation.Token);
+            await Task.Delay(InlineCompletionDebounceDelay, cancellation.Token);
             if (!IsInlineContextCurrent(context))
             {
                 return;
@@ -326,6 +327,12 @@ public partial class SshTerminalPaneView
 
     private sealed class InlineCompletionLayer(SshTerminalPaneView owner) : ITerminalRenderLayer
     {
+        private string? _cachedText;
+        private FontFamily? _cachedFontFamily;
+        private double _cachedFontSize;
+        private IBrush? _cachedBrush;
+        private FormattedText? _cachedFormattedText;
+
         public TerminalLayerPlacement Placement => TerminalLayerPlacement.AboveText;
 
         public void Render(DrawingContext draw, TerminalRenderContext context)
@@ -333,6 +340,7 @@ public partial class SshTerminalPaneView
             if (owner._inlineSuffix is not { } suffix || owner.Terminal.Snapshot is not { } frame ||
                 owner._lastInlineContext is not { } input || !owner.IsInlineContextCurrent(input) || !InlineSuggestionFits(frame, suffix))
             {
+                ResetTextCache();
                 return;
             }
 
@@ -343,9 +351,38 @@ public partial class SshTerminalPaneView
                 return;
             }
 
-            var text = new FormattedText(suffix, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                new Typeface(owner.Terminal.FontFamily), owner.Terminal.FontSize, muted);
+            var fontFamily = owner.Terminal.FontFamily;
+            var fontSize = owner.Terminal.FontSize;
+            if (_cachedFormattedText is null ||
+                !string.Equals(_cachedText, suffix, StringComparison.Ordinal) ||
+                !Equals(_cachedFontFamily, fontFamily) ||
+                _cachedFontSize != fontSize ||
+                !ReferenceEquals(_cachedBrush, muted))
+            {
+                _cachedText = suffix;
+                _cachedFontFamily = fontFamily;
+                _cachedFontSize = fontSize;
+                _cachedBrush = muted;
+                _cachedFormattedText = new FormattedText(
+                    suffix,
+                    CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight,
+                    new Typeface(fontFamily),
+                    fontSize,
+                    muted);
+            }
+
+            var text = _cachedFormattedText;
             draw.DrawText(text, new Point(cells.X, cells.Y + Math.Max(0, (cells.Height - text.Height) / 2)));
+        }
+
+        private void ResetTextCache()
+        {
+            _cachedText = null;
+            _cachedFontFamily = null;
+            _cachedFontSize = 0;
+            _cachedBrush = null;
+            _cachedFormattedText = null;
         }
     }
 }
