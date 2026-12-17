@@ -1057,6 +1057,184 @@ public sealed class SshSessionUiTests
     }
 
     [TestMethod]
+    public async Task TerminalSelection_WorksInsideWorkspaceScrollArea()
+    {
+        var host = await _service.CreateAsync(CreateHost("Selection", "[REDACTED]"));
+        var channel = new FakeSshTerminalChannel("\u001b[?2004hfirst\r\nsecond");
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(new FakeSshSessionConnection(channel));
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var workspace = new WorkspaceViewModel(_service, factory);
+            var window = new WorkspaceWindow(workspace) { Width = 1200, Height = 800 };
+            try
+            {
+                window.Show();
+                await workspace.ConnectHostAsync(host);
+                var pane = ((SshSessionTabViewModel)workspace.SelectedSession!).Panes[0];
+                await WaitUntilAsync(
+                    () => pane.Snapshot is { Rows.Length: > 1 } snapshot &&
+                          RowText(snapshot.Rows[1]).StartsWith("second", StringComparison.Ordinal),
+                    "Terminal output did not display two rows.");
+
+                var terminal = FindTerminalView(window);
+                var start = terminal.CellBounds(0, 0, 1).Center;
+                var end = terminal.CellBounds(5, 1, 1).Center;
+                var startPoint = terminal.TranslatePoint(start, window)!.Value;
+                var endPoint = terminal.TranslatePoint(end, window)!.Value;
+                window.MouseDown(startPoint, Avalonia.Input.MouseButton.Left);
+                window.MouseMove(endPoint, RawInputModifiers.LeftMouseButton);
+                window.MouseUp(endPoint, Avalonia.Input.MouseButton.Left);
+
+                Assert.AreEqual("first\nsecond", pane.GetSelectedText());
+            }
+            finally
+            {
+                window.Close();
+                await workspace.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task TerminalSelection_ContinuesOutsideGridAndCopies()
+    {
+        var host = await _service.CreateAsync(CreateHost("Selection outside", "[REDACTED]"));
+        var channel = new FakeSshTerminalChannel("\u001b[?2004hfirst\r\nsecond");
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(new FakeSshSessionConnection(channel));
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var workspace = new WorkspaceViewModel(_service, factory);
+            var window = new WorkspaceWindow(workspace) { Width = 1200, Height = 800 };
+            try
+            {
+                window.Show();
+                await workspace.ConnectHostAsync(host);
+                var pane = ((SshSessionTabViewModel)workspace.SelectedSession!).Panes[0];
+                await WaitUntilAsync(
+                    () => pane.Snapshot is { Rows.Length: > 1 } snapshot &&
+                          RowText(snapshot.Rows[1]).StartsWith("second", StringComparison.Ordinal),
+                    "Terminal output did not display two rows.");
+
+                var terminal = FindTerminalView(window);
+                var start = terminal.CellBounds(5, 1, 1).Center;
+                var outside = terminal.TranslatePoint(new Point(-8, -8), window)!.Value;
+                window.MouseDown(
+                    terminal.TranslatePoint(start, window)!.Value,
+                    Avalonia.Input.MouseButton.Left);
+                window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
+                window.MouseUp(outside, Avalonia.Input.MouseButton.Left);
+
+                Assert.AreEqual("first\nsecond", pane.GetSelectedText());
+                var clipboard = TopLevel.GetTopLevel(window)!.Clipboard!;
+                await clipboard.SetTextAsync("before");
+                window.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, string.Empty);
+                window.KeyRelease(Key.C, RawInputModifiers.Control, PhysicalKey.C, string.Empty);
+                using var copied = await clipboard.TryGetDataAsync();
+                Assert.AreEqual("first\nsecond", await copied!.TryGetTextAsync());
+            }
+            finally
+            {
+                window.Close();
+                await workspace.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task TerminalSelection_RendersHighlightAndCopiesWithShortcutsAndRightClick()
+    {
+        var host = await _service.CreateAsync(CreateHost("Selection feedback", "[REDACTED]"));
+        var channel = new FakeSshTerminalChannel("\u001b[?2004hfirst\r\nsecond");
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(new FakeSshSessionConnection(channel));
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var workspace = new WorkspaceViewModel(_service, factory);
+            var window = new WorkspaceWindow(workspace) { Width = 1000, Height = 700 };
+            try
+            {
+                window.Show();
+                await workspace.ConnectHostAsync(host);
+                var pane = ((SshSessionTabViewModel)workspace.SelectedSession!).Panes[0];
+                await WaitUntilAsync(
+                    () => pane.Snapshot is { Rows.Length: > 1 } snapshot &&
+                          RowText(snapshot.Rows[1]).StartsWith("second", StringComparison.Ordinal),
+                    "Terminal output did not display two rows.");
+
+                var terminal = FindTerminalView(window);
+                var selectedCell = terminal.CellBounds(3, 0, 1);
+                var selectedSample = new Rect(selectedCell.X + 1, selectedCell.Y + 1, 1, 1);
+                var unselectedCell = terminal.CellBounds(12, 0, 1);
+                var unselectedSample = new Rect(unselectedCell.X + 1, unselectedCell.Y + 1, 1, 1);
+                var before = RenderTerminalAlpha(terminal, selectedSample);
+                Assert.AreEqual(0, before, "Unselected terminal cell should be transparent.");
+
+                var startPoint = terminal.TranslatePoint(
+                    terminal.CellBounds(0, 0, 1).Center,
+                    window)!.Value;
+                var endPoint = terminal.TranslatePoint(
+                    terminal.CellBounds(4, 0, 1).Center,
+                    window)!.Value;
+                window.MouseDown(startPoint, Avalonia.Input.MouseButton.Left);
+                window.MouseMove(endPoint, RawInputModifiers.LeftMouseButton);
+                window.MouseUp(endPoint, Avalonia.Input.MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.AreEqual("first", pane.GetSelectedText());
+                Assert.IsTrue(terminal.IsFocused, "Dragging terminal text did not retain keyboard focus.");
+                var after = RenderTerminalAlpha(terminal, selectedSample);
+                Assert.IsTrue(after > before, "Selected terminal cell was not highlighted.");
+                var unselected = RenderTerminalAlpha(terminal, unselectedSample);
+                Assert.AreEqual(0, unselected, "Selection highlight leaked outside the selection.");
+
+                var clipboard = TopLevel.GetTopLevel(window)!.Clipboard!;
+                var writesBeforeCopy = channel.Writes.Count;
+                await clipboard.SetTextAsync("before");
+                window.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, string.Empty);
+                window.KeyRelease(Key.C, RawInputModifiers.Control, PhysicalKey.C, string.Empty);
+                await WaitForClipboardTextAsync(clipboard, "first", "Ctrl+C did not copy the terminal selection.");
+                Assert.AreEqual(writesBeforeCopy, channel.Writes.Count, "Ctrl+C sent input while copying.");
+
+                await clipboard.SetTextAsync("before");
+                var menuPoint = terminal.TranslatePoint(
+                    terminal.CellBounds(2, 0, 1).Center,
+                    window)!.Value;
+                window.MouseDown(menuPoint, Avalonia.Input.MouseButton.Right);
+                window.MouseUp(menuPoint, Avalonia.Input.MouseButton.Right);
+                await WaitForClipboardTextAsync(clipboard, "first", "Right click did not copy the terminal selection.");
+                Assert.AreEqual(writesBeforeCopy, channel.Writes.Count, "Right click copy sent terminal input.");
+                Assert.IsFalse(Arc.ContextMenu.GetMenu(terminal)!.IsOpen);
+
+                window.MouseDown(
+                    menuPoint,
+                    Avalonia.Input.MouseButton.Right,
+                    RawInputModifiers.Shift);
+                window.MouseUp(
+                    menuPoint,
+                    Avalonia.Input.MouseButton.Right,
+                    RawInputModifiers.Shift);
+                Dispatcher.UIThread.RunJobs();
+                var menu = Arc.ContextMenu.GetMenu(terminal)!;
+                Assert.IsTrue(menu.IsOpen, "Shift right-click did not open the terminal context menu.");
+                menu.Close(false);
+            }
+            finally
+            {
+                window.Close();
+                await workspace.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
     public async Task TerminalClipboard_CopyAndPastePreservesHardLineBreak()
     {
         var host = await _service.CreateAsync(CreateHost("Clipboard", "192.0.2.40"));
@@ -3247,6 +3425,34 @@ public sealed class SshSessionUiTests
             0,
             bitmap.Height - 1);
         return bitmap.GetPixel(x, y);
+    }
+
+    private static byte RenderTerminalAlpha(TerminalView terminal, Rect sample)
+    {
+        return RenderedFrameSampler.Sample(terminal, sample).Alpha;
+    }
+
+    private static async Task WaitForClipboardTextAsync(
+        IClipboard clipboard,
+        string expected,
+        string failureMessage)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        while (true)
+        {
+            using var data = await clipboard.TryGetDataAsync();
+            if (data is not null && await data.TryGetTextAsync() == expected)
+            {
+                return;
+            }
+
+            if (stopwatch.Elapsed > TimeSpan.FromSeconds(5))
+            {
+                Assert.Fail(failureMessage);
+            }
+
+            await Task.Delay(25);
+        }
     }
 
     private static void AssertRgb(

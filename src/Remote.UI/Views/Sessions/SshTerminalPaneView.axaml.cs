@@ -37,6 +37,9 @@ public partial class SshTerminalPaneView : UserControl
     private CancellationTokenSource? _pathCompletion;
     private long _shownCompletionRevision;
     private ViewportPoint? _selectionStart;
+    private IPointer? _selectionPointer;
+    private bool _selectionMoved;
+    private bool _contextMenuWithShift;
 
     public SshTerminalPaneView()
     {
@@ -52,13 +55,27 @@ public partial class SshTerminalPaneView : UserControl
         Terminal.TextEntered += OnTextEntered;
         Terminal.PointerChanged += OnPointerChanged;
         Terminal.AddHandler(PointerPressedEvent, OnTerminalSelectionPressed, RoutingStrategies.Tunnel);
-        Terminal.PointerCaptureLost += (_, _) => _selectionStart = null;
+        Terminal.AddHandler(
+            PointerMovedEvent,
+            OnTerminalSelectionMoved,
+            RoutingStrategies.Tunnel,
+            handledEventsToo: true);
+        Terminal.AddHandler(
+            PointerReleasedEvent,
+            OnTerminalSelectionReleased,
+            RoutingStrategies.Tunnel,
+            handledEventsToo: true);
+        Terminal.AddHandler(
+            PointerCaptureLostEvent,
+            OnTerminalSelectionCaptureLost,
+            RoutingStrategies.Tunnel);
         Terminal.PointerExited += (_, _) => CancelInlineCompletion();
         Terminal.GotFocus += OnTerminalGotFocus;
         Terminal.LostFocus += OnTerminalLostFocus;
         Terminal.SizeChanged += OnTerminalSizeChanged;
         Terminal.PropertyChanged += OnTerminalPropertyChanged;
         Terminal.Layers.Add(new TerminalGlass(Terminal));
+        Terminal.Layers.Add(new TerminalSelectionLayer());
         Terminal.Layers.Add(new InlineCompletionLayer(this));
         InlineTaskPopover.Closed += (_, args) =>
         {
@@ -117,6 +134,8 @@ public partial class SshTerminalPaneView : UserControl
 
     private void OnTerminalContextRequested(object? sender, ContextRequestedEventArgs args)
     {
+        var showMenu = _contextMenuWithShift;
+        _contextMenuWithShift = false;
         if (_pane is not { IsConnected: true } pane || !args.TryGetPosition(Terminal, out _))
         {
             return;
@@ -126,10 +145,21 @@ public partial class SshTerminalPaneView : UserControl
         {
             args.Handled = true;
         }
-        else if (string.IsNullOrEmpty(pane.GetSelectedText()))
+        else if (showMenu)
+        {
+            return;
+        }
+        else
         {
             args.Handled = true;
-            BeginPaste(pane);
+            if (string.IsNullOrEmpty(pane.GetSelectedText()))
+            {
+                BeginPaste(pane);
+            }
+            else
+            {
+                _ = CopySelectionAsync(pane);
+            }
         }
     }
 
@@ -172,7 +202,7 @@ public partial class SshTerminalPaneView : UserControl
         InvalidateInlineTask();
         _inputRevision++;
         HideCompletions();
-        _selectionStart = null;
+        ResetTerminalSelection(releaseCapture: true);
         _localKeys.Clear();
         _pane = DataContext as SshTerminalPaneViewModel;
         if (_pane is not null)
@@ -238,7 +268,7 @@ public partial class SshTerminalPaneView : UserControl
         _attached = false;
         _inputRevision++;
         HideCompletions();
-        _selectionStart = null;
+        ResetTerminalSelection(releaseCapture: true);
         _localKeys.Clear();
         UnsubscribePane();
         UnsubscribeTranslationSettings();
@@ -967,7 +997,6 @@ public partial class SshTerminalPaneView : UserControl
 
         if (_selectionStart.HasValue && e.Kind != TerminalPointerKind.Wheel)
         {
-            SelectTerminalText(_pane, e);
             return;
         }
 
@@ -1023,14 +1052,28 @@ public partial class SshTerminalPaneView : UserControl
 
     private void OnTerminalSelectionPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (e.Handled || _pane is not { } pane || !e.GetCurrentPoint(Terminal).Properties.IsLeftButtonPressed ||
+        if (e.Handled || _pane is null)
+        {
+            return;
+        }
+
+        if (e.GetCurrentPoint(Terminal).Properties.IsRightButtonPressed)
+        {
+            _contextMenuWithShift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+            return;
+        }
+
+        _contextMenuWithShift = false;
+        if (_pane is not { } pane || !e.GetCurrentPoint(Terminal).Properties.IsLeftButtonPressed ||
             pane.IsMouseTracking && !e.KeyModifiers.HasFlag(KeyModifiers.Shift) ||
             Terminal.CellAt(e.GetPosition(Terminal)) is not { } start)
         {
             return;
         }
 
+        ResetTerminalSelection(releaseCapture: true);
         _selectionStart = start;
+        _selectionPointer = e.Pointer;
         e.Pointer.Capture(Terminal);
         pane.ClearSelection();
         HideCompletions();
@@ -1042,18 +1085,89 @@ public partial class SshTerminalPaneView : UserControl
         _inputRevision++;
     }
 
-    private void SelectTerminalText(SshTerminalPaneViewModel pane, TerminalPointerEventArgs e)
+    private void OnTerminalSelectionMoved(object? sender, PointerEventArgs e)
     {
-        if (_selectionStart is { } start && (e.Kind is TerminalPointerKind.Move or TerminalPointerKind.Release) && start != e.Cell)
+        if (_pane is not { } pane ||
+            _selectionStart is not { } start ||
+            !ReferenceEquals(e.Pointer, _selectionPointer))
         {
-            pane.SelectText(start, e.Cell);
-            e.Handled = true;
+            return;
         }
 
-        if (e.Kind == TerminalPointerKind.Release)
+        e.Handled = true;
+        if (!e.GetCurrentPoint(Terminal).Properties.IsLeftButtonPressed ||
+            TerminalCellAt(e.GetPosition(Terminal)) is not { } end)
         {
-            _selectionStart = null;
+            return;
         }
+
+        if (start != end)
+        {
+            _selectionMoved = true;
+            pane.SelectText(start, end);
+        }
+    }
+
+    private void OnTerminalSelectionReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_selectionStart is not { } start ||
+            !ReferenceEquals(e.Pointer, _selectionPointer))
+        {
+            return;
+        }
+
+        var pane = _pane;
+        var end = TerminalCellAt(e.GetPosition(Terminal));
+        var selectionChanged = _selectionMoved || end is { } cell && start != cell;
+        ResetTerminalSelection(releaseCapture: true);
+        if (selectionChanged && pane is not null && end is { } selected)
+        {
+            pane.SelectText(start, selected);
+        }
+
+        e.Handled = true;
+    }
+
+    private void OnTerminalSelectionCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        if (ReferenceEquals(e.Pointer, _selectionPointer))
+        {
+            ResetTerminalSelection(releaseCapture: false);
+        }
+    }
+
+    private void ResetTerminalSelection(bool releaseCapture)
+    {
+        var pointer = _selectionPointer;
+        _selectionPointer = null;
+        _selectionStart = null;
+        _selectionMoved = false;
+        if (releaseCapture)
+        {
+            pointer?.Capture(null);
+        }
+    }
+
+    private ViewportPoint? TerminalCellAt(Point position)
+    {
+        if (Terminal.CellAt(position) is { } cell)
+        {
+            return cell;
+        }
+
+        if (Terminal.Snapshot is not { Rows.Length: > 0, Columns: > 0 } frame ||
+            Terminal.Metrics is not { } metrics)
+        {
+            return null;
+        }
+
+        var scaling = metrics.Scaling;
+        var padding = Math.Round(Terminal.Padding * scaling);
+        var column = (int)Math.Floor((position.X * scaling - padding) / metrics.CellWidth);
+        var row = (int)Math.Floor((position.Y * scaling - padding) / metrics.CellHeight);
+        return new ViewportPoint(
+            Math.Clamp(column, 0, frame.Columns - 1),
+            Math.Clamp(row, 0, frame.Rows.Length - 1));
     }
 
     private void OnTerminalGotFocus(object? sender, FocusChangedEventArgs e)
@@ -1073,7 +1187,7 @@ public partial class SshTerminalPaneView : UserControl
         {
             _inputRevision++;
             HideCompletions();
-            _selectionStart = null;
+            ResetTerminalSelection(releaseCapture: true);
             _localKeys.Clear();
             _ = _pane.Session.SendFocusAsync(_pane, focused: false);
         }
