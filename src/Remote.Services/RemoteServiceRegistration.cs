@@ -74,7 +74,6 @@ public static class RemoteServiceRegistration
             new AiConversationHistoryService(
                 provider.GetRequiredService<IAiHistoryStore>(),
                 provider.GetRequiredService<SensitiveTextRedactor>(),
-                provider.GetRequiredService<IConversationAliasRegistry>(),
                 provider.GetService<TimeProvider>() ?? TimeProvider.System));
         services.AddSingleton<RdpSessionFactory>(static provider =>
             new RdpSessionFactory(

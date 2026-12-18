@@ -1188,7 +1188,7 @@ public sealed class SshSessionUiTests
                 await WaitUntilAsync(() => workspace.Assistant.HasTranslationReview,
                     "The selected text did not reach the translation review.");
                 var preview = workspace.Assistant.TranslationText!;
-                Assert.IsTrue(preview.Contains("[IP1]", StringComparison.Ordinal));
+                Assert.IsTrue(preview.Contains("REMOTE_", StringComparison.Ordinal));
                 Assert.AreEqual(0, streamer.Requests.Count);
 
                 workspace.Assistant.TranslationText = $"{preview}\npassword=private-value";
@@ -1260,6 +1260,48 @@ public sealed class SshSessionUiTests
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken)
                 .ConfigureAwait(false);
         }
+    }
+
+    [TestMethod]
+    public async Task TerminalInput_IgnoresPointerEventsWhileDisposedPaneIsStillVisible()
+    {
+        var host = await _service.CreateAsync(CreateHost("Closing", "192.0.2.20"));
+        var channel = new FakeSshTerminalChannel("\u001b[?1000h\u001b[?1006hready");
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(new FakeSshSessionConnection(channel));
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            await using var workspace = new WorkspaceViewModel(_service, factory);
+            var window = new WorkspaceWindow(workspace) { Width = 1200, Height = 800 };
+            try
+            {
+                window.Show();
+                await workspace.ConnectHostAsync(host);
+                var pane = ((SshSessionTabViewModel)workspace.SelectedSession!).Panes[0];
+                await WaitUntilAsync(() => pane.IsMouseTracking, "Mouse reporting did not start.");
+                var terminal = FindTerminalView(window);
+                var point = terminal.TranslatePoint(terminal.CellBounds(2, 0, 1).Center, window)!.Value;
+                var before = channel.Writes.Count;
+                window.MouseWheel(point, new Vector(0, 1), RawInputModifiers.None);
+                await WaitUntilAsync(() => channel.Writes.Count > before, "The terminal did not receive the wheel.");
+
+                await pane.DisposeAsync();
+                Assert.IsTrue(terminal.IsEffectivelyVisible);
+                var after = channel.Writes.Count;
+                window.MouseMove(point + new Vector(10, 0), RawInputModifiers.None);
+                window.MouseWheel(point, new Vector(0, 1), RawInputModifiers.None);
+                window.MouseDown(point, Avalonia.Input.MouseButton.Left);
+                window.MouseUp(point, Avalonia.Input.MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+                Assert.AreEqual(after, channel.Writes.Count);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
     }
 
     [TestMethod]

@@ -652,7 +652,7 @@ public sealed partial class AiAssistantViewModel : LocalizedObservableObject, ID
             await SendPreparedAsync(
                     operation,
                     prepared,
-                    prepared.Preview.Text,
+                    prepared.Preview.LocalText,
                     draft,
                     image)
                 .ConfigureAwait(true);

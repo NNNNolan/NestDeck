@@ -19,13 +19,10 @@
   <data name="TrayExit" xml:space="preserve"><value>退出</value></data>
   <data name="TrayUnavailableTitle" xml:space="preserve"><value>系统托盘不可用</value></data>
   <data name="TrayUnavailableDescription" xml:space="preserve"><value>无法创建托盘图标，窗口仍可从任务栏最小化和恢复。</value></data>
-  <data name="CloseConfirmTitle" xml:space="preserve"><value>是否退出应用？</value></data>
-  <data name="CloseConfirmDescription" xml:space="preserve"><value>退出将关闭所有会话。选择“否”将隐藏到托盘，应用继续运行；双击托盘图标可再次显示主窗体。</value></data>
-  <data name="CloseConfirmRemember" xml:space="preserve"><value>不再提示，记住本次选择</value></data>
-  <data name="CloseConfirmExit" xml:space="preserve"><value>是，退出</value></data>
-  <data name="CloseConfirmHide" xml:space="preserve"><value>否，隐藏到托盘</value></data>
-  <data name="ClosePreferenceReadError" xml:space="preserve"><value>无法读取关闭行为设置。{0}</value></data>
-  <data name="ClosePreferenceWriteError" xml:space="preserve"><value>无法保存关闭行为设置。{0}</value></data>
+  <data name="CloseConfirmTitle" xml:space="preserve"><value>是否关闭所有连接？</value></data>
+  <data name="CloseConfirmDescription" xml:space="preserve"><value>选择后主窗口将隐藏到托盘</value></data>
+  <data name="CloseConfirmKeep" xml:space="preserve"><value>否，保留页签</value></data>
+  <data name="CloseConfirmAll" xml:space="preserve"><value>是，关闭全部</value></data>
   <data name="TrayChildRestoreError" xml:space="preserve"><value>部分子窗口无法恢复。{0}</value></data>
   <data name="TrayChildCloseError" xml:space="preserve"><value>部分子窗口无法关闭。{0}</value></data>
   <data name="SessionTabs" xml:space="preserve"><value>工作区会话</value></data>
@@ -165,7 +162,11 @@
   <data name="SettingsAboutNoRelease" xml:space="preserve"><value>未找到已发布的版本</value></data>
   <data name="SettingsAboutUpdateFailed" xml:space="preserve"><value>检查更新失败，请稍后重试</value></data>
   <data name="SettingsAboutOpenFailed" xml:space="preserve"><value>无法打开链接，请复制地址后在浏览器中打开</value></data>
-  <data name="SettingsAboutDownloadUpdate" xml:space="preserve"><value>前往下载</value></data>
+  <data name="SettingsAboutDownloadUpdate" xml:space="preserve"><value>下载并安装</value></data>
+  <data name="SettingsAboutUpdateConfirm" xml:space="preserve"><value>下载完成后将关闭所有连接，安装更新并重启 Remote。</value></data>
+  <data name="SettingsAboutDownloading" xml:space="preserve"><value>正在下载并校验更新</value></data>
+  <data name="SettingsAboutInstalling" xml:space="preserve"><value>正在安装更新</value></data>
+  <data name="SettingsAboutInstallFailed" xml:space="preserve"><value>更新失败，请稍后重试</value></data>
   <data name="SettingsAiBaseAddress" xml:space="preserve"><value>Base URL</value></data>
   <data name="SettingsAiBaseAddressHint" xml:space="preserve"><value>不含 /v1 等版本路径时自动补 /v1，仅允许 HTTPS 或本机回环 HTTP</value></data>
   <data name="SettingsAiModel" xml:space="preserve"><value>模型</value></data>

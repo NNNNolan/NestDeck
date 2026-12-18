@@ -396,7 +396,7 @@ public sealed partial class AiAssistantViewModel
             }
 
             targetText = await service.SafeActionTextAsync(
-                    preview, targetText, operation.Token, includeLocalIdentifiers: true)
+                    preview, targetText, operation.Token)
                 .ConfigureAwait(true);
             if (!IsOperationCurrent(operation) ||
                 operation.SshTargetsExpired ||
@@ -660,7 +660,7 @@ public sealed partial class AiAssistantViewModel
             {
                 try
                 {
-                    var entries = await service.AnonymizeSshEntryNamesAsync(
+                    var entries = await service.PrepareSshEntryNamesAsync(
                         entryPreview, names, cancellation.Token).ConfigureAwait(true);
                     var lines = entries.ToList();
                     if (outcome.EntriesTruncated || entries.Count < names.Count)
@@ -821,7 +821,7 @@ public sealed partial class AiAssistantViewModel
             }
 
             var question = BoundSshFollowUpText(
-                originalPreview.Text,
+                originalPreview.LocalText,
                 MaximumSshFollowUpQuestionCharacters);
             var boundedResult = BoundSshFollowUpText(
                 result,

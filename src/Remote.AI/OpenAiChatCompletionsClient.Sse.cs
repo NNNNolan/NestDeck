@@ -27,7 +27,7 @@ public sealed partial class OpenAiChatCompletionsClient
                 .ConfigureAwait(false);
             ReadLines(atEnd: true);
             var content = parser.GetContent();
-            return new AiSshChatTurn(FinalizeResponseContent(request.ConversationId, content, key), []);
+            return new AiSshChatTurn(FinalizeResponseContent(content, key), []);
         }
         finally
         {
@@ -97,7 +97,7 @@ public sealed partial class OpenAiChatCompletionsClient
                     // Multiline credential and control-sequence candidates need the full response.
                     if (!OpenPreviewSpan().IsMatch(prefix))
                     {
-                        publishPreview(FinalizeResponseContent(request.ConversationId, prefix, key));
+                        publishPreview(FinalizeResponseContent(prefix, key));
                     }
                 }
             }

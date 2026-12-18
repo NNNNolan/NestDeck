@@ -149,6 +149,15 @@ public sealed class AiAssistantUiTests
                 welcome.GetVisualDescendants().OfType<Image>().Any());
             Assert.IsTrue(
                 HasText(welcome, Strings.Get("AssistantWelcome")));
+            var greeting = welcome.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Single(text => text.Name == "PART_Greeting");
+            Assert.IsTrue(
+                double.IsNaN(greeting.LineHeight),
+                "The welcome text must use the font's natural line height.");
+            Assert.IsTrue(
+                greeting.Bounds.Height >= greeting.FontSize * 1.3,
+                $"The welcome text line height {greeting.Bounds.Height} clips a {greeting.FontSize}px font.");
             Assert.IsTrue(
                 FindNamed<Arc.AiComposer>(nativeChat, Arc.AiChat.ComposerPart)
                     .IsEffectivelyVisible);

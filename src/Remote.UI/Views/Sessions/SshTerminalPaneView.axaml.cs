@@ -24,7 +24,6 @@ public partial class SshTerminalPaneView : UserControl
 {
     private SshTerminalPaneViewModel? _pane;
     private bool _attached;
-    private bool _subscribed;
     private bool _readingClipboard;
     private long _inputRevision;
     private readonly HashSet<TerminalKey> _localKeys = [];
@@ -192,22 +191,17 @@ public partial class SshTerminalPaneView : UserControl
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
         UnsubscribePane();
-        InvalidateInlineTask();
-        _inputRevision++;
-        HideCompletions();
-        ResetTerminalSelection(releaseCapture: true);
-        _localKeys.Clear();
-        _pane = DataContext as SshTerminalPaneViewModel;
-        if (_pane is not null)
-        {
-            SubscribePane();
-            QueueFit();
-            QueueFocus();
-        }
+        SubscribePane();
     }
 
     private void OnPanePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(SshTerminalPaneViewModel.IsDisposed))
+        {
+            UnsubscribePane();
+            return;
+        }
+
         if (e.PropertyName is nameof(SshTerminalPaneViewModel.IsActive) or
             nameof(SshTerminalPaneViewModel.IsConnected))
         {
@@ -251,18 +245,12 @@ public partial class SshTerminalPaneView : UserControl
         SubscribeInlineCompletionSettings();
         SubscribeInlineTaskSettings();
         SubscribePane();
-        QueueFit();
-        QueueFocus();
         RefreshInlineTaskSurface();
     }
 
     private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
     {
         _attached = false;
-        _inputRevision++;
-        HideCompletions();
-        ResetTerminalSelection(releaseCapture: true);
-        _localKeys.Clear();
         UnsubscribePane();
         UnsubscribeTranslationSettings();
         UnsubscribeInlineCompletionSettings();
@@ -271,26 +259,32 @@ public partial class SshTerminalPaneView : UserControl
 
     private void SubscribePane()
     {
-        if (!_attached ||
-            _subscribed ||
-            _pane is null)
+        if (!_attached || _pane is not null ||
+            DataContext is not SshTerminalPaneViewModel { IsDisposed: false } pane)
         {
             return;
         }
 
+        _pane = pane;
         _pane.PropertyChanged += OnPanePropertyChanged;
-        _subscribed = true;
+        QueueFit();
+        QueueFocus();
     }
 
     private void UnsubscribePane()
     {
-        if (!_subscribed || _pane is null)
+        if (_pane is null)
         {
             return;
         }
 
         _pane.PropertyChanged -= OnPanePropertyChanged;
-        _subscribed = false;
+        _pane = null;
+        _inputRevision++;
+        InvalidateInlineTask();
+        HideCompletions();
+        ResetTerminalSelection(releaseCapture: true);
+        _localKeys.Clear();
     }
 
     private void OnTerminalSizeChanged(object? sender, SizeChangedEventArgs e)

@@ -1,6 +1,5 @@
 using System.Text;
 using Remote.Core.AI;
-using Remote.Core.Security;
 using Remote.Security;
 
 namespace Remote.Services.Ai;
@@ -38,18 +37,15 @@ public sealed class AiConversationHistoryService : IAiConversationHistoryService
 
     private readonly IAiHistoryStore _store;
     private readonly SensitiveTextRedactor _redactor;
-    private readonly IConversationAliasRegistry _aliases;
     private readonly TimeProvider _timeProvider;
 
     public AiConversationHistoryService(
         IAiHistoryStore store,
         SensitiveTextRedactor redactor,
-        IConversationAliasRegistry aliases,
         TimeProvider timeProvider)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
-        _aliases = aliases ?? throw new ArgumentNullException(nameof(aliases));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
     }
 
@@ -91,12 +87,8 @@ public sealed class AiConversationHistoryService : IAiConversationHistoryService
                 return null;
             }
 
-            ValidateSafeText(
-                transcript.Summary.ConversationId.ToString("D"),
-                transcript.Summary.Title);
-            ValidateMessages(
-                transcript.Summary.ConversationId,
-                transcript.Messages);
+            ValidateSafeText(transcript.Summary.Title);
+            ValidateMessages(transcript.Messages);
             ValidateSshActions(
                 transcript.Messages.Count,
                 transcript.SshActions);
@@ -132,7 +124,7 @@ public sealed class AiConversationHistoryService : IAiConversationHistoryService
             throw InvalidRecord();
         }
 
-        ValidateMessages(summary.ConversationId, transcript.Messages);
+        ValidateMessages(transcript.Messages);
         ValidateSshActions(
             transcript.Messages.Count,
             transcript.SshActions);
@@ -193,9 +185,7 @@ public sealed class AiConversationHistoryService : IAiConversationHistoryService
         }
     }
 
-    private void ValidateMessages(
-        Guid conversationId,
-        IReadOnlyList<AiMessage> messages)
+    private void ValidateMessages(IReadOnlyList<AiMessage> messages)
     {
         ArgumentNullException.ThrowIfNull(messages);
         if (messages.Count is 0 or > MaximumMessages)
@@ -203,7 +193,6 @@ public sealed class AiConversationHistoryService : IAiConversationHistoryService
             throw InvalidRecord();
         }
 
-        var conversationKey = conversationId.ToString("D");
         var totalCharacters = 0;
         foreach (var message in messages)
         {
@@ -217,11 +206,11 @@ public sealed class AiConversationHistoryService : IAiConversationHistoryService
             }
 
             totalCharacters += message.Content.Length;
-            ValidateSafeText(conversationKey, message.Content);
+            ValidateSafeText(message.Content);
         }
     }
 
-    private void ValidateSafeText(string conversationId, string text)
+    private void ValidateSafeText(string text)
     {
         if (text is null || ContainsUnsupportedControl(text))
         {
@@ -237,11 +226,7 @@ public sealed class AiConversationHistoryService : IAiConversationHistoryService
             !validated.CanSend ||
             stableRedaction is not { CanSend: true } ||
             !string.Equals(redacted.Text, text, StringComparison.Ordinal) ||
-            !string.Equals(stableRedaction.Text, text, StringComparison.Ordinal) ||
-            !string.Equals(
-                _aliases.ApplyAliases(conversationId, text),
-                text,
-                StringComparison.Ordinal))
+            !string.Equals(stableRedaction.Text, text, StringComparison.Ordinal))
         {
             throw InvalidRecord();
         }

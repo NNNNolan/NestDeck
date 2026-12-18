@@ -19,13 +19,10 @@
   <data name="TrayExit" xml:space="preserve"><value>Exit</value></data>
   <data name="TrayUnavailableTitle" xml:space="preserve"><value>System tray unavailable</value></data>
   <data name="TrayUnavailableDescription" xml:space="preserve"><value>The tray icon could not be created. The window can still be minimized and restored from the taskbar.</value></data>
-  <data name="CloseConfirmTitle" xml:space="preserve"><value>Exit Remote?</value></data>
-  <data name="CloseConfirmDescription" xml:space="preserve"><value>Exiting closes all sessions. Choose No to hide to the tray and keep the app running. Double-click the tray icon to show the main window again.</value></data>
-  <data name="CloseConfirmRemember" xml:space="preserve"><value>Remember this choice</value></data>
-  <data name="CloseConfirmExit" xml:space="preserve"><value>Yes, exit</value></data>
-  <data name="CloseConfirmHide" xml:space="preserve"><value>No, hide to tray</value></data>
-  <data name="ClosePreferenceReadError" xml:space="preserve"><value>The close preference could not be read. {0}</value></data>
-  <data name="ClosePreferenceWriteError" xml:space="preserve"><value>The close preference could not be saved. {0}</value></data>
+  <data name="CloseConfirmTitle" xml:space="preserve"><value>Close all connections?</value></data>
+  <data name="CloseConfirmDescription" xml:space="preserve"><value>The main window will hide to the tray after you choose.</value></data>
+  <data name="CloseConfirmKeep" xml:space="preserve"><value>No, keep tabs</value></data>
+  <data name="CloseConfirmAll" xml:space="preserve"><value>Yes, close all</value></data>
   <data name="TrayChildRestoreError" xml:space="preserve"><value>Some child windows could not be restored. {0}</value></data>
   <data name="TrayChildCloseError" xml:space="preserve"><value>Some child windows could not be closed. {0}</value></data>
   <data name="SessionTabs" xml:space="preserve"><value>Workspace sessions</value></data>
@@ -165,7 +162,11 @@
   <data name="SettingsAboutNoRelease" xml:space="preserve"><value>No published release was found</value></data>
   <data name="SettingsAboutUpdateFailed" xml:space="preserve"><value>Could not check for updates. Try again later.</value></data>
   <data name="SettingsAboutOpenFailed" xml:space="preserve"><value>Could not open the link. Copy the address and open it in a browser.</value></data>
-  <data name="SettingsAboutDownloadUpdate" xml:space="preserve"><value>Open release</value></data>
+  <data name="SettingsAboutDownloadUpdate" xml:space="preserve"><value>Download and install</value></data>
+  <data name="SettingsAboutUpdateConfirm" xml:space="preserve"><value>After downloading, Remote will close all connections, install the update and restart.</value></data>
+  <data name="SettingsAboutDownloading" xml:space="preserve"><value>Downloading and verifying the update</value></data>
+  <data name="SettingsAboutInstalling" xml:space="preserve"><value>Installing the update</value></data>
+  <data name="SettingsAboutInstallFailed" xml:space="preserve"><value>Update failed. Please try again.</value></data>
   <data name="SettingsAiBaseAddress" xml:space="preserve"><value>Base URL</value></data>
   <data name="SettingsAiBaseAddressHint" xml:space="preserve"><value>Adds /v1 when the path has no version. HTTPS is required except for loopback HTTP.</value></data>
   <data name="SettingsAiModel" xml:space="preserve"><value>Model</value></data>

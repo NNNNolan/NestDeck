@@ -291,7 +291,7 @@ public sealed partial class OpenAiChatCompletionsClient
 
             var text = content.Length == 0
                 ? string.Empty
-                : FinalizeResponseContent(request.ConversationId, content.ToString(), key);
+                : FinalizeResponseContent(content.ToString(), key);
             return new AiSshChatTurn(text, calls.AsReadOnly());
         }
         catch (AiServiceException)

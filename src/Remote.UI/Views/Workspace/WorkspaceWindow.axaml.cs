@@ -32,7 +32,6 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
     private readonly WorkspaceViewModel _viewModel;
     private readonly IKeyboardGrab _keyboardGrab;
     private readonly ILauncherHotkeyService? _launcherHotkey;
-    private readonly ICloseBehaviorStore? _closeBehaviorStore;
     private readonly List<(Window Window, Window Owner)> _hiddenTrayChildren = [];
     private RdpViewportView? _rdpViewport;
     private QuickLauncherWindow? _quickLauncher;
@@ -66,8 +65,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         : this(
             viewModel,
             KeyboardGrab.CreateDefault(),
-            launcherHotkey: null,
-            closeBehaviorStore: null)
+            launcherHotkey: null)
     {
     }
 
@@ -77,20 +75,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         : this(
             viewModel,
             KeyboardGrab.CreateDefault(),
-            launcherHotkey,
-            closeBehaviorStore: null)
-    {
-    }
-
-    public WorkspaceWindow(
-        WorkspaceViewModel viewModel,
-        ILauncherHotkeyService launcherHotkey,
-        ICloseBehaviorStore closeBehaviorStore)
-        : this(
-            viewModel,
-            KeyboardGrab.CreateDefault(),
-            launcherHotkey,
-            closeBehaviorStore)
+            launcherHotkey)
     {
     }
 
@@ -100,16 +85,14 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         : this(
             viewModel,
             keyboardGrab,
-            launcherHotkey: null,
-            closeBehaviorStore: null)
+            launcherHotkey: null)
     {
     }
 
     internal WorkspaceWindow(
         WorkspaceViewModel viewModel,
         IKeyboardGrab keyboardGrab,
-        ILauncherHotkeyService? launcherHotkey,
-        ICloseBehaviorStore? closeBehaviorStore = null)
+        ILauncherHotkeyService? launcherHotkey)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         ArgumentNullException.ThrowIfNull(keyboardGrab);
@@ -118,7 +101,6 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         _viewModel = viewModel;
         _keyboardGrab = keyboardGrab;
         _launcherHotkey = launcherHotkey;
-        _closeBehaviorStore = closeBehaviorStore;
         DataContext = viewModel;
         LoadVisiblePages();
         ClosingBehavior = WindowClosingBehavior.OwnerWindowOnly;
@@ -1331,39 +1313,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
             return;
         }
 
-        if (_closeBehaviorStore is null ||
-            _trayIconService?.CanHideMainWindow != true)
-        {
-            await ExitWorkspaceAsync();
-            return;
-        }
-
-        bool? remembered;
-        try
-        {
-            remembered = _closeBehaviorStore.Load();
-        }
-        catch (Exception exception)
-            when (IsClosePreferenceFailure(exception))
-        {
-            _viewModel.ReportCloseError(
-                Remote.UI.Resources.Strings.Format(
-                    "ClosePreferenceReadError",
-                    exception.Message));
-            return;
-        }
-
-        if (remembered is true)
-        {
-            if (_trayIconService?.TryHideMainWindow() != true)
-            {
-                ReportTrayUnavailable();
-            }
-
-            return;
-        }
-
-        if (remembered is false)
+        if (_trayIconService?.CanHideMainWindow != true)
         {
             await ExitWorkspaceAsync();
             return;
@@ -1372,81 +1322,51 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         _closePromptOpen = true;
         try
         {
-            var remember = new Arc.Checkbox
+            var tabs = _viewModel.Tabs.ToArray();
+            if (tabs.Length > 0)
             {
-                Content =
-                    Remote.UI.Resources.Strings.Get(
-                        "CloseConfirmRemember")
-            };
-            var result = await Arc.Dialog.ShowAsync(
-                this,
-                Remote.UI.Resources.Strings.Get(
-                    "CloseConfirmTitle"),
-                remember,
-                Remote.UI.Resources.Strings.Get(
-                    "CloseConfirmDescription"),
-                new Arc.DialogAction(
-                    Remote.UI.Resources.Strings.Get(
-                        "CloseConfirmExit"),
-                    false,
-                    Arc.ButtonVariant.Secondary),
-                new Arc.DialogAction(
-                    Remote.UI.Resources.Strings.Get(
-                        "CloseConfirmHide"),
-                    true,
-                    Arc.ButtonVariant.Primary));
-            if (_exitRequested ||
-                _closeAuthorized ||
-                _closeInProgress ||
-                _disposeFailed ||
-                result is not bool hideToTray)
-            {
-                return;
-            }
-
-            if (hideToTray &&
-                _trayIconService?.CanHideMainWindow != true)
-            {
-                ReportTrayUnavailable();
-                return;
-            }
-
-            if (remember.IsChecked == true)
-            {
-                if (_exitRequested ||
-                    _closeAuthorized ||
-                    _closeInProgress ||
-                    _disposeFailed)
+                var result = await Arc.Dialog.ShowAsync(
+                    this,
+                    Remote.UI.Resources.Strings.Get("CloseConfirmTitle"),
+                    null,
+                    Remote.UI.Resources.Strings.Get("CloseConfirmDescription"),
+                    new Arc.DialogAction(
+                        Remote.UI.Resources.Strings.Get("CloseConfirmKeep"), false, Arc.ButtonVariant.Primary),
+                    new Arc.DialogAction(
+                        Remote.UI.Resources.Strings.Get("CloseConfirmAll"), true, Arc.ButtonVariant.Secondary));
+                if (result is not bool closeAll || _exitRequested || _closeAuthorized || _closeInProgress)
                 {
                     return;
                 }
 
-                try
-                {
-                    _closeBehaviorStore.Save(hideToTray);
-                }
-                catch (Exception exception)
-                    when (IsClosePreferenceFailure(exception))
-                {
-                    _viewModel.ReportCloseError(
-                        Remote.UI.Resources.Strings.Format(
-                            "ClosePreferenceWriteError",
-                            exception.Message));
-                    return;
-                }
-            }
-
-            if (hideToTray)
-            {
-                if (_trayIconService?.TryHideMainWindow() != true)
+                if (!_trayIconService.CanHideMainWindow)
                 {
                     ReportTrayUnavailable();
+                    return;
                 }
 
-                return;
+                if (closeAll)
+                {
+                    foreach (var tab in tabs)
+                    {
+                        await _viewModel.CloseSessionAsync(tab);
+                        if (_exitRequested || _closeInProgress || _closeAuthorized)
+                        {
+                            return;
+                        }
+                    }
+
+                    if (tabs.Any(_viewModel.Tabs.Contains))
+                    {
+                        return;
+                    }
+                }
             }
 
-            await ExitWorkspaceAsync();
+            if (!_trayIconService.TryHideMainWindow())
+            {
+                ReportTrayUnavailable();
+            }
         }
         finally
         {
@@ -1509,17 +1429,6 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         _viewModel.ReportCloseError(
             Remote.UI.Resources.Strings.Get(
                 "TrayUnavailableDescription"));
-    }
-
-    private static bool IsClosePreferenceFailure(
-        Exception exception)
-    {
-        return exception is IOException or
-            UnauthorizedAccessException or
-            System.Security.SecurityException or
-            System.Text.Json.JsonException or
-            InvalidDataException or
-            NotSupportedException;
     }
 
     internal void HideTrayWindows()

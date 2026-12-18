@@ -726,11 +726,6 @@
                            Text="{Binding Updates.StatusText}"
                            Classes="settings-status"
                            Classes.error="{Binding Updates.IsStatusError}" />
-                <SelectableTextBlock x:Name="AboutReleaseUrlText"
-                                     Text="{Binding Updates.ReleaseUrl}"
-                                     IsVisible="{Binding Updates.HasAvailableUpdate}"
-                                     Foreground="{DynamicResource Muted}"
-                                     TextWrapping="Wrap" />
                 <StackPanel Orientation="Horizontal"
                             Spacing="8">
                   <arc:Button x:Name="AboutCheckUpdatesButton"
@@ -738,11 +733,11 @@
                               Size="Small"
                               Content="{res:Loc Key=SettingsAboutCheckUpdates}"
                               Command="{Binding Updates.CheckForUpdatesCommand}" />
-                  <arc:Button x:Name="AboutOpenReleaseButton"
+                  <arc:Button x:Name="AboutInstallUpdateButton"
                               Size="Small"
                               IsVisible="{Binding Updates.HasAvailableUpdate}"
-                              Content="{res:Loc Key=SettingsAboutDownloadUpdate}"
-                              Command="{Binding Updates.OpenReleaseCommand}" />
+                              Content="{Binding Updates.UpdateActionText}"
+                              Command="{Binding Updates.InstallUpdateCommand}" />
                 </StackPanel>
               </StackPanel>
             </arc:SettingsRow>

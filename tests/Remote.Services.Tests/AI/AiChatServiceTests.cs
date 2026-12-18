@@ -273,6 +273,25 @@ public sealed class AiChatServiceTests
     }
 
     [TestMethod]
+    public async Task SendAsync_RestoresIdentifiersFromTheActualHttpRequest()
+    {
+        using var workspace = new TestWorkspace();
+        await workspace.SaveAsync();
+        var host = new HostProfile { Username = "root", Address = "192.0.2.8" };
+        const string draft = "检查 /root 目录 192.0.2.8:22";
+        var preview = await workspace.Chat.PrepareAsync(Guid.NewGuid(), host, draft);
+        workspace.Handler.Responder = (_, _) => Task.FromResult(SseResponse(preview.Text));
+
+        var answer = await workspace.Chat.SendAsync(preview, []);
+        using var body = JsonDocument.Parse(workspace.Handler.LastRequest.Body);
+        var content = body.RootElement.GetProperty("messages")[1].GetProperty("content").GetString();
+        Assert.AreEqual(preview.Text, content);
+        Assert.DoesNotContain("root", content!);
+        Assert.DoesNotContain("192.0.2.8", content!);
+        Assert.AreEqual(draft, answer);
+    }
+
+    [TestMethod]
     public async Task PrepareAsync_UsesOnlyDraftAndStableKnownHostAliases()
     {
         using var workspace = new TestWorkspace();
@@ -312,11 +331,11 @@ public sealed class AiChatServiceTests
         Assert.AreEqual(AiErrorCategory.BlockedByLocalPolicy, replaced.Category);
         Assert.AreEqual(Model, first.Model);
         Assert.AreEqual(Model, (await workspace.Chat.GetSettingsAsync()).Model);
-        StringAssert.Contains(first.Text, "[主机1]");
-        StringAssert.Contains(first.Text, "[IP1]");
-        StringAssert.Contains(first.Text, "[用户1]");
-        StringAssert.Contains(first.Text, "[域名1]");
-        StringAssert.Contains(first.Text, "[路径1]");
+        foreach (var entry in workspace.Aliases.GetAssignments(first.ConversationId.ToString("D")))
+        {
+            StringAssert.Contains(first.Text, entry.Alias);
+            StringAssert.Contains(first.LocalText, entry.Entity.Value);
+        }
         StringAssert.Contains(first.Text, "Authorization: [已隐藏]");
         StringAssert.Contains(first.Text, "Cookie: [已隐藏]");
         foreach (var value in new[]

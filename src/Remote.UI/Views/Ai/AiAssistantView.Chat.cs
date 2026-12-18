@@ -63,6 +63,11 @@ public partial class AiAssistantView
             header.IsVisible = false;
         }
 
+        if (e.NameScope.Find<TemplatedControl>(Arc.AiChat.EmptyPart) is { } emptyState)
+        {
+            emptyState.TemplateApplied += OnEmptyStateTemplateApplied;
+        }
+
         if (_composer is not null)
         {
             _composer.TemplateApplied -= OnComposerTemplateApplied;
@@ -111,6 +116,14 @@ public partial class AiAssistantView
         if (args.NameScope.Find<TemplatedControl>(Arc.AiComposer.EditorPart) is { } editor)
         {
             editor.Padding = new Thickness(9, 8);
+        }
+    }
+
+    private static void OnEmptyStateTemplateApplied(object? sender, TemplateAppliedEventArgs args)
+    {
+        if (args.NameScope.Find<Control>("PART_Greeting") is TextBlock greeting)
+        {
+            greeting.LineHeight = double.NaN;
         }
     }
 

@@ -8,6 +8,8 @@ namespace Remote.UI;
 
 internal static class Program
 {
+    internal static System.Diagnostics.ProcessStartInfo? RestartAfterExit { get; set; }
+
     [STAThread]
     public static int Main(string[] args)
     {
@@ -18,9 +20,16 @@ internal static class Program
         }
 
         var startHidden = args.Contains(LaunchAtLoginService.HiddenStartupArgument, StringComparer.Ordinal);
-        return SingleInstance.Run(SingleInstance.UserEndpoint(), instance =>
+        var result = SingleInstance.Run(SingleInstance.UserEndpoint(), instance =>
             BuildAvaloniaApp(instance, startHidden).StartWithClassicDesktopLifetime(args, ShutdownMode.OnMainWindowClose),
             activateExisting: !startHidden);
+        if (RestartAfterExit is { } restart)
+        {
+            using var process = System.Diagnostics.Process.Start(restart)
+                ?? throw new InvalidOperationException("Could not restart Remote.");
+        }
+
+        return result;
     }
 
     public static AppBuilder BuildAvaloniaApp() => BuildAvaloniaApp(null);

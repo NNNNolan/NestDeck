@@ -31,7 +31,7 @@ public sealed class AiConversationHistoryServiceTests
                 new AiMessage(
                     AiRole.User,
                     "  First line\n\n second\tline  "),
-                new AiMessage(AiRole.Assistant, "safe answer"),
+                new AiMessage(AiRole.Assistant, "host 10.20.30.40"),
             ]);
 
         var result = await service.SaveAsync(transcript);
@@ -44,6 +44,7 @@ public sealed class AiConversationHistoryServiceTests
         Assert.AreEqual(hostId, saved.Summary.HostId);
         Assert.AreEqual(ConnectionProtocol.Ssh, saved.Summary.Protocol);
         Assert.AreEqual("First line second line", saved.Summary.Title);
+        Assert.AreEqual("host 10.20.30.40", saved.Messages[1].Content);
         Assert.AreEqual(now, saved.Summary.LastActivityUtc);
         Assert.AreEqual(TimeSpan.Zero, saved.Summary.LastActivityUtc.Offset);
         Assert.AreEqual("  First line\n\n second\tline  ", saved.Messages[0].Content);
@@ -55,7 +56,6 @@ public sealed class AiConversationHistoryServiceTests
         var unsafeMessages = new IReadOnlyList<AiMessage>[]
         {
             [new AiMessage(AiRole.User, "Authorization: Bearer opaque")],
-            [new AiMessage(AiRole.User, "host 10.20.30.40")],
             [new AiMessage(AiRole.User, "safe\u001b[31mred")],
             [new AiMessage((AiRole)int.MaxValue, "safe")],
             [],
@@ -148,7 +148,6 @@ public sealed class AiConversationHistoryServiceTests
         return new AiConversationHistoryService(
             store,
             new SensitiveTextRedactor(),
-            new ConversationAliasRegistry(),
             new FixedTimeProvider(now));
     }
 

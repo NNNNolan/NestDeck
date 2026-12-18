@@ -24,11 +24,9 @@ public partial class SshTerminalPaneView
 
     private AiChatService? _inlineTaskService;
     private CancellationTokenSource? _inlineTaskRequest;
-    private Guid _inlineTaskConversationId;
     private InlineTaskUiState _inlineTaskState;
     private string _inlineTaskRequestText = string.Empty;
     private string _inlineTaskLastCommand = string.Empty;
-    private (string Request, string Answer)? _previousInlineTurn;
     private int _inlineTaskCompletedSteps;
     private int _inlineTaskBatchSteps;
     private int _inlineTaskPausedAtStep = -1;
@@ -58,7 +56,6 @@ public partial class SshTerminalPaneView
     private void UnsubscribeInlineTaskSettings()
     {
         _inlineTaskService = null;
-        InvalidateInlineTask();
     }
 
     private bool CanStartInlineTask(SshTerminalPaneViewModel pane) =>
@@ -232,14 +229,10 @@ public partial class SshTerminalPaneView
         }
 
         request = request.ReplaceLineEndings(" ");
-        _previousInlineTurn = InlineReplyText.Text is { Length: > 0 } reply
-            ? (_inlineTaskRequestText, reply)
-            : null;
 
         InlineTaskPopover.IsOpen = false;
         InlineTaskInput.Text = string.Empty;
         QueueFocus();
-        _inlineTaskConversationId = Guid.NewGuid();
         _inlineTaskGeneration = pane.CurrentHandleGeneration;
         _inlineTaskRequestText = request;
         _inlineTaskLastCommand = string.Empty;
@@ -286,14 +279,10 @@ public partial class SshTerminalPaneView
         try
         {
             var payload = BuildInlineTaskPayload(pane, observation);
-            var preview = await service.PrepareInlineTaskAsync(
-                _inlineTaskConversationId,
-                pane.Session.Host,
-                payload,
-                cancellation.Token);
+            var preview = await pane.Session.PrepareInlineAsync(service, payload, cancellation.Token);
             var response = await service.SendAsync(
                 preview,
-                [],
+                pane.Session.InlineHistory,
                 cancellation.Token);
             if (!IsInlineTaskRequestCurrent(pane, epoch, generation, cancellation))
             {
@@ -313,11 +302,11 @@ public partial class SshTerminalPaneView
                 return;
             }
 
+            pane.Session.RememberInlineTurn(preview, response);
             if (plan.Command is null)
             {
                 _inlineTaskState = InlineTaskUiState.Completed;
                 InlineTaskStatus.Text = Strings.Get("AiSshInlineTaskCompleted");
-                ForgetInlineTaskConversation();
                 RefreshInlineTaskSurface();
                 OpenInlineTaskInput(pane, plan.Explanation);
                 return;
@@ -376,11 +365,6 @@ public partial class SshTerminalPaneView
         if (InlineQuoteText.Text is { Length: > 0 } quote)
         {
             writer.WriteString("quotedOutput", quote);
-        }
-        if (_previousInlineTurn is { } previous)
-        {
-            writer.WriteString("previousRequest", previous.Request);
-            writer.WriteString("previousAnswer", previous.Answer);
         }
         writer.WriteNumber("completedSteps", _inlineTaskCompletedSteps);
         writer.WriteString("shell", "posix");
@@ -568,7 +552,6 @@ public partial class SshTerminalPaneView
         cancellation?.Cancel();
         _inlineTaskCommandRecordId = null;
         _inlineTaskPausedObservation = null;
-        ForgetInlineTaskConversation();
         _inlineTaskState = InlineTaskUiState.Stopped;
         InlineTaskStatus.Text = Strings.Get("AiSshInlineTaskStopped");
         RefreshInlineTaskSurface();
@@ -582,7 +565,6 @@ public partial class SshTerminalPaneView
         cancellation?.Cancel();
         _inlineTaskCommandRecordId = null;
         _inlineTaskPausedObservation = null;
-        ForgetInlineTaskConversation();
         _inlineTaskState = InlineTaskUiState.Failed;
         InlineTaskStatus.Text = Strings.Get(statusKey);
         RefreshInlineTaskSurface();
@@ -596,26 +578,13 @@ public partial class SshTerminalPaneView
         cancellation?.Cancel();
         _inlineTaskCommandRecordId = null;
         _inlineTaskPausedObservation = null;
-        ForgetInlineTaskConversation();
         _inlineTaskState = InlineTaskUiState.Idle;
         _inlineTaskGeneration = null;
         InlineTaskPopover.IsOpen = false;
         InlineQuoteText.Text = null;
         InlineReplyText.Text = null;
-        _previousInlineTurn = null;
         InlineTaskStatus.Text = string.Empty;
         RefreshInlineTaskSurface();
-    }
-
-    private void ForgetInlineTaskConversation()
-    {
-        if (_inlineTaskConversationId == Guid.Empty)
-        {
-            return;
-        }
-
-        _inlineTaskService?.ForgetConversation(_inlineTaskConversationId);
-        _inlineTaskConversationId = Guid.Empty;
     }
 
     private void ShowInlineTaskStatus(string key)

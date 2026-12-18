@@ -115,18 +115,6 @@ public sealed partial class ConversationAliasRegistry : IConversationAliasRegist
         }
     }
 
-    private static string GetPrefix(ProtectedEntityKind kind) => kind switch
-    {
-        ProtectedEntityKind.Host => "主机",
-        ProtectedEntityKind.IpAddress => "IP",
-        ProtectedEntityKind.Domain => "域名",
-        ProtectedEntityKind.User => "用户",
-        ProtectedEntityKind.Email => "邮箱",
-        ProtectedEntityKind.Path => "路径",
-        ProtectedEntityKind.BusinessId => "标识",
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported protected entity kind."),
-    };
-
     private static StringComparison GetComparison(ProtectedEntityKind kind) => kind switch
     {
         ProtectedEntityKind.Host or
@@ -165,7 +153,8 @@ public sealed partial class ConversationAliasRegistry : IConversationAliasRegist
 
             var end = index + value.Length;
             var startsAtBoundary = index == 0 || !IsTokenCharacter(kind, text[index - 1]);
-            var endsAtBoundary = end == text.Length || !IsTokenCharacter(kind, text[end]);
+            var endsAtBoundary = end == text.Length || !IsTokenCharacter(kind, text[end]) ||
+                kind == ProtectedEntityKind.IpAddress && text[end] == ':' && !value.Contains(':');
             if (!startsAtBoundary || !endsAtBoundary)
             {
                 searchStart = index + 1;
@@ -209,8 +198,7 @@ public sealed partial class ConversationAliasRegistry : IConversationAliasRegist
     private sealed class ConversationState
     {
         private readonly Lock _gate = new();
-        private readonly Dictionary<EntityKey, int> _numbers = new(EntityKeyComparer.Instance);
-        private readonly Dictionary<ProtectedEntityKind, int> _nextNumbers = [];
+        private readonly Dictionary<EntityKey, string> _aliases = new(EntityKeyComparer.Instance);
         private readonly List<AliasAssignment> _assignments = [];
 
         public string GetOrCreateAlias(ProtectedEntity entity)
@@ -218,9 +206,9 @@ public sealed partial class ConversationAliasRegistry : IConversationAliasRegist
             var key = new EntityKey(entity.Kind, entity.Value);
             lock (_gate)
             {
-                if (_numbers.TryGetValue(key, out var existing))
+                if (_aliases.TryGetValue(key, out var existing))
                 {
-                    return FormatAlias(entity.Kind, existing);
+                    return existing;
                 }
 
                 if (_assignments.Count >= MaximumEntitiesPerConversation)
@@ -228,10 +216,8 @@ public sealed partial class ConversationAliasRegistry : IConversationAliasRegist
                     throw new InvalidOperationException("The conversation has too many protected entities.");
                 }
 
-                var number = _nextNumbers.GetValueOrDefault(entity.Kind) + 1;
-                _nextNumbers[entity.Kind] = number;
-                _numbers[key] = number;
-                var alias = FormatAlias(entity.Kind, number);
+                var alias = $"REMOTE_{Guid.NewGuid():N}";
+                _aliases.Add(key, alias);
                 _assignments.Add(new AliasAssignment(entity, alias));
                 return alias;
             }
@@ -277,9 +263,6 @@ public sealed partial class ConversationAliasRegistry : IConversationAliasRegist
                 return _assignments.ToArray();
             }
         }
-
-        private static string FormatAlias(ProtectedEntityKind kind, int number) =>
-            $"[{GetPrefix(kind)}{number}]";
     }
 
     private readonly record struct EntityKey(ProtectedEntityKind Kind, string Value);

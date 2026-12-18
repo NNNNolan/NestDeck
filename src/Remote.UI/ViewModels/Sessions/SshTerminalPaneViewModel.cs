@@ -77,6 +77,8 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
 
     public bool IsConnected => _handle is not null && _session.IsConnected;
 
+    internal bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+
     public Guid PaneId { get; } = Guid.NewGuid();
 
     public SshSessionTabViewModel Session => _session;
@@ -421,6 +423,7 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
             return;
         }
 
+        OnPropertyChanged(nameof(IsDisposed));
         StopReads();
         ClearPathCompletionCache();
         _handle = null;

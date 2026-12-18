@@ -3,8 +3,10 @@ using System.Threading.Channels;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Remote.Core.AI;
 using Remote.Core.Connections;
 using Remote.Core.Hosts;
+using Remote.Services.Ai;
 using Remote.Services.Files;
 using Remote.Services.Sessions;
 using Remote.Services.Transfers;
@@ -18,6 +20,39 @@ namespace Remote.UI.ViewModels.Sessions;
 
 public sealed partial class SshSessionTabViewModel : SessionTabViewModel
 {
+    private readonly List<AiMessage> _inlineHistory = [];
+    private readonly Guid _inlineConversationId = Guid.NewGuid();
+    private AiChatService? _inlineService;
+    private AiChatPreview? _lastInlinePreview;
+
+    internal async Task<AiChatPreview> PrepareInlineAsync(
+        AiChatService service, string payload, CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        _inlineService = service;
+        var preview = await service.PrepareInlineTaskAsync(_inlineConversationId, Host, payload, cancellationToken);
+        if (!preview.SharesConfiguration(_lastInlinePreview))
+        {
+            _inlineHistory.Clear();
+        }
+
+        return preview;
+    }
+
+    internal IReadOnlyList<AiMessage> InlineHistory => _inlineHistory.ToArray();
+
+    internal void RememberInlineTurn(AiChatPreview preview, string response)
+    {
+        _lastInlinePreview = preview;
+        _inlineHistory.Add(new AiMessage(AiRole.User, preview.LocalText));
+        _inlineHistory.Add(new AiMessage(AiRole.Assistant, response));
+        while (_inlineHistory.Count > AiChatService.MaximumEarlierMessages ||
+               _inlineHistory.Sum(message => message.Content.Length) > AiChatService.MaximumHistoryCharacters)
+        {
+            _inlineHistory.RemoveRange(0, 2);
+        }
+    }
+
     private readonly ISshConnectionFactory _factory;
     private readonly IPausableTransferQueue? _pausableTransfers;
     private readonly Func<HostProfile, CancellationToken, Task>? _connected;
@@ -358,6 +393,7 @@ public sealed partial class SshSessionTabViewModel : SessionTabViewModel
         Interlocked.Exchange(ref _disposed, 1);
         Interlocked.Increment(ref _operationVersion);
         CancelAttempt();
+        _inlineService?.ForgetConversation(_inlineConversationId);
         Monitor.Dispose();
         Docker.Dispose();
         try
@@ -453,6 +489,8 @@ public sealed partial class SshSessionTabViewModel : SessionTabViewModel
 
     private async Task DisposePanesOnUiThreadAsync()
     {
+        _inlineHistory.Clear();
+        _lastInlinePreview = null;
         Exception? failure = null;
         foreach (var pane in Panes)
         {

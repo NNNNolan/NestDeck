@@ -317,6 +317,7 @@ public sealed class SshInlineTaskUiTests
                     await WaitUntilAsync(() => view.InlineTaskStateName == "Paused", "The task did not pause.");
                     var continueButton = view.FindControl<TKCode.Arc.Button>("InlineTaskContinueButton")!;
                     Assert.IsTrue(continueButton.IsVisible);
+                    AssertInlineButtonTextFits(continueButton);
                     continueButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 }
 
@@ -328,6 +329,7 @@ public sealed class SshInlineTaskUiTests
                         "ssh-inline-analyzing.png", 1200, 800);
                 }
                 var stopButton = view.FindControl<TKCode.Arc.Button>("InlineTaskStopButton")!;
+                AssertInlineButtonTextFits(stopButton);
                 stopButton.Focus();
                 Assert.IsTrue(stopButton.IsFocused);
                 releaseAnalysis.SetResult();
@@ -423,7 +425,12 @@ public sealed class SshInlineTaskUiTests
                     "The follow-up did not finish.");
                 using var follow = System.Text.Json.JsonDocument.Parse(streamer.Requests[3].Messages[^1].Content);
                 Assert.AreEqual(quote, follow.RootElement.GetProperty("quotedOutput").GetString());
-                Assert.AreEqual("No further changes", follow.RootElement.GetProperty("previousAnswer").GetString());
+                var history = streamer.Requests[3].Messages;
+                Assert.AreEqual(7, history.Count);
+                Assert.IsTrue(streamer.Requests.All(request => request.ConversationId == streamer.Requests[0].ConversationId));
+                Assert.AreEqual(streamer.Requests[0].Messages[0], history[0]);
+                StringAssert.Contains(history[1].Content, "docker stats --no-stream");
+                StringAssert.Contains(history[5].Content, "No further changes");
             }
             finally
             {
@@ -1401,6 +1408,17 @@ public sealed class SshInlineTaskUiTests
             inner.Right <= outer.Right + tolerance &&
             inner.Bottom <= outer.Bottom + tolerance,
             $"{label} bounds {inner} exceed {outer}.");
+    }
+
+    private static void AssertInlineButtonTextFits(TKCode.Arc.Button button)
+    {
+        Dispatcher.UIThread.RunJobs();
+        var label = button.GetVisualDescendants()
+            .OfType<TextBlock>()
+            .Single(text => !string.IsNullOrWhiteSpace(text.Text));
+        Assert.IsTrue(
+            label.Bounds.Height >= label.FontSize * 1.3,
+            $"Inline AI button text '{label.Text}' has {label.Bounds.Height}px for a {label.FontSize}px font.");
     }
 
     private static void CaptureScreenshot(

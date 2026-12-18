@@ -1,6 +1,9 @@
 using System.Diagnostics;
+using System.Formats.Tar;
 using System.Globalization;
 using System.Net;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Xml.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Remote.UI.Models.Updates;
@@ -43,7 +46,7 @@ public sealed class ApplicationUpdateTests
             .Value
             .Trim();
 
-        Assert.AreEqual("1.0.1", projectVersion);
+        Assert.AreEqual("1.0.2", projectVersion);
         Assert.AreEqual(projectVersion, ApplicationInfo.Version);
         Assert.AreEqual("NNNNolan", ApplicationInfo.Author);
         Assert.AreEqual(
@@ -195,38 +198,119 @@ public sealed class ApplicationUpdateTests
     }
 
     [TestMethod]
-    public async Task ViewModel_StartupCheckRunsOnceAndOpensReleasePage()
+    public async Task ViewModel_OnlyDownloadsAfterConfirmationAndLaunchesVerifiedInstaller()
     {
-        var opened = new List<Uri>();
-        var handler = new StubHttpMessageHandler(_ =>
-            Redirect("https://github.com/NNNNolan/Remote/releases/tag/v0.0.14"));
-        using var viewModel = new ApplicationUpdateViewModel(
-            new ApplicationUpdateService(handler, "0.0.13"),
-            opened.Add);
-
-        Assert.IsTrue(await viewModel.CheckOnStartupAsync());
-        Assert.IsFalse(await viewModel.CheckOnStartupAsync());
-        Assert.AreEqual(1, handler.Requests.Count);
-        Assert.AreEqual("0.0.14", viewModel.LatestVersion);
-        Assert.AreEqual(
-            "https://github.com/NNNNolan/Remote/releases/tag/v0.0.14",
-            viewModel.ReleaseUrl);
-        Assert.IsTrue(viewModel.HasAvailableUpdate);
-        Assert.AreEqual(
-            Strings.Format("SettingsAboutUpdateAvailable", "0.0.14"),
-            viewModel.StatusText);
-
-        Assert.IsTrue(viewModel.OpenReleaseCommand.CanExecute(null));
-        viewModel.OpenReleaseCommand.Execute(null);
-        viewModel.OpenRepositoryCommand.Execute(null);
-
-        CollectionAssert.AreEqual(
-            new[]
+        var fileName = ApplicationUpdateService.WindowsInstallerName("1.0.2", RuntimeInformation.ProcessArchitecture);
+        var bytes = "test installer"u8.ToArray();
+        var hash = Convert.ToHexString(SHA256.HashData(bytes));
+        var root = ApplicationInfo.RepositoryUrl + "/releases/download/v1.0.2/";
+        using var handler = new StubHttpMessageHandler(request =>
+        {
+            var uri = request.RequestUri!.AbsoluteUri;
+            if (uri == ApplicationInfo.LatestReleaseUrl)
             {
-                "https://github.com/NNNNolan/Remote/releases/tag/v0.0.14",
-                "https://github.com/NNNNolan/Remote",
+                return Redirect(ApplicationInfo.ReleaseTagUrlPrefix + "v1.0.2");
+            }
+
+            if (uri == root + "SHA256SUMS.txt")
+            {
+                return new HttpResponseMessage { Content = new StringContent($"{hash}  {fileName}\n") };
+            }
+
+            if (uri == root + fileName)
+            {
+                return Redirect("https://release-assets.githubusercontent.com/asset");
+            }
+
+            Assert.AreEqual("https://release-assets.githubusercontent.com/asset", uri);
+            return new HttpResponseMessage { Content = new ByteArrayContent(bytes) };
+        });
+        var confirm = false;
+        var exit = false;
+        ProcessStartInfo? launched = null;
+        using var updates = new ApplicationUpdateViewModel(
+            new ApplicationUpdateService(handler, "1.0.1")
+            {
+                Target = new UpdateTarget(UpdateKind.Windows, RuntimeInformation.ProcessArchitecture, "Remote.exe"),
             },
-            opened.Select(uri => uri.AbsoluteUri).ToArray());
+            _ => Assert.Fail("Update opened the browser."),
+            start => launched = start)
+        {
+            ConfirmUpdateAsync = version => Task.FromResult(confirm && version == "1.0.2"),
+            InstallStarted = restart =>
+            {
+                Assert.IsNull(restart);
+                exit = true;
+            },
+        };
+
+        Assert.IsTrue(await updates.CheckOnStartupAsync());
+        Assert.IsFalse(await updates.CheckOnStartupAsync());
+        await updates.InstallUpdateCommand.ExecuteAsync(null);
+        Assert.AreEqual(1, handler.Requests.Count);
+        Assert.IsFalse(exit);
+        Assert.IsNull(launched);
+        confirm = true;
+        await updates.InstallUpdateCommand.ExecuteAsync(null);
+        Assert.IsNotNull(launched);
+        try
+        {
+            Assert.IsTrue(exit);
+            Assert.AreEqual(fileName, Path.GetFileName(launched!.FileName));
+            CollectionAssert.AreEqual(bytes, await File.ReadAllBytesAsync(launched.FileName));
+            Assert.IsFalse(launched.UseShellExecute);
+            CollectionAssert.Contains(launched.ArgumentList, "/SILENT");
+            CollectionAssert.Contains(launched.ArgumentList, "/NORESTART");
+            CollectionAssert.Contains(launched.ArgumentList, $"/RemoteUpdate={Environment.ProcessId}");
+            Assert.IsFalse(updates.InstallUpdateCommand.CanExecute(null));
+        }
+        finally
+        {
+            File.Delete(launched.FileName);
+            Directory.Delete(launched.WorkingDirectory);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("mismatch")]
+    [DataRow("missing")]
+    [DataRow("redirect")]
+    public async Task Update_InvalidDownloadNeverLaunchesOrExits(string failure)
+    {
+        var name = ApplicationUpdateService.WindowsInstallerName("1.0.2", RuntimeInformation.ProcessArchitecture);
+        using var handler = new StubHttpMessageHandler(request =>
+        {
+            if (request.RequestUri!.AbsoluteUri == ApplicationInfo.LatestReleaseUrl)
+            {
+                return Redirect(ApplicationInfo.ReleaseTagUrlPrefix + "v1.0.2");
+            }
+
+            if (request.RequestUri.AbsolutePath.EndsWith("SHA256SUMS.txt", StringComparison.Ordinal))
+            {
+                var manifest = failure == "missing" ? "invalid" : new string('0', 64) + "  " + name;
+                return new HttpResponseMessage { Content = new StringContent(manifest) };
+            }
+
+            Assert.AreNotEqual("missing", failure);
+            Assert.AreEqual("github.com", request.RequestUri.Host);
+            return failure == "redirect"
+                ? Redirect("https://example.com/installer.exe")
+                : new HttpResponseMessage { Content = new StringContent("tampered") };
+        });
+        using var updates = new ApplicationUpdateViewModel(
+            new ApplicationUpdateService(handler, "1.0.1")
+            {
+                Target = new UpdateTarget(UpdateKind.Windows, RuntimeInformation.ProcessArchitecture, "Remote.exe"),
+            },
+            launch: _ => Assert.Fail("Started an invalid package."))
+        {
+            ConfirmUpdateAsync = _ => Task.FromResult(true),
+            InstallStarted = _ => Assert.Fail("Exited after a failed update."),
+        };
+        await updates.CheckForUpdatesCommand.ExecuteAsync(null);
+        Assert.IsTrue(updates.IsStatusError);
+        Assert.IsTrue(updates.InstallUpdateCommand.CanExecute(null));
+        Assert.IsTrue(updates.CanCheckUpdates);
     }
 
     [TestMethod]
@@ -271,6 +355,35 @@ public sealed class ApplicationUpdateTests
         Assert.IsFalse(viewModel.IsStatusError);
         Assert.AreEqual("未找到已发布的版本", viewModel.StatusText);
         Assert.IsFalse(viewModel.HasAvailableUpdate);
+    }
+
+    [TestMethod]
+    [DataRow(Architecture.X64, "Remote-1.0.2-win-x64-setup.exe")]
+    [DataRow(Architecture.Arm64, "Remote-1.0.2-win-arm64-setup.exe")]
+    public void Update_SelectsOfflineInstaller(Architecture architecture, string expected)
+    {
+        Assert.AreEqual(expected, ApplicationUpdateService.WindowsInstallerName("1.0.2", architecture));
+    }
+
+    [TestMethod]
+    public async Task ViewModel_DisposeCancelsDownloadWithoutLaunching()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new BlockingHttpMessageHandler(entered, releaseAvailable: true);
+        using var updates = new ApplicationUpdateViewModel(
+            new ApplicationUpdateService(handler, "1.0.1"),
+            launch: _ => Assert.Fail("Installer started during shutdown."))
+        {
+            ConfirmUpdateAsync = _ => Task.FromResult(true),
+            InstallStarted = _ => Assert.Fail("Shutdown requested twice."),
+        };
+        var check = updates.CheckForUpdatesCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.IsFalse(updates.CanCheckUpdates);
+        Assert.IsFalse(updates.InstallUpdateCommand.CanExecute(null));
+        updates.Dispose();
+        await check.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.IsFalse(updates.IsStatusError);
     }
 
     [TestMethod]
@@ -366,13 +479,18 @@ public sealed class ApplicationUpdateTests
     }
 
     private sealed class BlockingHttpMessageHandler(
-        TaskCompletionSource entered)
+        TaskCompletionSource entered, bool releaseAvailable = false)
         : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
+            if (releaseAvailable && request.RequestUri!.AbsoluteUri == ApplicationInfo.LatestReleaseUrl)
+            {
+                return Redirect(ApplicationInfo.ReleaseTagUrlPrefix + "v1.0.2");
+            }
+
             entered.TrySetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             throw new UnreachableException();

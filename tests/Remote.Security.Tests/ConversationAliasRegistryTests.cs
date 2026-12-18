@@ -12,18 +12,19 @@ public sealed class ConversationAliasRegistryTests
         var registry = new ConversationAliasRegistry();
         var host = new ProtectedEntity(ProtectedEntityKind.Host, "server.internal");
 
-        Assert.AreEqual("[主机1]", registry.GetOrCreateAlias("conversation-a", host));
+        var alias = registry.GetOrCreateAlias("conversation-a", host);
+        StringAssert.StartsWith(alias, "REMOTE_");
         Assert.AreEqual(
-            "[主机1]",
+            alias,
             registry.GetOrCreateAlias(
                 "conversation-a",
                 new ProtectedEntity(ProtectedEntityKind.Host, "SERVER.INTERNAL")));
-        Assert.AreEqual(
-            "[主机2]",
+        Assert.AreNotEqual(
+            alias,
             registry.GetOrCreateAlias(
                 "conversation-a",
                 new ProtectedEntity(ProtectedEntityKind.Host, "database.internal")));
-        Assert.AreEqual("[主机1]", registry.GetOrCreateAlias("conversation-b", host));
+        Assert.AreNotEqual(alias, registry.GetOrCreateAlias("conversation-b", host));
     }
 
     [TestMethod]
@@ -38,21 +39,20 @@ public sealed class ConversationAliasRegistryTests
             "conversation",
             new ProtectedEntity(ProtectedEntityKind.User, "Alice"));
 
-        Assert.AreEqual("[用户1]", lower);
-        Assert.AreEqual("[用户2]", upper);
+        Assert.AreNotEqual(lower, upper);
     }
 
     [TestMethod]
     public void ApplyAliases_ReplacesKnownEntitiesWithoutMatchingLargerTokens()
     {
         var registry = new ConversationAliasRegistry();
-        registry.GetOrCreateAlias(
+        var host = registry.GetOrCreateAlias(
             "conversation",
             new ProtectedEntity(ProtectedEntityKind.Host, "server.internal"));
-        registry.GetOrCreateAlias(
+        var user = registry.GetOrCreateAlias(
             "conversation",
             new ProtectedEntity(ProtectedEntityKind.User, "alice"));
-        registry.GetOrCreateAlias(
+        var path = registry.GetOrCreateAlias(
             "conversation",
             new ProtectedEntity(ProtectedEntityKind.Path, "/home/alice"));
 
@@ -61,7 +61,7 @@ public sealed class ConversationAliasRegistryTests
             "ssh alice at server.internal, path /home/alice/notes; alice2 stays");
 
         Assert.AreEqual(
-            "ssh [用户1] at [主机1], path [路径1]/notes; alice2 stays",
+            $"ssh {user} at {host}, path {path}/notes; alice2 stays",
             result);
     }
 
@@ -72,10 +72,11 @@ public sealed class ConversationAliasRegistryTests
 
         var result = registry.ApplyAliases(
             "conversation",
-            "connect 10.2.3.4 through https://edge.example.com/status");
+            "connect 10.2.3.4:22 through https://edge.example.com/status");
 
+        var aliases = registry.GetAssignments("conversation").ToDictionary(item => item.Entity.Value, item => item.Alias);
         Assert.AreEqual(
-            "connect [IP1] through https://[域名1]/status",
+            $"connect {aliases["10.2.3.4"]}:22 through https://{aliases["edge.example.com"]}/status",
             result);
     }
 
@@ -97,13 +98,13 @@ public sealed class ConversationAliasRegistryTests
     {
         var registry = new ConversationAliasRegistry();
         var host = new ProtectedEntity(ProtectedEntityKind.Host, "server.internal");
-        registry.GetOrCreateAlias("conversation-a", host);
-        registry.GetOrCreateAlias("conversation-b", host);
+        var first = registry.GetOrCreateAlias("conversation-a", host);
+        var second = registry.GetOrCreateAlias("conversation-b", host);
 
         Assert.IsTrue(registry.RemoveConversation("conversation-a"));
         Assert.IsFalse(registry.RemoveConversation("conversation-a"));
 
-        Assert.AreEqual("[主机1]", registry.GetOrCreateAlias("conversation-a", host));
-        Assert.AreEqual("[主机1]", registry.GetOrCreateAlias("conversation-b", host));
+        Assert.AreNotEqual(first, registry.GetOrCreateAlias("conversation-a", host));
+        Assert.AreEqual(second, registry.GetOrCreateAlias("conversation-b", host));
     }
 }

@@ -52,8 +52,38 @@ Name: "{autodesktop}\Remote"; Filename: "{app}\{code:GetExecutableName}"; Workin
 
 [Run]
 Filename: "{app}\{code:GetExecutableName}"; Description: "Launch Remote"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{code:GetExecutableName}"; WorkingDir: "{app}"; Flags: nowait skipifnotsilent; Check: IsRemoteUpdate
 
 [Code]
+function OpenProcess(Access: Cardinal; Inherit: Boolean; ProcessId: Cardinal): THandle;
+  external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Handle: THandle; Milliseconds: Cardinal): Cardinal;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function IsRemoteUpdate: Boolean;
+begin
+  Result := StrToIntDef(ExpandConstant('{param:RemoteUpdate|0}'), 0) > 0;
+end;
+
+function InitializeSetup: Boolean;
+var
+  Previous: THandle;
+begin
+  Result := True;
+  if not IsRemoteUpdate then Exit;
+  Previous := OpenProcess($00100000, False, StrToInt(ExpandConstant('{param:RemoteUpdate}')));
+  if Previous = 0 then Exit;
+  try
+    Result := WaitForSingleObject(Previous, 60000) = 0;
+    if not Result then
+      MsgBox('Remote is still running. Close it and retry the update.', mbError, MB_OK);
+  finally
+    CloseHandle(Previous);
+  end;
+end;
+
 function GetExecutableName(Param: String): String;
 begin
 #ifdef OnlineInstaller

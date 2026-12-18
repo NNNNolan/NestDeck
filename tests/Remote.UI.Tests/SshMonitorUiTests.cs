@@ -221,6 +221,58 @@ public sealed class SshMonitorUiTests
     }
 
     [TestMethod]
+    public async Task SshChat_RestoresOnlySentAliasesBeforeCommandApproval()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "Remote.SshChat", Guid.NewGuid().ToString("N"));
+        using var secrets = new UiMemorySecretStore();
+        using var models = new AiModelCatalogClient();
+        var redactor = new SensitiveTextRedactor();
+        var settings = new AiSettingsService(Path.Combine(directory, "remote.db"), secrets, models, redactor);
+        var transport = new SshActionChatTransport { Kind = AiSshActionKind.RunShellCommand, TimeoutSeconds = 60 };
+        var service = new AiChatService(settings, transport, redactor, new ConversationAliasRegistry(), new SshActionEventLog());
+        var host = CreateHost("example", "192.0.2.190") with { Username = "root" };
+        var id = Guid.NewGuid();
+        var tool = new AiSshActionTool(AiSshActionKind.RunShellCommand, "target");
+        try
+        {
+            using var key = SecretMaterial.FromString("loopback-test-only-api-key");
+            await settings.SaveAsync("https://api.example.test/v1", "fixed-test-model",
+                AiProtocol.OpenAiChatCompletions, AiKeyChange.Replace, key);
+            var preview = await service.PrepareAsync(id, host, "检查 /root 目录");
+            Assert.AreEqual("检查 /root 目录", preview.LocalText);
+            Assert.DoesNotContain("root", preview.Text);
+            var path = preview.Text.Split(' ')[1];
+            StringAssert.StartsWith(path, "/REMOTE_");
+            transport.Command = $"du -ah {path} 2>/dev/null | sort -rh | head -20";
+            transport.Purpose = $"检查 {path}";
+            var turn = await service.SendTurnAsync(preview, [], [tool]);
+            Assert.AreEqual("du -ah /root 2>/dev/null | sort -rh | head -20", turn.Calls.Single().Command);
+            Assert.AreEqual("检查 /root", turn.Calls.Single().Purpose);
+
+            var follow = await service.PrepareAsync(id, host, "继续");
+            transport.TextAnswer = $"已检查 {path}";
+            var answer = await service.SendAsync(follow, [new AiMessage(AiRole.User, preview.LocalText)]);
+            Assert.AreEqual("已检查 /root", answer);
+            Assert.AreEqual(preview.Text, transport.TextRequests.Single().Messages[0].Content);
+
+            foreach (var invalid in new[] { transport.Command, @"du -ah /\[用户1\]" })
+            {
+                transport.Command = invalid;
+                var unrelated = await service.PrepareAsync(id, host, "其他问题");
+                await Assert.ThrowsExactlyAsync<AiServiceException>(() => service.SendTurnAsync(unrelated, [], [tool]));
+            }
+        }
+        finally
+        {
+            service.ForgetConversation(id);
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [TestMethod]
     public async Task SshChat_SelectedDirectoryAndUnknownWriteRemainBoundToOneApproval()
     {
         await RunUiAsync(async () =>
@@ -268,7 +320,7 @@ public sealed class SshMonitorUiTests
                 await assistant.ApproveSshActionCommand.ExecuteAsync(read);
                 Assert.AreEqual(1, remote.ListedPaths.Count(path => path == selected.Path));
                 Assert.IsTrue(assistant.CanUseSshActionResult);
-                Assert.IsFalse(assistant.SshActionResultText!.Contains(privateFile, StringComparison.Ordinal));
+                StringAssert.Contains(assistant.SshActionResultText!, privateFile);
 
                 transport.Kind = AiSshActionKind.CreateDirectory;
                 transport.Name = "child";

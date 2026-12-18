@@ -997,7 +997,7 @@ public sealed partial class OpenAiChatCompletionsClient :
             };
             cancellationToken.ThrowIfCancellationRequested();
             return new AiSshChatTurn(
-                FinalizeResponseContent(request.ConversationId, fullContent, key),
+                FinalizeResponseContent(fullContent, key),
                 []);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -2410,7 +2410,6 @@ public sealed partial class OpenAiChatCompletionsClient :
         char.IsAsciiLetterOrDigit(value) || value is '-' or '.' or '_' or '~' or '+' or '/';
 
     private string FinalizeResponseContent(
-        string conversationId,
         string content,
         string? key)
     {
@@ -2430,20 +2429,12 @@ public sealed partial class OpenAiChatCompletionsClient :
                 throw Error(AiErrorCategory.BlockedByLocalPolicy);
             }
 
-            var aliased = _aliasRegistry.ApplyAliases(conversationId, redacted.Text);
-            if (key is not null &&
-                aliased.Contains(key, StringComparison.Ordinal))
+            if (!_redactor.Validate(redacted.Text).CanSend)
             {
                 throw Error(AiErrorCategory.BlockedByLocalPolicy);
             }
 
-            var validated = _redactor.Validate(aliased);
-            if (!validated.CanSend)
-            {
-                throw Error(AiErrorCategory.BlockedByLocalPolicy);
-            }
-
-            return aliased;
+            return redacted.Text;
         }
         catch (AiServiceException)
         {

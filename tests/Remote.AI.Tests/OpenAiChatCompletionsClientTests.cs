@@ -281,7 +281,7 @@ public sealed class OpenAiChatCompletionsClientTests
             return Task.FromResult(JsonResponse(body, HttpStatusCode.OK));
         });
         using var client = bundle.Client;
-        bundle.Aliases.GetOrCreateAlias(
+        var alias = bundle.Aliases.GetOrCreateAlias(
             "conversation-1",
             new ProtectedEntity(ProtectedEntityKind.User, "user"));
 
@@ -295,7 +295,7 @@ public sealed class OpenAiChatCompletionsClientTests
         Assert.AreEqual(AiSshActionKind.ServerStatus, result.Calls.Single().Kind);
         using var sent = JsonDocument.Parse(bundle.Handler.LastRequest.Body);
         Assert.AreEqual(
-            "When the [用户1] approves an action, run it once.",
+            $"When the {alias} approves an action, run it once.",
             sent.RootElement.GetProperty("messages")[0].GetProperty("content").GetString());
     }
 
@@ -319,7 +319,7 @@ public sealed class OpenAiChatCompletionsClientTests
     }
 
     [TestMethod]
-    public async Task StreamAsync_YieldsOneFullRedactedAliasedChunk()
+    public async Task StreamAsync_RedactsSecretsWithoutMaskingLocalIdentifiers()
     {
         var bundle = CreateClient(
             (_, _) => Task.FromResult(
@@ -338,7 +338,7 @@ public sealed class OpenAiChatCompletionsClientTests
         Assert.AreEqual(1, result.Count);
         Assert.IsTrue(result[0].StartsWith("pass", StringComparison.Ordinal));
         Assert.IsTrue(
-            result[0].EndsWith(" =\n[已隐藏] connect [主机1]", StringComparison.Ordinal));
+            result[0].EndsWith(" =\n[已隐藏] connect server.internal", StringComparison.Ordinal));
         Assert.IsFalse(result[0].Contains("hunter2", StringComparison.Ordinal));
         Assert.AreEqual(1, bundle.Aliases.GetAssignments("conversation-1").Count);
     }
@@ -349,16 +349,11 @@ public sealed class OpenAiChatCompletionsClientTests
         var bundle = CreateClient(
             (_, _) => Task.FromResult(SseResponse(SseBody(ChunkJson("ok")))));
         using var client = bundle.Client;
-        Assert.AreEqual(
-            "[主机1]",
-            bundle.Aliases.GetOrCreateAlias(
-                "conversation-a",
-                new ProtectedEntity(ProtectedEntityKind.Host, "alpha.example")));
-        Assert.AreEqual(
-            "[主机1]",
-            bundle.Aliases.GetOrCreateAlias(
-                "conversation-b",
-                new ProtectedEntity(ProtectedEntityKind.Host, "beta.example")));
+        var first = bundle.Aliases.GetOrCreateAlias(
+            "conversation-a", new ProtectedEntity(ProtectedEntityKind.Host, "alpha.example"));
+        var second = bundle.Aliases.GetOrCreateAlias(
+            "conversation-b", new ProtectedEntity(ProtectedEntityKind.Host, "beta.example"));
+        Assert.AreNotEqual(first, second);
 
         await CollectAsync(
             client.StreamAsync(
@@ -368,7 +363,7 @@ public sealed class OpenAiChatCompletionsClientTests
         using (var document = JsonDocument.Parse(bundle.Handler.LastRequest.Body))
         {
             Assert.AreEqual(
-                "[主机1] then beta.example",
+                $"{first} then beta.example",
                 document.RootElement.GetProperty("messages")[0].GetProperty("content").GetString());
         }
 
@@ -380,7 +375,7 @@ public sealed class OpenAiChatCompletionsClientTests
         using (var document = JsonDocument.Parse(bundle.Handler.LastRequest.Body))
         {
             Assert.AreEqual(
-                "alpha.example then [主机1]",
+                $"alpha.example then {second}",
                 document.RootElement.GetProperty("messages")[0].GetProperty("content").GetString());
         }
     }

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using Remote.UI.Models.Updates;
 
@@ -25,7 +26,7 @@ internal sealed record UpdateCheckResult(
         new(UpdateCheckStatus.UpdateAvailable, version, releaseUri);
 }
 
-internal sealed class ApplicationUpdateService
+internal sealed partial class ApplicationUpdateService
 {
     private static readonly string RepositoryPath =
         new Uri(ApplicationInfo.RepositoryUrl, UriKind.Absolute)
@@ -37,12 +38,15 @@ internal sealed class ApplicationUpdateService
         new(ApplicationInfo.LatestReleaseUrl, UriKind.Absolute);
     private readonly HttpMessageHandler? _handler;
     private readonly ReleaseVersion _currentVersion;
+    private readonly Func<FileStream, UpdateTarget, CancellationToken, Task<ProcessStartInfo?>> _installUnix;
 
     internal ApplicationUpdateService(
         HttpMessageHandler? handler = null,
-        string? currentVersion = null)
+        string? currentVersion = null,
+        Func<FileStream, UpdateTarget, CancellationToken, Task<ProcessStartInfo?>>? installUnix = null)
     {
         _handler = handler;
+        _installUnix = installUnix ?? ((file, target, token) => target.InstallUnixAsync(file, token));
         var version = currentVersion ?? ApplicationInfo.Version;
         if (!ReleaseVersion.TryParse(version, out var parsed))
         {
@@ -57,17 +61,8 @@ internal sealed class ApplicationUpdateService
     internal async Task<UpdateCheckResult> CheckAsync(
         CancellationToken cancellationToken = default)
     {
-        var handler = _handler ?? new SocketsHttpHandler
-        {
-            AllowAutoRedirect = false,
-            AutomaticDecompression = DecompressionMethods.None,
-            UseCookies = false,
-        };
-        using var http = new HttpClient(handler, disposeHandler: _handler is null)
-        {
-            MaxResponseContentBufferSize = 16 * 1024,
-            Timeout = TimeSpan.FromSeconds(10),
-        };
+        using var http = CreateClient();
+        http.Timeout = TimeSpan.FromSeconds(10);
         using var request = new HttpRequestMessage(HttpMethod.Get, LatestReleaseUri);
         request.Headers.UserAgent.ParseAdd($"Remote/{_currentVersion}");
         request.Headers.Accept.ParseAdd("text/html");

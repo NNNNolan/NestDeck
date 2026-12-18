@@ -57,6 +57,12 @@ public sealed class AboutSettingsUiTests
             using var updates = new ApplicationUpdateViewModel(
                 new ApplicationUpdateService(handler, "1.0.1"),
                 opened.Add);
+            var prompts = 0;
+            updates.ConfirmUpdateAsync = _ =>
+            {
+                prompts++;
+                return Task.FromResult(false);
+            };
             var appearance = new AppearanceSettingsViewModel(
                 new AppearanceSettingsStore(
                     Path.Combine(_testDirectory, "appearance.json")),
@@ -103,7 +109,7 @@ public sealed class AboutSettingsUiTests
                 Assert.IsFalse(saveButton.IsEffectivelyVisible);
                 Assert.IsTrue(appearance.HasChanges);
                 Assert.AreEqual(
-                    "1.0.1",
+                    "1.0.2",
                     FindNamed<SelectableTextBlock>(
                         window,
                         "AboutVersionText").Text);
@@ -131,22 +137,18 @@ public sealed class AboutSettingsUiTests
                         "AboutOpenRepositoryButton").IsEffectivelyVisible);
                 var releaseButton = FindNamed<TKCode.Arc.Button>(
                     window,
-                    "AboutOpenReleaseButton");
+                    "AboutInstallUpdateButton");
                 Assert.IsFalse(releaseButton.IsVisible);
 
                 await updates.CheckForUpdatesCommand.ExecuteAsync(null);
                 Dispatcher.UIThread.RunJobs();
 
                 Assert.AreEqual("发现新版本 1.0.2", status.Text);
-                var releaseUrl = FindNamed<SelectableTextBlock>(
-                    window,
-                    "AboutReleaseUrlText");
-                Assert.IsTrue(releaseUrl.IsVisible);
-                Assert.AreEqual(
-                    "https://github.com/NNNNolan/Remote/releases/tag/v1.0.2",
-                    releaseUrl.Text);
+                Assert.AreEqual(1, prompts);
                 Assert.IsTrue(releaseButton.IsVisible);
+                Assert.AreEqual(updates.UpdateActionText, releaseButton.Content);
                 releaseButton.Command!.Execute(null);
+                Assert.AreEqual(2, prompts);
                 FindNamed<TKCode.Arc.Button>(
                     window,
                     "AboutOpenRepositoryButton")
@@ -155,7 +157,6 @@ public sealed class AboutSettingsUiTests
                 CollectionAssert.AreEqual(
                     new[]
                     {
-                        "https://github.com/NNNNolan/Remote/releases/tag/v1.0.2",
                         "https://github.com/NNNNolan/Remote",
                     },
                     opened.Select(uri => uri.AbsoluteUri).ToArray());

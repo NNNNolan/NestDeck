@@ -69,6 +69,23 @@ public sealed partial class App : Application
             }
             var mainWindow = _services.GetRequiredService<WorkspaceWindow>();
             mainWindow.PlaceMainWindow();
+            updates.ConfirmUpdateAsync = async version =>
+            {
+                var choice = await Dialog.ShowAsync(
+                    mainWindow,
+                    Strings.Format("SettingsAboutUpdateAvailable", version),
+                    null,
+                    Strings.Get("SettingsAboutUpdateConfirm"),
+                    new DialogAction(Strings.Get("Cancel"), false, ButtonVariant.Secondary),
+                    new DialogAction(Strings.Get("SettingsAboutDownloadUpdate"), true, ButtonVariant.Primary));
+                return choice is true;
+            };
+            updates.NotifyStatus = message => Toast.Show(mainWindow, message, ToastKind.Info);
+            updates.InstallStarted = restart =>
+            {
+                Program.RestartAfterExit = restart;
+                mainWindow.CloseForApplicationExit();
+            };
             if (StartHidden)
             {
                 mainWindow.Opacity = 0;
@@ -98,8 +115,7 @@ public sealed partial class App : Application
 
                 _ = CheckForUpdatesOnStartupAsync(
                     updates,
-                    mainWindow,
-                    StartHidden);
+                    mainWindow);
                 Instance?.StartListening(async token => await Dispatcher.UIThread.InvokeAsync(
                     trayIcon.RestoreMainWindow, DispatcherPriority.Input, token));
             }
@@ -117,31 +133,34 @@ public sealed partial class App : Application
 
     private static async Task CheckForUpdatesOnStartupAsync(
         ApplicationUpdateViewModel updates,
-        WorkspaceWindow mainWindow,
-        bool startHidden)
+        WorkspaceWindow mainWindow)
     {
         var hasUpdate = await updates
             .CheckOnStartupAsync()
             .ConfigureAwait(true);
-        if (!hasUpdate ||
-            startHidden ||
-            !mainWindow.IsVisible ||
-            updates.LatestVersion.Length == 0)
+        if (!hasUpdate || updates.LatestVersion.Length == 0)
         {
             return;
         }
 
-        Toast.Show(
-            mainWindow,
-            Strings.Format(
-                "SettingsAboutUpdateAvailable",
-                updates.LatestVersion),
-            ToastKind.Info,
-            description: null,
-            action: new ToastAction(
-                Strings.Get("SettingsAboutDownloadUpdate"),
-                () => updates.OpenReleaseCommand.Execute(null)),
-            duration: TimeSpan.FromSeconds(10));
+        if (!mainWindow.IsVisible || mainWindow.WindowState == WindowState.Minimized)
+        {
+            mainWindow.Activated += PromptWhenVisible;
+            return;
+        }
+
+        PromptWhenVisible(null, EventArgs.Empty);
+
+        void PromptWhenVisible(object? sender, EventArgs args)
+        {
+            mainWindow.Activated -= PromptWhenVisible;
+            if (!updates.InstallUpdateCommand.CanExecute(null))
+            {
+                return;
+            }
+
+            updates.InstallUpdateCommand.Execute(null);
+        }
     }
 
     private void OnDesktopExit(object? sender, ControlledApplicationLifetimeExitEventArgs e)

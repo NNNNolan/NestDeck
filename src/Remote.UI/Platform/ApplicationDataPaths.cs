@@ -7,9 +7,6 @@ public sealed record ApplicationDataPaths(
     string DatabasePath,
     string AppearancePath)
 {
-    public string CloseBehaviorPath =>
-        Path.Combine(DataDirectory, "close-behavior.json");
-
     public static ApplicationDataPaths Resolve(string? databasePath = null)
     {
         var resolvedDatabasePath = Path.GetFullPath(

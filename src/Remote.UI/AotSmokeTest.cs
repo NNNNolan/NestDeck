@@ -121,9 +121,6 @@ internal static class AotSmokeTest
         };
         await appearance.SaveAsync(preferences);
         Check(appearance.Load(AppearanceTheme.Light) == preferences, "Appearance settings did not round trip.");
-        var closeBehavior = new CloseBehaviorStore(Path.Combine(directory, "close-behavior.json"));
-        closeBehavior.Save(true);
-        Check(closeBehavior.Load() == true, "Close behavior did not round trip.");
         var themes = OhMyPoshThemeStore.CreateDefault(Path.Combine(directory, "themes"));
         Check(themes.TryLoad("simple") is not null && themes.TryLoad("powerline") is not null,
             "The embedded terminal themes did not load.");

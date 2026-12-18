@@ -1,5 +1,5 @@
 using System.Globalization;
-using Avalonia;
+using Avalonia.Interactivity;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -7,7 +7,9 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Remote.Core.Hosts;
 using Remote.Core.Security;
+using Remote.UI.ViewModels.Sessions;
 using Remote.UI.Platform;
 using Remote.UI.Resources;
 using Remote.UI.ViewModels.Settings;
@@ -42,32 +44,7 @@ public sealed class CloseBehaviorUiTests
     }
 
     [TestMethod]
-    public void Store_RoundTripsHideAndExitValues()
-    {
-        var directory = Path.Combine(
-            Path.GetTempPath(),
-            "Remote.UI.Tests",
-            Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        try
-        {
-            var store = new CloseBehaviorStore(
-                Path.Combine(directory, "close-behavior.json"));
-
-            Assert.IsNull(store.Load());
-            store.Save(hideToTray: true);
-            Assert.AreEqual(true, store.Load());
-            store.Save(hideToTray: false);
-            Assert.AreEqual(false, store.Load());
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
-    }
-
-    [TestMethod]
-    public async Task RememberedHide_RestoresSameWorkspaceAndOwnedChild()
+    public async Task NoTabs_Hide_RestoresSameWorkspaceAndOwnedChild()
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -75,11 +52,7 @@ public sealed class CloseBehaviorUiTests
                 "The tray lifecycle is only available on Windows.");
         }
 
-        var store = new FakeCloseBehaviorStore
-        {
-            Value = true
-        };
-        await RunWorkspaceAsync(store, async (window, viewModel) =>
+        await RunWorkspaceAsync(async (window, viewModel) =>
         {
             using var tray = new TrayIconService(
                 window,
@@ -106,7 +79,7 @@ public sealed class CloseBehaviorUiTests
             window.Close();
             await WaitUntilAsync(
                 () => !window.IsVisible,
-                "The remembered hide action did not hide the workspace.");
+                "Closing without tabs did not hide the workspace.");
 
             Assert.IsFalse(closed);
             Assert.IsFalse(child.IsVisible);
@@ -134,11 +107,7 @@ public sealed class CloseBehaviorUiTests
     [TestMethod]
     public async Task CloseWithoutTray_ExitsInsteadOfHiding()
     {
-        var store = new FakeCloseBehaviorStore
-        {
-            Value = true
-        };
-        await RunWorkspaceAsync(store, async (window, _) =>
+        await RunWorkspaceAsync(async (window, _) =>
         {
             window.Show();
             Dispatcher.UIThread.RunJobs();
@@ -154,44 +123,45 @@ public sealed class CloseBehaviorUiTests
     }
 
     [TestMethod]
-    public async Task PreferenceReadFailure_KeepsWindowVisibleAndReportsError()
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task CloseWithTabs_HidesAndHonorsChoice(bool closeAll)
     {
-        if (!OperatingSystem.IsWindows())
+        await RunWorkspaceAsync(async (window, viewModel) =>
         {
-            Assert.Inconclusive(
-                "The tray lifecycle is only available on Windows.");
-        }
-
-        var store = new FakeCloseBehaviorStore
-        {
-            LoadException = new IOException("read failed")
-        };
-        await RunWorkspaceAsync(store, async (window, viewModel) =>
-        {
-            using var tray = new TrayIconService(
-                window,
-                () => true);
+            using var tray = new TrayIconService(window, () => true);
             window.Show();
             Dispatcher.UIThread.RunJobs();
             tray.Start();
             await tray.Initialized;
+            AddTab(viewModel);
+            AddTab(viewModel);
+            var original = viewModel.Tabs.ToArray();
 
             window.Close();
-            await WaitUntilAsync(
-                () => viewModel.HasCloseError,
-                "A preference read failure was not reported.");
-
-            Assert.IsTrue(window.IsVisible);
-            StringAssert.Contains(
-                viewModel.CloseError,
-                "read failed");
-
-            window.CloseForApplicationExit();
+            await WaitUntilAsync(() => VisibleDialogCount(window) == 1, "Missing close prompt.");
+            var label = Strings.Get(closeAll ? "CloseConfirmAll" : "CloseConfirmKeep");
+            var button = window.GetVisualDescendants().OfType<Arc.Button>()
+                .Single(item => item.IsEffectivelyVisible && item.Content?.ToString() == label);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => !window.IsVisible, "The workspace did not hide.");
+            Assert.IsTrue(tray.RestoreMainWindow());
+            CollectionAssert.AreEqual(closeAll ? [] : original, viewModel.Tabs.ToArray());
         });
     }
 
+    private static void AddTab(WorkspaceViewModel workspace)
+    {
+        var host = new HostProfile
+        {
+            Id = Guid.NewGuid(), Name = "Test", Protocol = ConnectionProtocol.Ssh,
+            Address = "192.0.2.1", Username = "operator", Port = 22,
+        };
+        workspace.AddSession(new SshSessionTabViewModel(host, new UiSshConnectionFactory()));
+    }
+
     [TestMethod]
-    public async Task TrayExit_BypassesSavedHidePreferenceWithoutReadingOrWritingStore()
+    public async Task TrayExit_ClosesHiddenWorkspace()
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -199,15 +169,7 @@ public sealed class CloseBehaviorUiTests
                 "The tray lifecycle is only available on Windows.");
         }
 
-        var store = new FakeCloseBehaviorStore
-        {
-            Value = true,
-            LoadException = new InvalidOperationException(
-                "Tray exit must not read the close preference."),
-            SaveException = new InvalidOperationException(
-                "Tray exit must not write the close preference.")
-        };
-        await RunWorkspaceAsync(store, async (window, _) =>
+        await RunWorkspaceAsync(async (window, _) =>
         {
             using var tray = new TrayIconService(window, () => true);
             window.Show();
@@ -228,8 +190,6 @@ public sealed class CloseBehaviorUiTests
             await WaitUntilAsync(
                 () => closed,
                 "Tray exit did not close the hidden workspace.");
-            Assert.AreEqual(0, store.LoadCount);
-            Assert.AreEqual(0, store.SaveCount);
         });
     }
 
@@ -242,8 +202,7 @@ public sealed class CloseBehaviorUiTests
                 "The tray lifecycle is only available on Windows.");
         }
 
-        var store = new FakeCloseBehaviorStore();
-        await RunWorkspaceAsync(store, async (window, _) =>
+        await RunWorkspaceAsync(async (window, viewModel) =>
         {
             using var tray = new TrayIconService(
                 window,
@@ -253,6 +212,7 @@ public sealed class CloseBehaviorUiTests
             tray.Start();
             await tray.Initialized;
 
+            AddTab(viewModel);
             window.Close();
             await WaitUntilAsync(
                 () => VisibleDialogCount(window) == 1,
@@ -277,7 +237,6 @@ public sealed class CloseBehaviorUiTests
     }
 
     private static async Task RunWorkspaceAsync(
-        FakeCloseBehaviorStore store,
         Func<WorkspaceWindow, WorkspaceViewModel, Task> test)
     {
         var testDirectory = Path.Combine(
@@ -297,8 +256,6 @@ public sealed class CloseBehaviorUiTests
                 services.RemoveAll<ISecretStore>();
                 services.AddSingleton<ISecretStore>(
                     _ => new UiMemorySecretStore());
-                services.RemoveAll<ICloseBehaviorStore>();
-                services.AddSingleton<ICloseBehaviorStore>(store);
                 await using var provider = services.BuildServiceProvider(
                     new ServiceProviderOptions
                     {
@@ -379,42 +336,6 @@ public sealed class CloseBehaviorUiTests
             }
 
             await Task.Delay(25);
-        }
-    }
-
-    private sealed class FakeCloseBehaviorStore
-        : ICloseBehaviorStore
-    {
-        public bool? Value { get; set; }
-
-        public Exception? LoadException { get; set; }
-
-        public Exception? SaveException { get; set; }
-
-        public int LoadCount { get; private set; }
-
-        public int SaveCount { get; private set; }
-
-        public bool? Load()
-        {
-            LoadCount++;
-            if (LoadException is not null)
-            {
-                throw LoadException;
-            }
-
-            return Value;
-        }
-
-        public void Save(bool hideToTray)
-        {
-            SaveCount++;
-            if (SaveException is not null)
-            {
-                throw SaveException;
-            }
-
-            Value = hideToTray;
         }
     }
 }

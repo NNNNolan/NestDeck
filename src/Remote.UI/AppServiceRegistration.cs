@@ -37,8 +37,6 @@ public static class AppServiceRegistration
         services.AddSingleton(
             _ => OhMyPoshThemeStore.CreateDefault(
                 Path.Combine(paths.DataDirectory, "oh-my-posh", "themes")));
-        services.AddSingleton<ICloseBehaviorStore>(
-            _ => new CloseBehaviorStore(paths.CloseBehaviorPath));
         services.AddSingleton<ILaunchAtLoginService>(
             _ => LaunchAtLoginService.CreateDefault());
         services.AddSingleton<ILauncherHotkeyService>(
