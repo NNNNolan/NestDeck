@@ -27,27 +27,18 @@ internal static class Program
 
     private static AppBuilder BuildAvaloniaApp(SingleInstance? instance, bool startHidden = false)
     {
-        var builder = AppBuilder.Configure(() => new App { Instance = instance, StartHidden = startHidden })
+        // Keep Avalonia's GPU-first Windows pipeline. Forced software composition
+        // makes full-window glass redraws stall during resize and scrolling.
+        return AppBuilder.Configure(() => new App { Instance = instance, StartHidden = startHidden })
             .With(ApplicationFonts.CreateOptions())
-            .UsePlatformDetect();
-
-        if (OperatingSystem.IsWindows())
-        {
-            // Avoid the ANGLE/WinUI GPU flush path that can fault natively during rendering.
-            builder = builder.With(new Win32PlatformOptions
-            {
-                RenderingMode = [Win32RenderingMode.Software],
-                CompositionMode = [Win32CompositionMode.RedirectionSurface]
-            });
-        }
-
-        return builder.UseArc(arc => arc
-            .UseArcControls()
-            .UseArcCodeEditor()
-            .UseArcMarkdown()
-            .UseArcBlocks(blocks => blocks.UseSettings())
-            .UseArcBlocksAi(ai => ai.UseAiChat())
-            .UseArcSpecial(special => special.UseGlass())
-            .WithTheme(theme => theme.MotionLevel(ArcMotionLevel.Full)));
+            .UsePlatformDetect()
+            .UseArc(arc => arc
+                .UseArcControls()
+                .UseArcCodeEditor()
+                .UseArcMarkdown()
+                .UseArcBlocks(blocks => blocks.UseSettings())
+                .UseArcBlocksAi(ai => ai.UseAiChat())
+                .UseArcSpecial(special => special.UseGlass())
+                .WithTheme(theme => theme.MotionLevel(ArcMotionLevel.Full)));
     }
 }

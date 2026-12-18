@@ -143,6 +143,23 @@
   <data name="SettingsTabs" xml:space="preserve"><value>Settings sections</value></data>
   <data name="SettingsAppearanceTab" xml:space="preserve"><value>Appearance</value></data>
   <data name="SettingsAiTab" xml:space="preserve"><value>AI</value></data>
+  <data name="SettingsAboutTab" xml:space="preserve"><value>About</value></data>
+  <data name="SettingsAboutApp" xml:space="preserve"><value>Application</value></data>
+  <data name="SettingsAboutVersion" xml:space="preserve"><value>Version</value></data>
+  <data name="SettingsAboutAuthor" xml:space="preserve"><value>Author</value></data>
+  <data name="SettingsAboutRepository" xml:space="preserve"><value>GitHub</value></data>
+  <data name="SettingsAboutOpenRepository" xml:space="preserve"><value>Open GitHub</value></data>
+  <data name="SettingsAboutUpdates" xml:space="preserve"><value>Updates</value></data>
+  <data name="SettingsAboutUpdateStatus" xml:space="preserve"><value>Update status</value></data>
+  <data name="SettingsAboutCheckUpdates" xml:space="preserve"><value>Check for updates</value></data>
+  <data name="SettingsAboutChecking" xml:space="preserve"><value>Checking for updates</value></data>
+  <data name="SettingsAboutNotChecked" xml:space="preserve"><value>Not checked yet</value></data>
+  <data name="SettingsAboutUpToDate" xml:space="preserve"><value>You are using the latest version</value></data>
+  <data name="SettingsAboutUpdateAvailable" xml:space="preserve"><value>Version {0} is available</value></data>
+  <data name="SettingsAboutNoRelease" xml:space="preserve"><value>No published release was found</value></data>
+  <data name="SettingsAboutUpdateFailed" xml:space="preserve"><value>Could not check for updates. Try again later.</value></data>
+  <data name="SettingsAboutOpenFailed" xml:space="preserve"><value>Could not open the link. Copy the address and open it in a browser.</value></data>
+  <data name="SettingsAboutDownloadUpdate" xml:space="preserve"><value>Open release</value></data>
   <data name="SettingsAiBaseAddress" xml:space="preserve"><value>Base URL</value></data>
   <data name="SettingsAiBaseAddressHint" xml:space="preserve"><value>Adds /v1 when the path has no version. HTTPS is required except for loopback HTTP.</value></data>
   <data name="SettingsAiModel" xml:space="preserve"><value>Model</value></data>
@@ -281,7 +298,6 @@
   <data name="ImportHosts" xml:space="preserve"><value>Import hosts</value></data>
   <data name="ImportUnavailable" xml:space="preserve"><value>Import is unavailable in this build</value></data>
   <data name="NewHost" xml:space="preserve"><value>New host</value></data>
-  <data name="ManageGroups" xml:space="preserve"><value>Manage groups</value></data>
   <data name="SelectHosts" xml:space="preserve"><value>Select hosts</value></data>
   <data name="SelectHost" xml:space="preserve"><value>Select {0}</value></data>
   <data name="SelectedHostCount" xml:space="preserve"><value>{0} selected</value></data>
@@ -293,10 +309,16 @@
   <data name="CancelSelection" xml:space="preserve"><value>Cancel selection</value></data>
   <data name="CreateGroup" xml:space="preserve"><value>Create group</value></data>
   <data name="CreateGroupTitle" xml:space="preserve"><value>Create group</value></data>
-  <data name="DeleteGroupNamed" xml:space="preserve"><value>Delete group {0}</value></data>
+  <data name="RenameGroup" xml:space="preserve"><value>Rename</value></data>
+  <data name="RenameGroupTitle" xml:space="preserve"><value>Rename group</value></data>
+  <data name="DeleteGroup" xml:space="preserve"><value>Delete group</value></data>
+  <data name="GroupName" xml:space="preserve"><value>Group name</value></data>
+  <data name="GroupNameInvalid" xml:space="preserve"><value>Enter a valid group name.</value></data>
+  <data name="GroupNameExists" xml:space="preserve"><value>A group with this name already exists.</value></data>
   <data name="DeleteGroupTitle" xml:space="preserve"><value>Delete {0}?</value></data>
   <data name="DeleteGroupDescription" xml:space="preserve"><value>The group and its subgroups will be removed. Their hosts stay in the library and move to no group.</value></data>
   <data name="GroupCreateFailed" xml:space="preserve"><value>The group could not be created.</value></data>
+  <data name="GroupRenameFailed" xml:space="preserve"><value>The group could not be renamed.</value></data>
   <data name="GroupDeleteFailed" xml:space="preserve"><value>The group could not be deleted.</value></data>
   <data name="GroupOrderFailed" xml:space="preserve"><value>Could not save the group order</value></data>
   <data name="GroupNotFound" xml:space="preserve"><value>The selected group was deleted or no longer exists. The group list was refreshed.</value></data>

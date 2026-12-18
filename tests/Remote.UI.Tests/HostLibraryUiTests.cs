@@ -409,7 +409,7 @@ public sealed class HostLibraryUiTests
     }
 
     [TestMethod]
-    public async Task GroupMenu_CreatesEmptyGroupAndDeletesSubtreeAfterConfirmation()
+    public async Task GroupHeader_CreatesEmptyGroupAndContextMenuDeletesSubtreeAfterConfirmation()
     {
         var host = await _service.CreateAsync(
             CreateHost("Grouped host", "[REDACTED]", "Ops/Prod", "api"));
@@ -425,20 +425,24 @@ public sealed class HostLibraryUiTests
             {
                 window.Show();
                 await WaitUntilAsync(
-                    () => viewModel.HostLibrary.Groups.Any(group => group.Path == "Ops/Prod"),
+                    () => !viewModel.HostLibrary.IsBusy &&
+                          !viewModel.HostLibrary.IsMutating &&
+                          viewModel.HostLibrary.Groups.Any(group => group.Path == "Ops/Prod"),
                     "The group tabs did not load.");
 
-                var groupMenu = FindNamed<DropdownMenu>(window, "HostGroupMenu");
-                groupMenu.IsOpen = true;
-                await WaitUntilAsync(
-                    () => groupMenu.Menu.IsOpen &&
-                          viewModel.HostLibrary.GroupMenuItems
-                              .Any(entry =>
-                                  entry.Header?.ToString() == Strings.Get("CreateGroup")),
-                    "The group menu did not expose the create action.");
-                viewModel.HostLibrary.GroupMenuItems
-                    .Single(entry => entry.Header?.ToString() == Strings.Get("CreateGroup"))
-                    .PerformClick();
+                Assert.IsNull(FindNamedOrDefault<DropdownMenu>(window, "HostGroupMenu"));
+                var createGroupButton = window.GetVisualDescendants()
+                    .OfType<TKCode.Arc.Button>()
+                    .Single(button =>
+                        button.IsEffectivelyVisible &&
+                        AutomationProperties.GetName(button) == Strings.Get("CreateGroup"));
+                var groupTree = FindNamed<TKCode.Arc.TreeView>(window, "GroupTree");
+                var buttonTop = createGroupButton.TranslatePoint(new Point(0, 0), window)!.Value.Y;
+                var treeTop = groupTree.TranslatePoint(new Point(0, 0), window)!.Value.Y;
+                Assert.IsTrue(
+                    buttonTop < treeTop,
+                    "The create group button must sit in the group header above the group tree.");
+                createGroupButton.Command!.Execute(null);
                 await WaitUntilAsync(
                     () => viewModel.HostLibrary.IsCreateGroupDialogOpen &&
                           FindNamedOrDefault<TKCode.Arc.Dialog>(
@@ -460,18 +464,22 @@ public sealed class HostLibraryUiTests
                           viewModel.HostLibrary.Hosts[0].Profile.Id == host.Id,
                     "The current group filter did not load its host.");
 
-                groupMenu.IsOpen = true;
+                var groupMenu = TKCode.Arc.ContextMenu.GetMenu(groupTree);
+                Assert.IsNotNull(groupMenu);
+                RaiseContextRequested(GroupRow(groupTree, "Ops"));
                 await WaitUntilAsync(
-                    () => groupMenu.Menu.IsOpen &&
-                          viewModel.HostLibrary.GroupMenuItems
-                              .Any(entry =>
-                                  entry.Header?.ToString() ==
-                                  Strings.Format("DeleteGroupNamed", "Ops")),
-                    "The group menu did not expose the delete action.");
-                viewModel.HostLibrary.GroupMenuItems
-                    .Single(entry =>
-                        entry.Header?.ToString() ==
-                        Strings.Format("DeleteGroupNamed", "Ops"))
+                    () => groupMenu.IsOpen &&
+                          groupMenu.Items.OfType<MenuEntry>().Any(entry =>
+                              entry.IsEnabled &&
+                              entry.Header?.ToString() == Strings.Get("DeleteGroup")),
+                    "The group context menu did not expose the delete action.");
+                CollectionAssert.AreEqual(
+                    new[] { Strings.Get("RenameGroup"), Strings.Get("DeleteGroup") },
+                    groupMenu.Items.OfType<MenuEntry>()
+                        .Select(entry => entry.Header?.ToString())
+                        .ToArray());
+                groupMenu.Items.OfType<MenuEntry>()
+                    .Single(entry => entry.Header?.ToString() == Strings.Get("DeleteGroup"))
                     .PerformClick();
                 await WaitUntilAsync(
                     () => viewModel.HostLibrary.IsDeleteGroupDialogOpen &&
@@ -498,6 +506,93 @@ public sealed class HostLibraryUiTests
                 Assert.IsNotNull(stored);
                 Assert.AreEqual(string.Empty, stored.GroupPath);
                 Assert.AreEqual(originalRevision + 1, stored.Revision);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task GroupContextMenu_RenamesSubtreePreservesSelectionAndRejectsConflicts()
+    {
+        var host = await _service.CreateAsync(
+            CreateHost("Grouped host", "[REDACTED]", "Ops/Prod", "api"));
+        await _service.CreateGroupAsync("Keep");
+        var originalRevision = host.Revision;
+
+        await RunUiAsync(async () =>
+        {
+            Strings.UseCulture(CultureInfo.GetCultureInfo("en"));
+            Palette.Apply(dark: false);
+            var viewModel = new WorkspaceViewModel(_service, new UiSshConnectionFactory());
+            var window = new WorkspaceWindow(viewModel);
+            try
+            {
+                window.Show();
+                var library = viewModel.HostLibrary;
+                await WaitUntilAsync(
+                    () => !library.IsBusy &&
+                          library.Groups.Any(group => group.Path == "Ops/Prod"),
+                    "The group tree did not load.");
+
+                library.SelectScope(library.Groups.Single(group => group.Path == "Ops/Prod"));
+                var groupTree = FindNamed<TKCode.Arc.TreeView>(window, "GroupTree");
+                var groupMenu = TKCode.Arc.ContextMenu.GetMenu(groupTree);
+                Assert.IsNotNull(groupMenu);
+                RaiseContextRequested(GroupRow(groupTree, "Ops"));
+                await WaitUntilAsync(
+                    () => groupMenu.IsOpen &&
+                          groupMenu.Items.OfType<MenuEntry>().Any(entry =>
+                              entry.IsEnabled &&
+                              entry.Header?.ToString() == Strings.Get("RenameGroup")),
+                    "The group context menu did not open on the group row.");
+                CollectionAssert.AreEqual(
+                    new[] { Strings.Get("RenameGroup"), Strings.Get("DeleteGroup") },
+                    groupMenu.Items.OfType<MenuEntry>()
+                        .Select(entry => entry.Header?.ToString())
+                        .ToArray());
+                groupMenu.Items.OfType<MenuEntry>()
+                    .Single(entry => entry.Header?.ToString() == Strings.Get("RenameGroup"))
+                    .PerformClick();
+                var renameDialog = FindNamed<TKCode.Arc.Dialog>(window, "RenameGroupDialog");
+                await WaitUntilAsync(
+                    () => library.IsRenameGroupDialogOpen && renameDialog.IsOpen,
+                    "The rename group dialog did not open.");
+                Assert.AreEqual("Ops", library.RenameGroupName);
+
+                library.RenameGroupName = "Keep";
+                await library.ConfirmRenameGroupCommand.ExecuteAsync(null);
+                Assert.AreEqual(Strings.Get("GroupNameExists"), library.RenameGroupError);
+                Assert.IsTrue(renameDialog.IsOpen);
+                Assert.AreEqual("Ops/Prod", (await _service.GetAsync(host.Id))!.GroupPath);
+
+                library.RenameGroupName = "Ops/New";
+                await library.ConfirmRenameGroupCommand.ExecuteAsync(null);
+                Assert.AreEqual(Strings.Get("GroupNameInvalid"), library.RenameGroupError);
+                Assert.IsTrue(renameDialog.IsOpen);
+                Assert.AreEqual("Ops/Prod", (await _service.GetAsync(host.Id))!.GroupPath);
+
+                library.RenameGroupName = "Dev";
+                await library.ConfirmRenameGroupCommand.ExecuteAsync(null);
+                await WaitUntilAsync(
+                    () => !library.IsRenameGroupDialogOpen &&
+                          !renameDialog.IsOpen &&
+                          library.Groups.Any(group => group.Path == "Dev/Prod") &&
+                          library.Groups.All(group =>
+                              !group.Path.Equals("Ops", StringComparison.OrdinalIgnoreCase) &&
+                              !group.Path.StartsWith("Ops/", StringComparison.OrdinalIgnoreCase)) &&
+                          library.SelectedGroup?.Path == "Dev/Prod" &&
+                          library.Hosts.Count == 1 &&
+                          library.Hosts[0].Profile.Id == host.Id,
+                    "Renaming the group did not update the subtree and preserve the selection.");
+
+                var stored = await _service.GetAsync(host.Id);
+                Assert.IsNotNull(stored);
+                Assert.AreEqual("Dev/Prod", stored.GroupPath);
+                Assert.AreEqual(originalRevision + 1, stored.Revision);
+                CollectionAssert.Contains((await _service.ListGroupsAsync()).ToArray(), "Keep");
             }
             finally
             {
@@ -2050,6 +2145,7 @@ public sealed class HostLibraryUiTests
         await _service.SetPinnedAsync(host.Id, host.Revision, true);
         var factory = new UiSshConnectionFactory();
         factory.EnqueueConnection(new FakeSshSessionConnection(new FakeSshTerminalChannel()));
+        factory.EnqueueConnection(new FakeSshSessionConnection(new FakeSshTerminalChannel()));
 
         await RunUiAsync(async () =>
         {
@@ -2102,10 +2198,18 @@ public sealed class HostLibraryUiTests
                 scopes.SelectedItem = library.Scopes.Single(scope => scope.Scope == HostScope.Recent);
                 Assert.AreEqual(host.Id, library.Hosts.Single().HostId);
                 Assert.IsTrue(library.Hosts.Single().IsConnected);
-                await WaitUntilAsync(() => HasText(table, Strings.Get("SwitchToSession")), "The session action did not update.");
+                Assert.AreEqual(Strings.Get("Connect"), library.Hosts.Single().ConnectLabel);
+                await WaitUntilAsync(() => HasText(table, Strings.Get("Connect")), "The session action did not stay connectable.");
                 await library.Hosts.Single().ConnectCommand.ExecuteAsync(null);
-                Assert.AreSame(session, workspace.SelectedSession);
-                Assert.AreEqual(1, factory.ConnectCount);
+                var secondSession = workspace.SelectedSession;
+                Assert.IsNotNull(secondSession);
+                Assert.AreNotSame(session, secondSession);
+                Assert.AreEqual(2, factory.ConnectCount);
+                Assert.AreEqual(2, workspace.Sessions.Count);
+                Assert.IsTrue(workspace.Sessions.All(candidate => candidate.IsConnected));
+
+                await workspace.CloseSessionAsync(secondSession);
+                Assert.IsTrue(library.Hosts.Single().IsConnected);
                 await workspace.CloseSessionAsync(session);
                 Assert.IsFalse(library.Hosts.Single().IsConnected);
                 library.Hosts.Single().ShowInGroupCommand.Execute(null);
@@ -2940,6 +3044,26 @@ public sealed class HostLibraryUiTests
         return root.GetVisualDescendants()
             .OfType<T>()
             .SingleOrDefault(control => control.Name == name);
+    }
+
+    private static Grid GroupRow(TKCode.Arc.TreeView tree, string path)
+    {
+        return tree.GetVisualDescendants()
+            .OfType<Grid>()
+            .Single(row =>
+                row.Classes.Contains("scopeRow") &&
+                row.DataContext is HostGroupFilter group &&
+                group.Path == path);
+    }
+
+    private static void RaiseContextRequested(Control source)
+    {
+        source.RaiseEvent(new ContextRequestedEventArgs
+        {
+            RoutedEvent = InputElement.ContextRequestedEvent,
+            Source = source
+        });
+        Dispatcher.UIThread.RunJobs();
     }
 
     private static T FindByLabel<T>(Visual root, string label)

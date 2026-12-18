@@ -77,9 +77,11 @@ public sealed class HostCardViewModel : LocalizedObservableObject
 
     public bool IsConnected => _owner.IsConnected(Profile);
 
-    public string ConnectLabel => Strings.Get(IsConnected ? "SwitchToSession" : "Connect");
+    private bool CanSwitchToSession => IsConnected && !IsSsh;
 
-    public string ConnectAccessibleName => Strings.Format(IsConnected ? "SwitchToHost" : "ConnectHost", Name);
+    public string ConnectLabel => Strings.Get(CanSwitchToSession ? "SwitchToSession" : "Connect");
+
+    public string ConnectAccessibleName => Strings.Format(CanSwitchToSession ? "SwitchToHost" : "ConnectHost", Name);
 
     public bool CanConnect => _owner.CanConnect;
 

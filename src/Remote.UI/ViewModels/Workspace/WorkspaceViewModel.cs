@@ -301,7 +301,7 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
             CountHostSessions,
             CloseHostSessionsForDeleteAsync,
             importService,
-            host => FindReusableSession(host)?.IsConnected == true);
+            HasConnectedSession);
         HostLibrary.QuickLauncherRequested += OnQuickLauncherRequested;
         ShowHostsCommand = new RelayCommand(ShowHosts);
         ShowSftpCommand = new AsyncRelayCommand(
@@ -1411,6 +1411,14 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
             .OrderByDescending(candidate => candidate.IsConnected)
             .ThenByDescending(candidate => _sessionUseOrder.GetValueOrDefault(candidate))
             .FirstOrDefault();
+    }
+
+    private bool HasConnectedSession(HostProfile host)
+    {
+        return Tabs.Any(candidate =>
+            candidate.Host.Id == host.Id &&
+            candidate.IsConnected &&
+            HostIdentityComparer.AreSameEndpoint(candidate.Host, host));
     }
 
     private async Task<HostProfile> GetLatestHostAsync(Guid hostId)

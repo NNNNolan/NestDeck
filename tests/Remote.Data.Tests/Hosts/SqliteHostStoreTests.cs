@@ -530,6 +530,75 @@ public sealed class SqliteHostStoreTests : IDisposable
     }
 
     [TestMethod]
+    public async Task RenameGroup_RenamesSubtreeHostsAndPreservesOutsideGroups()
+    {
+        var rootHost = await _store.SaveAsync(CreateHost() with { GroupPath = "Team" });
+        var childHost = await _store.SaveAsync(CreateHost() with { GroupPath = "Team/Child" });
+        var outside = await _store.SaveAsync(CreateHost() with { GroupPath = "TeamMate" });
+        await _store.CreateGroupAsync("Team/Empty");
+
+        await _store.RenameGroupAsync("team", "Ops");
+
+        CollectionAssert.Contains((await _store.ListGroupsAsync()).ToArray(), "Ops");
+        CollectionAssert.Contains((await _store.ListGroupsAsync()).ToArray(), "Ops/Child");
+        CollectionAssert.Contains((await _store.ListGroupsAsync()).ToArray(), "Ops/Empty");
+        CollectionAssert.Contains((await _store.ListGroupsAsync()).ToArray(), "TeamMate");
+        Assert.IsFalse((await _store.ListGroupsAsync()).Any(path =>
+            path.Equals("Team", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("Team/", StringComparison.OrdinalIgnoreCase)));
+        var rootAfter = await _store.GetAsync(rootHost.Id);
+        var childAfter = await _store.GetAsync(childHost.Id);
+        var outsideAfter = await _store.GetAsync(outside.Id);
+        Assert.IsNotNull(rootAfter);
+        Assert.IsNotNull(childAfter);
+        Assert.IsNotNull(outsideAfter);
+        Assert.AreEqual("Ops", rootAfter.GroupPath);
+        Assert.AreEqual(rootHost.Revision + 1, rootAfter.Revision);
+        Assert.AreEqual("Ops/Child", childAfter.GroupPath);
+        Assert.AreEqual(childHost.Revision + 1, childAfter.Revision);
+        Assert.AreEqual("TeamMate", outsideAfter.GroupPath);
+        Assert.AreEqual(outside.Revision, outsideAfter.Revision);
+
+        await _store.RenameGroupAsync("Ops/Child", "QA");
+        Assert.AreEqual("Ops/QA", (await _store.GetAsync(childHost.Id))!.GroupPath);
+        Assert.AreEqual("Ops", (await _store.GetAsync(rootHost.Id))!.GroupPath);
+        CollectionAssert.Contains((await _store.ListGroupsAsync()).ToArray(), "Ops/QA");
+
+        await _store.RenameGroupAsync("ops/qa", "Release");
+        Assert.AreEqual("Ops/Release", (await _store.GetAsync(childHost.Id))!.GroupPath);
+        CollectionAssert.Contains((await _store.ListGroupsAsync()).ToArray(), "Ops/Release");
+
+        await _store.RenameGroupAsync("OPS", "ops");
+        _store.Dispose();
+        using var reopened = new SqliteHostStore(_databasePath);
+        CollectionAssert.Contains((await reopened.ListGroupsAsync()).ToArray(), "ops");
+        CollectionAssert.Contains((await reopened.ListGroupsAsync()).ToArray(), "ops/Release");
+        CollectionAssert.Contains((await reopened.ListGroupsAsync()).ToArray(), "ops/Empty");
+        Assert.AreEqual("ops/Release", (await reopened.GetAsync(childHost.Id))!.GroupPath);
+        Assert.AreEqual("TeamMate", (await reopened.GetAsync(outside.Id))!.GroupPath);
+    }
+
+    [TestMethod]
+    public async Task RenameGroup_ExistingTargetFailsWithoutChangingSubtree()
+    {
+        var host = await _store.SaveAsync(CreateHost() with { GroupPath = "Team/Child" });
+        await _store.CreateGroupAsync("Ops");
+
+        var exception = await Assert.ThrowsExactlyAsync<HostValidationException>(() =>
+            _store.RenameGroupAsync("Team", "Ops"));
+
+        var error = exception.Errors.Single();
+        Assert.AreEqual("groupPath", error.Field);
+        Assert.AreEqual("already-exists", error.Code);
+        var after = await _store.GetAsync(host.Id);
+        Assert.IsNotNull(after);
+        Assert.AreEqual("Team/Child", after.GroupPath);
+        Assert.AreEqual(host.Revision, after.Revision);
+        CollectionAssert.Contains((await _store.ListGroupsAsync()).ToArray(), "Team/Child");
+        CollectionAssert.Contains((await _store.ListGroupsAsync()).ToArray(), "Ops");
+    }
+
+    [TestMethod]
     public async Task DeleteGroup_ClearsSubtreeMembershipAndPreservesHosts()
     {
         var parent = await _store.SaveAsync(CreateHost() with { GroupPath = "Team" });

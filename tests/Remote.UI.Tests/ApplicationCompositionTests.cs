@@ -166,6 +166,9 @@ public sealed class ApplicationCompositionTests
                 Assert.AreSame(
                     provider.GetRequiredService<WorkspaceWindow>(),
                     provider.GetRequiredService<WorkspaceWindow>());
+                Assert.AreSame(
+                    provider.GetRequiredService<ApplicationUpdateViewModel>(),
+                    provider.GetRequiredService<AppearanceSettingsViewModel>().Updates);
 
                 var hostLibrary =
                     provider.GetRequiredService<HostLibraryService>();

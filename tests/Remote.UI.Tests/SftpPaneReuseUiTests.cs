@@ -1088,6 +1088,14 @@ public sealed class SftpPaneReuseUiTests
             throw new NotSupportedException();
         }
 
+        public Task RenameGroupAsync(
+            string groupPath,
+            string newGroupName,
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
+
         public Task<HostProfile> SaveAsync(
             HostProfile host,
             CancellationToken cancellationToken = default)

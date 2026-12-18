@@ -183,6 +183,11 @@ public partial class SettingsView : UserControl
         object? sender,
         SettingsSectionEventArgs e)
     {
+        if (ReferenceEquals(e.Section, AboutSection))
+        {
+            return;
+        }
+
         if (ReferenceEquals(e.Section, AiSection))
         {
             if (_viewModel?.Ai.SaveCommand.CanExecute(null) == true)
@@ -203,6 +208,11 @@ public partial class SettingsView : UserControl
         object? sender,
         SettingsSectionEventArgs e)
     {
+        if (ReferenceEquals(e.Section, AboutSection))
+        {
+            return;
+        }
+
         if (ReferenceEquals(e.Section, AiSection))
         {
             if (_viewModel?.Ai.CancelCommand.CanExecute(null) == true)

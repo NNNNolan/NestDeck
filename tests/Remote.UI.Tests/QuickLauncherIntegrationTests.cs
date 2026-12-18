@@ -166,10 +166,12 @@ public sealed class QuickLauncherIntegrationTests
     }
 
     [TestMethod]
-    public async Task LauncherOpen_ReusesMatchingTerminalAndReplacesChangedEndpoint()
+    public async Task LauncherOpen_OpensIndependentSshTabsAndReplacesChangedEndpoint()
     {
         var host = await CreateSshHostAsync("Atlas", "192.0.2.22");
         var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(
+            new FakeSshSessionConnection(new FakeSshTerminalChannel()));
         factory.EnqueueConnection(
             new FakeSshSessionConnection(new FakeSshTerminalChannel()));
         factory.EnqueueConnection(
@@ -187,9 +189,13 @@ public sealed class QuickLauncherIntegrationTests
                 Assert.AreEqual(1, factory.ConnectCount);
 
                 await workspace.OpenHostFromLauncherAsync(host.Id);
-                Assert.AreSame(first, workspace.SelectedSession);
-                Assert.AreEqual(1, factory.ConnectCount);
-                Assert.AreEqual(1, workspace.Sessions.Count);
+                var second = workspace.SelectedSession;
+                Assert.IsNotNull(second);
+                Assert.AreNotSame(first, second);
+                Assert.AreEqual(2, factory.ConnectCount);
+                Assert.AreEqual(2, workspace.Sessions.Count);
+                Assert.IsTrue(first.IsConnected);
+                Assert.IsTrue(second.IsConnected);
 
                 var current = await _service.GetAsync(host.Id);
                 Assert.IsNotNull(current);
@@ -199,9 +205,12 @@ public sealed class QuickLauncherIntegrationTests
                 });
                 await workspace.OpenHostFromLauncherAsync(changed.Id);
 
-                Assert.AreEqual(2, factory.ConnectCount);
-                Assert.AreEqual(2, workspace.Sessions.Count);
-                Assert.AreNotSame(first, workspace.SelectedSession);
+                var third = workspace.SelectedSession;
+                Assert.IsNotNull(third);
+                Assert.AreNotSame(first, third);
+                Assert.AreNotSame(second, third);
+                Assert.AreEqual(3, factory.ConnectCount);
+                Assert.AreEqual(3, workspace.Sessions.Count);
             }
             finally
             {
@@ -211,13 +220,16 @@ public sealed class QuickLauncherIntegrationTests
     }
 
     [TestMethod]
-    public async Task LauncherOpen_WhileConnecting_ReusesBusySession()
+    public async Task LauncherOpen_WhileConnecting_OpensSecondSshTab()
     {
         var host = await CreateSshHostAsync("Atlas", "192.0.2.26");
-        var release = new TaskCompletionSource<ISshSessionConnection>(
+        var firstRelease = new TaskCompletionSource<ISshSessionConnection>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondRelease = new TaskCompletionSource<ISshSessionConnection>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var factory = new UiSshConnectionFactory();
-        factory.Enqueue((_, _, _, _) => new ValueTask<ISshSessionConnection>(release.Task));
+        factory.Enqueue((_, _, _, _) => new ValueTask<ISshSessionConnection>(firstRelease.Task));
+        factory.Enqueue((_, _, _, _) => new ValueTask<ISshSessionConnection>(secondRelease.Task));
 
         await RunUiAsync(async () =>
         {
@@ -232,22 +244,86 @@ public sealed class QuickLauncherIntegrationTests
                     "The first launcher connection did not start.");
                 var first = workspace.Sessions[0];
 
-                await workspace.OpenHostFromLauncherAsync(host.Id);
+                var secondOpen = workspace.OpenHostFromLauncherAsync(host.Id);
+                await WaitUntilAsync(
+                    () => workspace.Sessions.Count == 2 &&
+                          workspace.Sessions[1].IsBusy,
+                    "The second launcher connection did not start.");
+                var second = workspace.Sessions[1];
 
-                Assert.AreSame(first, workspace.SelectedSession);
-                Assert.AreEqual(1, factory.ConnectCount);
-                Assert.AreEqual(1, workspace.Sessions.Count);
+                Assert.AreNotSame(first, second);
+                Assert.AreSame(second, workspace.SelectedSession);
+                Assert.AreEqual(2, factory.ConnectCount);
 
-                release.SetResult(
+                firstRelease.SetResult(
+                    new FakeSshSessionConnection(new FakeSshTerminalChannel()));
+                secondRelease.SetResult(
                     new FakeSshSessionConnection(new FakeSshTerminalChannel()));
                 await firstOpen;
+                await secondOpen;
                 Assert.IsTrue(first.IsConnected);
+                Assert.IsTrue(second.IsConnected);
             }
             finally
             {
-                release.TrySetCanceled();
+                firstRelease.TrySetCanceled();
+                secondRelease.TrySetCanceled();
                 await workspace.DisposeAsync();
             }
+        });
+    }
+
+    [TestMethod]
+    public async Task LauncherOpen_ReusesConnectedNonSshSessions()
+    {
+        var rdp = await CreateHostAsync("Desktop", "rdp.test", 3389, ConnectionProtocol.Rdp);
+        var vnc = await CreateHostAsync("Console", "vnc.test", 5900, ConnectionProtocol.Vnc);
+        var telnet = await CreateHostAsync("Switch", "telnet.test", 23, ConnectionProtocol.Telnet);
+        var serial = await CreateHostAsync("Serial", "COM7", 1, ConnectionProtocol.Serial);
+        var rdpFactory = new UiRdpConnectionFactory();
+        rdpFactory.EnqueueConnection(new FakeRdpSessionConnection());
+        var vncFactory = new UiVncSessionFactory(new FakeVncSession());
+        var terminalFactory = new UiTerminalConnectionFactory(
+            new FakeTerminalSession(),
+            new FakeSerialTerminalSession { PortName = "COM7" });
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            await using var workspace = new WorkspaceViewModel(
+                _service,
+                new UiSshConnectionFactory(),
+                rdpFactory: rdpFactory,
+                terminalFactory: terminalFactory,
+                vncFactory: vncFactory);
+
+            await workspace.OpenHostFromLauncherAsync(rdp.Id);
+            var rdpSession = workspace.SelectedRdpSession;
+            Assert.IsNotNull(rdpSession);
+            await workspace.OpenHostFromLauncherAsync(rdp.Id);
+            Assert.AreSame(rdpSession, workspace.SelectedRdpSession);
+            Assert.AreEqual(1, rdpFactory.CreateCount);
+
+            await workspace.OpenHostFromLauncherAsync(vnc.Id);
+            var vncSession = workspace.SelectedVncSession;
+            Assert.IsNotNull(vncSession);
+            await workspace.OpenHostFromLauncherAsync(vnc.Id);
+            Assert.AreSame(vncSession, workspace.SelectedVncSession);
+            Assert.AreEqual(1, vncFactory.ConnectCount);
+
+            await workspace.OpenHostFromLauncherAsync(telnet.Id);
+            var telnetSession = workspace.SelectedTerminalSession;
+            Assert.IsNotNull(telnetSession);
+            await workspace.OpenHostFromLauncherAsync(telnet.Id);
+            Assert.AreSame(telnetSession, workspace.SelectedTerminalSession);
+
+            await workspace.OpenHostFromLauncherAsync(serial.Id);
+            var serialSession = workspace.SelectedTerminalSession;
+            Assert.IsNotNull(serialSession);
+            await workspace.OpenHostFromLauncherAsync(serial.Id);
+            Assert.AreSame(serialSession, workspace.SelectedTerminalSession);
+            Assert.AreEqual(2, terminalFactory.ConnectCount);
+            Assert.AreEqual(4, workspace.Tabs.Count);
         });
     }
 
@@ -652,6 +728,27 @@ public sealed class QuickLauncherIntegrationTests
             Tags = ["launcher"],
             Notes = string.Empty,
             SshOptions = sshOptions ?? new SshOptions()
+        });
+    }
+
+    private async Task<HostProfile> CreateHostAsync(
+        string name,
+        string address,
+        int port,
+        ConnectionProtocol protocol)
+    {
+        return await _service.CreateAsync(new HostProfile
+        {
+            Name = name,
+            Address = address,
+            Port = port,
+            Username = protocol is ConnectionProtocol.Telnet or ConnectionProtocol.Serial
+                ? string.Empty
+                : "operator",
+            Protocol = protocol,
+            GroupPath = "Lab",
+            Tags = ["launcher"],
+            Notes = string.Empty
         });
     }
 

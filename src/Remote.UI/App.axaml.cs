@@ -7,9 +7,11 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Remote.UI.Platform;
+using Remote.UI.Resources;
 using Remote.UI.Styles;
 using Remote.UI.ViewModels.Settings;
 using Remote.UI.Views.Workspace;
+using TKCode.Arc;
 
 namespace Remote.UI;
 
@@ -57,6 +59,8 @@ public sealed partial class App : Application
 
             var appearance =
                 _services.GetRequiredService<AppearanceSettingsViewModel>();
+            var updates =
+                _services.GetRequiredService<ApplicationUpdateViewModel>();
             appearance.ApplyStartupLanguage();
             appearance.ApplySaved();
             var mainWindow = _services.GetRequiredService<WorkspaceWindow>();
@@ -86,6 +90,11 @@ public sealed partial class App : Application
                 {
                     trayIcon.HideOnStartup();
                 }
+
+                _ = CheckForUpdatesOnStartupAsync(
+                    updates,
+                    mainWindow,
+                    StartHidden);
                 Instance?.StartListening(async token => await Dispatcher.UIThread.InvokeAsync(
                     trayIcon.RestoreMainWindow, DispatcherPriority.Input, token));
             }
@@ -99,6 +108,35 @@ public sealed partial class App : Application
             DisposeServicesAfterStartupFailure();
             throw new InvalidOperationException("Remote could not start.", exception);
         }
+    }
+
+    private static async Task CheckForUpdatesOnStartupAsync(
+        ApplicationUpdateViewModel updates,
+        WorkspaceWindow mainWindow,
+        bool startHidden)
+    {
+        var hasUpdate = await updates
+            .CheckOnStartupAsync()
+            .ConfigureAwait(true);
+        if (!hasUpdate ||
+            startHidden ||
+            !mainWindow.IsVisible ||
+            updates.LatestVersion.Length == 0)
+        {
+            return;
+        }
+
+        Toast.Show(
+            mainWindow,
+            Strings.Format(
+                "SettingsAboutUpdateAvailable",
+                updates.LatestVersion),
+            ToastKind.Info,
+            description: null,
+            action: new ToastAction(
+                Strings.Get("SettingsAboutDownloadUpdate"),
+                () => updates.OpenReleaseCommand.Execute(null)),
+            duration: TimeSpan.FromSeconds(10));
     }
 
     private void OnDesktopExit(object? sender, ControlledApplicationLifetimeExitEventArgs e)

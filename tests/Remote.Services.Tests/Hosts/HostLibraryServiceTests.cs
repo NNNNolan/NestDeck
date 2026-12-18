@@ -429,6 +429,30 @@ public sealed class HostLibraryServiceTests
     }
 
     [TestMethod]
+    public async Task RenameGroup_TrimsNameAndRejectsInvalidLeafs()
+    {
+        var host = CreateStoredHost(
+            "Database",
+            "db.example.com",
+            "Prod/DB",
+            ["database"],
+            isPinned: false,
+            lastConnected: null);
+        var store = new FakeHostStore();
+        store.Seed(host);
+        var service = new HostLibraryService(store);
+
+        await service.RenameGroupAsync(" prod/db ", " Team ");
+
+        Assert.AreEqual("Prod/Team", (await service.GetAsync(host.Id))!.GroupPath);
+        CollectionAssert.Contains((await service.ListGroupsAsync()).ToArray(), "Prod/Team");
+        await Assert.ThrowsAsync<HostValidationException>(() =>
+            service.RenameGroupAsync("Prod", "bad/name"));
+        await Assert.ThrowsAsync<HostValidationException>(() =>
+            service.RenameGroupAsync("Prod", "   "));
+    }
+
+    [TestMethod]
     public async Task FindEquivalentAsync_FindsSameEndpointIgnoringAddressCase()
     {
         var existing = CreateStoredHost(

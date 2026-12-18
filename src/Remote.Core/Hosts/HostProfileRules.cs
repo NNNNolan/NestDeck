@@ -335,6 +335,30 @@ public static class HostProfileRules
         return normalized;
     }
 
+    public static string NormalizeGroupName(string? groupName)
+    {
+        var normalized = groupName?.Trim() ?? string.Empty;
+        if (normalized.Length == 0)
+        {
+            throw new HostValidationException(
+                [new HostValidationError("groupPath", "required")]);
+        }
+
+        if (normalized.Length > 512)
+        {
+            throw new HostValidationException(
+                [new HostValidationError("groupPath", "too-long")]);
+        }
+
+        if (normalized.Contains('/') || normalized.Any(char.IsControl))
+        {
+            throw new HostValidationException(
+                [new HostValidationError("groupPath", "invalid-character")]);
+        }
+
+        return normalized;
+    }
+
     private static string NormalizeRequiredText(
         string? value,
         int maxLength,

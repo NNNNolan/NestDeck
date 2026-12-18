@@ -317,6 +317,16 @@ public sealed class HostLibraryService : IDisposable
         return _store.CreateGroupAsync(normalized, cancellationToken);
     }
 
+    public Task RenameGroupAsync(
+        string groupPath,
+        string newGroupName,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = RequireGroupPath(groupPath);
+        var name = HostProfileRules.NormalizeGroupName(newGroupName);
+        return _store.RenameGroupAsync(normalized, name, cancellationToken);
+    }
+
     public Task SetGroupOrderAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken = default) =>
         _store.SetGroupOrderAsync(paths, cancellationToken);
 

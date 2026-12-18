@@ -73,6 +73,71 @@ internal sealed class FakeHostStore : IHostStore
         return Task.CompletedTask;
     }
 
+    public Task RenameGroupAsync(
+        string groupPath,
+        string newGroupName,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var normalized = RequireGroupPath(groupPath);
+        var name = HostProfileRules.NormalizeGroupName(newGroupName);
+        var source = _groups.FirstOrDefault(path =>
+            path.Equals(normalized, StringComparison.OrdinalIgnoreCase));
+        if (source is null)
+        {
+            throw new HostValidationException(
+                [new HostValidationError("groupPath", "not-found")]);
+        }
+
+        var parent = HostProfileRules.ParentGroup(source);
+        var target = parent.Length == 0 ? name : $"{parent}/{name}";
+        if (string.Equals(source, target, StringComparison.Ordinal))
+        {
+            return Task.CompletedTask;
+        }
+
+        if (_groups.Contains(target) &&
+            !string.Equals(source, target, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new HostValidationException(
+                [new HostValidationError("groupPath", "already-exists")]);
+        }
+
+        var prefix = source + "/";
+        var nextGroups = new List<(string Path, int Order)>();
+        foreach (var path in _groups)
+        {
+            var renamed = IsInGroupTree(path, source, prefix)
+                ? target + path[source.Length..]
+                : path;
+            nextGroups.Add((renamed, _order.GetValueOrDefault(path, int.MaxValue)));
+        }
+
+        _groups.Clear();
+        _order.Clear();
+        foreach (var (path, order) in nextGroups)
+        {
+            _groups.Add(path);
+            if (order != int.MaxValue)
+            {
+                _order[path] = order;
+            }
+        }
+
+        foreach (var pair in _hosts
+                     .Where(pair => IsInGroupTree(pair.Value.GroupPath, source, prefix))
+                     .ToArray())
+        {
+            _hosts[pair.Key] = pair.Value with
+            {
+                GroupPath = target + pair.Value.GroupPath[source.Length..],
+                Revision = pair.Value.Revision + 1
+            };
+        }
+
+        return Task.CompletedTask;
+    }
+
     public Task<HostProfile> SaveAsync(HostProfile host, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();

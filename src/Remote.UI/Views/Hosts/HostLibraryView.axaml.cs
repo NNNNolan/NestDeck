@@ -85,6 +85,10 @@ public partial class HostLibraryView : UserControl
     private HostGroupFilter? _dragSource;
     private Point _dragOrigin;
     private IPointer? _dragPointer;
+    private readonly MenuSurface _groupContextMenu;
+    private readonly MenuEntry _renameGroupMenuEntry;
+    private readonly MenuEntry _deleteGroupMenuEntry;
+    private string? _groupContextPath;
     private bool _loaded;
     private bool _visualCachesReleased;
 
@@ -93,6 +97,8 @@ public partial class HostLibraryView : UserControl
     internal void ReleaseVisualCaches()
     {
         CancelGroupDrag();
+        _groupContextMenu.Close(false);
+        _groupContextPath = null;
         OnHostGroupComboboxUnloaded(_groupCombobox, new RoutedEventArgs());
         CardScroll.Offset = default;
         _pinnedRows.Clear();
@@ -144,6 +150,48 @@ public partial class HostLibraryView : UserControl
         InitializeComponent();
         HostCardItems.ItemsSource = _cardItems;
         GroupTree.ChildrenSelector = item => ((HostGroupFilter)item).Children;
+        _groupContextMenu = new MenuSurface { FocusReturnTarget = GroupTree };
+        _renameGroupMenuEntry = new MenuEntry
+        {
+            Header = Strings.Get("RenameGroup"),
+            Icon = ArcIcons.Pencil
+        };
+        _deleteGroupMenuEntry = new MenuEntry
+        {
+            Header = Strings.Get("DeleteGroup"),
+            Icon = ArcIcons.Trash2,
+            IsDestructive = true
+        };
+        _groupContextMenu.Items.Add(_renameGroupMenuEntry);
+        _groupContextMenu.Items.Add(_deleteGroupMenuEntry);
+        _groupContextMenu.Opened += (_, _) =>
+        {
+            _renameGroupMenuEntry.Header = Strings.Get("RenameGroup");
+            _deleteGroupMenuEntry.Header = Strings.Get("DeleteGroup");
+            var enabled = _groupContextPath is not null &&
+                          _viewModel is { IsMutating: false, IsBusy: false };
+            _renameGroupMenuEntry.IsEnabled = enabled;
+            _deleteGroupMenuEntry.IsEnabled = enabled;
+        };
+        _renameGroupMenuEntry.Click += (_, _) =>
+        {
+            if (_groupContextPath is { } path)
+            {
+                _viewModel?.OpenRenameGroupCommand.Execute(path);
+            }
+        };
+        _deleteGroupMenuEntry.Click += (_, _) =>
+        {
+            if (_groupContextPath is { } path)
+            {
+                _viewModel?.OpenDeleteGroupCommand.Execute(path);
+            }
+        };
+        GroupTree.AddHandler(
+            InputElement.ContextRequestedEvent,
+            OnGroupContextRequested,
+            RoutingStrategies.Tunnel);
+        TKCode.Arc.ContextMenu.SetMenu(GroupTree, _groupContextMenu);
         GroupTree.AddHandler(PointerPressedEvent, OnGroupPressed, RoutingStrategies.Tunnel);
         GroupTree.AddHandler(PointerMovedEvent, OnGroupMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         GroupTree.AddHandler(PointerReleasedEvent, OnGroupReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -251,6 +299,7 @@ public partial class HostLibraryView : UserControl
         }
 
         _viewModel = DataContext as HostLibraryViewModel;
+        _groupContextPath = null;
         UpdateRows();
         _collapsedGroups.Clear();
         SyncGroupTree();
@@ -462,6 +511,37 @@ public partial class HostLibraryView : UserControl
                 GroupTree.Collapse(folder);
             }
         }
+    }
+
+    private void OnGroupContextRequested(object? sender, ContextRequestedEventArgs args)
+    {
+        var hasPoint = args.TryGetPosition(GroupTree, out var point);
+        var group = FindGroupFromSource(args.Source) ??
+                    (hasPoint ? GroupAt(point).Group : _viewModel?.SelectedGroup);
+        if (group is not { Scope: HostScope.Group } ||
+            _viewModel is not { IsMutating: false, IsBusy: false })
+        {
+            _groupContextPath = null;
+            args.Handled = true;
+            return;
+        }
+
+        _groupContextPath = group.Path;
+    }
+
+    private HostGroupFilter? FindGroupFromSource(object? source)
+    {
+        for (var current = source as StyledElement;
+             current is not null && !ReferenceEquals(current, GroupTree);
+             current = current.Parent)
+        {
+            if (current.DataContext is HostGroupFilter { Scope: HostScope.Group } group)
+            {
+                return group;
+            }
+        }
+
+        return null;
     }
 
     private (HostGroupFilter? Group, bool After, double Edge) GroupAt(Point position)

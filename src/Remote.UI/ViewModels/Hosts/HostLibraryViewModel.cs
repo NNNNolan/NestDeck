@@ -36,7 +36,9 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
     private LocalizedMessage? _deleteTitle;
     private LocalizedMessage? _deleteError;
     private LocalizedMessage? _createGroupError;
+    private LocalizedMessage? _renameGroupError;
     private LocalizedMessage? _deleteGroupError;
+    private string? _pendingRenameGroupPath;
     private string? _pendingDeleteGroupPath;
     private IReadOnlyList<HostCardViewModel> _pendingBatchDelete =
         Array.Empty<HostCardViewModel>();
@@ -167,9 +169,6 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
     private HostGroupFilter? _selectedGroup;
 
     [ObservableProperty]
-    private IReadOnlyList<MenuEntry> _groupMenuItems = Array.Empty<MenuEntry>();
-
-    [ObservableProperty]
     private IReadOnlyList<MenuEntry> _moveGroupMenuItems = Array.Empty<MenuEntry>();
 
     [ObservableProperty]
@@ -183,6 +182,12 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
 
     [ObservableProperty]
     private string _newGroupPath = string.Empty;
+
+    [ObservableProperty]
+    private bool _isRenameGroupDialogOpen;
+
+    [ObservableProperty]
+    private string _renameGroupName = string.Empty;
 
     [ObservableProperty]
     private bool _isDeleteGroupDialogOpen;
@@ -229,6 +234,8 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
     public string? DeleteError => _deleteError?.Text;
 
     public string? CreateGroupError => _createGroupError?.Text;
+
+    public string? RenameGroupError => _renameGroupError?.Text;
 
     public string? DeleteGroupError => _deleteGroupError?.Text;
 
@@ -387,7 +394,7 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         if (!_disposed)
         {
             ApplyGroups(_allHosts, paths);
-            RebuildGroupMenus();
+            RebuildMoveGroupMenu();
         }
     }
 
@@ -597,6 +604,91 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         catch (Exception)
         {
             SetCreateGroupError(new LocalizedMessage("GroupCreateFailed"));
+        }
+        finally
+        {
+            IsMutating = false;
+        }
+    }
+
+    [RelayCommand]
+    private void OpenRenameGroup(string groupPath)
+    {
+        if (IsMutating || string.IsNullOrWhiteSpace(groupPath))
+        {
+            return;
+        }
+
+        _pendingRenameGroupPath = groupPath;
+        RenameGroupName = groupPath[(groupPath.LastIndexOf('/') + 1)..];
+        SetRenameGroupError(null);
+        IsRenameGroupDialogOpen = true;
+    }
+
+    [RelayCommand]
+    private void CancelRenameGroup()
+    {
+        if (IsMutating)
+        {
+            return;
+        }
+
+        CloseRenameGroupDialog();
+    }
+
+    [RelayCommand]
+    private async Task ConfirmRenameGroupAsync()
+    {
+        if (IsMutating || _pendingRenameGroupPath is null)
+        {
+            return;
+        }
+
+        string groupName;
+        try
+        {
+            groupName = HostProfileRules.NormalizeGroupName(RenameGroupName);
+        }
+        catch (HostValidationException)
+        {
+            SetRenameGroupError(new LocalizedMessage("GroupNameInvalid"));
+            return;
+        }
+
+        var groupPath = _pendingRenameGroupPath;
+        var parent = HostProfileRules.ParentGroup(groupPath);
+        var targetPath = parent.Length == 0 ? groupName : $"{parent}/{groupName}";
+        var selectedPath = SelectedGroup is { Scope: HostScope.Group } selected
+            ? selected.Path
+            : null;
+
+        IsMutating = true;
+        SetRenameGroupError(null);
+        try
+        {
+            await _service.RenameGroupAsync(groupPath, groupName);
+            CloseRenameGroupDialog();
+            await ReloadAsync();
+            if (selectedPath is not null &&
+                (selectedPath.Equals(groupPath, StringComparison.OrdinalIgnoreCase) ||
+                 selectedPath.StartsWith(groupPath + "/", StringComparison.OrdinalIgnoreCase)))
+            {
+                SelectGroupPath(targetPath + selectedPath[groupPath.Length..]);
+            }
+        }
+        catch (HostValidationException exception) when (IsExistingGroup(exception))
+        {
+            SetRenameGroupError(new LocalizedMessage("GroupNameExists"));
+        }
+        catch (HostValidationException exception) when (IsMissingGroup(exception))
+        {
+            CloseRenameGroupDialog();
+            await ReloadAsync();
+            SetError(new LocalizedMessage("GroupNotFound"));
+        }
+        catch (Exception)
+        {
+            SetRenameGroupError(new LocalizedMessage("GroupRenameFailed"));
         }
         finally
         {
@@ -1284,7 +1376,7 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
             .OrderByDescending(group => group.Count()).ThenBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
             .Select((group, index) => new HostGroupFilter(HostScope.Tag, group.Count(), group.Key, index)).ToArray();
         ApplyGroups(allHosts, allGroups);
-        RebuildGroupMenus();
+        RebuildMoveGroupMenu();
     }
 
     private void ApplyGroups(IReadOnlyList<HostProfile> allHosts, IReadOnlyList<string> allGroups)
@@ -1379,27 +1471,8 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         NotifySelectionStateChanged();
     }
 
-    private void RebuildGroupMenus()
+    private void RebuildMoveGroupMenu()
     {
-        var management = new List<MenuEntry>
-        {
-            new()
-            {
-                Header = Strings.Get("CreateGroup"),
-                Icon = ArcIcons.Folder,
-                Command = OpenCreateGroupCommand
-            }
-        };
-        management.AddRange(_allGroups.Select(groupPath => new MenuEntry
-        {
-            Header = Strings.Format("DeleteGroupNamed", groupPath),
-            Icon = ArcIcons.Trash2,
-            Command = OpenDeleteGroupCommand,
-            CommandParameter = groupPath,
-            IsDestructive = true
-        }));
-
-        GroupMenuItems = management.ToArray();
         MoveGroupMenuItems = new[]
         {
             new MenuEntry
@@ -1472,6 +1545,14 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         _pendingDeleteGroupPath = null;
         SetDeleteGroupError(null);
         OnPropertyChanged(nameof(DeleteGroupTitle));
+    }
+
+    private void CloseRenameGroupDialog()
+    {
+        IsRenameGroupDialogOpen = false;
+        _pendingRenameGroupPath = null;
+        RenameGroupName = string.Empty;
+        SetRenameGroupError(null);
     }
 
     private void CloseBatchDeleteDialog()
@@ -1565,6 +1646,7 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         OnPropertyChanged(nameof(DeleteDescription));
         OnPropertyChanged(nameof(DeleteSessionSummary));
         OnPropertyChanged(nameof(CreateGroupError));
+        OnPropertyChanged(nameof(RenameGroupError));
         OnPropertyChanged(nameof(DeleteGroupError));
         OnPropertyChanged(nameof(HasDeleteGroupError));
         OnPropertyChanged(nameof(DeleteGroupTitle));
@@ -1572,7 +1654,7 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         OnPropertyChanged(nameof(DeleteSelectedHostsTitle));
         OnPropertyChanged(nameof(BatchDeleteDescription));
         OnPropertyChanged(nameof(BatchDeleteSessionSummary));
-        RebuildGroupMenus();
+        RebuildMoveGroupMenu();
         NotifySelectionStateChanged();
     }
 
@@ -1596,6 +1678,12 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         OnPropertyChanged(nameof(CreateGroupError));
     }
 
+    private void SetRenameGroupError(LocalizedMessage? message)
+    {
+        _renameGroupError = message;
+        OnPropertyChanged(nameof(RenameGroupError));
+    }
+
     private void SetDeleteGroupError(LocalizedMessage? message)
     {
         _deleteGroupError = message;
@@ -1616,6 +1704,13 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         return exception.Errors.Any(error =>
             error.Field == "groupPath" &&
             error.Code == "not-found");
+    }
+
+    private static bool IsExistingGroup(HostValidationException exception)
+    {
+        return exception.Errors.Any(error =>
+            error.Field == "groupPath" &&
+            error.Code == "already-exists");
     }
 
     private static bool CanOpenHost(HostProfile host) =>

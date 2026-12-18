@@ -75,6 +75,98 @@ public sealed partial class SqliteHostStore
         transaction.Commit();
     }
 
+    public async Task RenameGroupAsync(
+        string groupPath,
+        string newGroupName,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = RequireGroupPath(groupPath);
+        var name = HostProfileRules.NormalizeGroupName(newGroupName);
+
+        await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        using var transaction = connection.BeginTransaction(deferred: false);
+        string source;
+        using (var lookup = connection.CreateCommand())
+        {
+            lookup.Transaction = transaction;
+            lookup.CommandText = $"""
+                SELECT Path
+                FROM HostGroups
+                WHERE Path COLLATE {HostGroupPathCollation} = $path;
+                """;
+            lookup.Parameters.AddWithValue("$path", normalized);
+            source = await lookup.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) as string
+                ?? throw new HostValidationException(
+                    [new HostValidationError("groupPath", "not-found")]);
+        }
+
+        var parent = HostProfileRules.ParentGroup(source);
+        var target = HostProfileRules.NormalizeGroupPath(
+            parent.Length == 0 ? name : $"{parent}/{name}");
+
+        if (string.Equals(source, target, StringComparison.Ordinal))
+        {
+            transaction.Commit();
+            return;
+        }
+
+        using (var collision = connection.CreateCommand())
+        {
+            collision.Transaction = transaction;
+            collision.CommandText = $"""
+                SELECT 1
+                FROM HostGroups
+                WHERE Path COLLATE {HostGroupPathCollation} = $target
+                  AND Path COLLATE {HostGroupPathCollation} <> $source;
+                """;
+            collision.Parameters.AddWithValue("$target", target);
+            collision.Parameters.AddWithValue("$source", source);
+            if (await collision.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not null)
+            {
+                throw new HostValidationException(
+                    [new HostValidationError("groupPath", "already-exists")]);
+            }
+        }
+
+        var prefix = source + "/";
+        using (var updateGroups = connection.CreateCommand())
+        {
+            updateGroups.Transaction = transaction;
+            updateGroups.CommandText = $"""
+                UPDATE HostGroups
+                SET Path = $target || substr(Path, length($source) + 1)
+                WHERE Path COLLATE {HostGroupPathCollation} = $source
+                   OR substr(Path, 1, length($prefix))
+                        COLLATE {HostGroupPathCollation} = $prefix;
+                """;
+            updateGroups.Parameters.AddWithValue("$target", target);
+            updateGroups.Parameters.AddWithValue("$source", source);
+            updateGroups.Parameters.AddWithValue("$prefix", prefix);
+            await updateGroups.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        using (var updateHosts = connection.CreateCommand())
+        {
+            updateHosts.Transaction = transaction;
+            updateHosts.CommandText = $"""
+                UPDATE HostProfiles
+                SET GroupPath = $target || substr(GroupPath, length($source) + 1),
+                    Revision = Revision + 1
+                WHERE GroupPath COLLATE {HostGroupPathCollation} = $source
+                   OR substr(GroupPath, 1, length($prefix))
+                        COLLATE {HostGroupPathCollation} = $prefix;
+                """;
+            updateHosts.Parameters.AddWithValue("$target", target);
+            updateHosts.Parameters.AddWithValue("$source", source);
+            updateHosts.Parameters.AddWithValue("$prefix", prefix);
+            await updateHosts.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        transaction.Commit();
+    }
+
     public async Task DeleteGroupAsync(
         string groupPath,
         CancellationToken cancellationToken = default)

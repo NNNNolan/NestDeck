@@ -191,13 +191,22 @@
   <Grid x:Name="HostPageSurface" ColumnDefinitions="Auto,*">
     <Border x:Name="HostSidebar" Width="196" IsVisible="{Binding IsSidebarOpen}" ZIndex="1"
             BorderThickness="0,0,1,0" BorderBrush="{DynamicResource Line}" Padding="9,0,9,9">
-      <Grid RowDefinitions="*,Auto">
+      <Grid>
         <arc:ScrollArea Label="{res:Loc Key=HostLibraryTitle}">
           <StackPanel>
             <TextBlock Classes="section" Text="{res:Loc Key=HostLibraryTitle}" />
             <arc:TreeView x:Name="ScopeTree" Classes="scope" ItemsSource="{Binding Scopes}" SelectionChanged="OnScopeChanged"
                           AutomationProperties.Name="{res:Loc Key=HostLibraryTitle}" />
-            <TextBlock Classes="section" Text="{res:Loc Key=Group}" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="section" Text="{res:Loc Key=Group}" />
+              <arc:Button Grid.Column="1" Variant="Ghost" Size="Small" Width="24" Height="24"
+                          MinWidth="0" MinHeight="0" Padding="0" Margin="0,9,0,0"
+                          Command="{Binding OpenCreateGroupCommand}"
+                          AutomationProperties.Name="{res:Loc Key=CreateGroup}"
+                          ToolTip.Tip="{res:Loc Key=CreateGroup}">
+                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Plus}" Size="13" />
+              </arc:Button>
+            </Grid>
             <Grid>
               <arc:TreeView x:Name="GroupTree" Classes="scope" SelectionChanged="OnScopeChanged"
                             AutomationProperties.Name="{res:Loc Key=HostGroups}" />
@@ -219,27 +228,6 @@
                           AutomationProperties.Name="{res:Loc Key=Tags}" />
           </StackPanel>
         </arc:ScrollArea>
-        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,6,0,0">
-          <arc:Button Variant="Ghost" Size="Small" HorizontalAlignment="Left" Command="{Binding OpenCreateGroupCommand}"
-                      AutomationProperties.Name="{res:Loc Key=CreateGroup}">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <Grid>
-                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Folder}" Size="15" />
-                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Plus}" Size="8" Margin="0,2,0,0" HorizontalAlignment="Center" VerticalAlignment="Center" />
-              </Grid>
-              <TextBlock Text="{res:Loc Key=CreateGroup}" />
-            </StackPanel>
-          </arc:Button>
-          <arc:DropdownMenu x:Name="HostGroupMenu" Grid.Column="1" Label="{res:Loc Key=ManageGroups}"
-                            Alignment="End" Side="Top" ItemsSource="{Binding GroupMenuItems}">
-            <arc:DropdownMenu.Trigger>
-              <arc:Button Variant="Ghost" Size="Small" Width="28" Height="28" MinWidth="0" Padding="0"
-                          AutomationProperties.Name="{res:Loc Key=ManageGroups}" ToolTip.Tip="{res:Loc Key=ManageGroups}">
-                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Ellipsis}" Size="15" />
-              </arc:Button>
-            </arc:DropdownMenu.Trigger>
-          </arc:DropdownMenu>
-        </Grid>
       </Grid>
     </Border>
     <Grid x:Name="LibraryContent" RowDefinitions="Auto,Auto,Auto,*" Margin="19,15,19,15" Container.Name="library" Container.Sizing="Width">
@@ -985,6 +973,30 @@
         <arc:Button Content="{res:Loc Key=Create}"
                     IsLoading="{Binding IsMutating}"
                     Command="{Binding ConfirmCreateGroupCommand}" />
+      </StackPanel>
+    </StackPanel>
+  </arc:Dialog>
+
+  <arc:Dialog x:Name="RenameGroupDialog"
+              Title="{res:Loc Key=RenameGroupTitle}"
+              IsOpen="{Binding IsRenameGroupDialogOpen, Mode=TwoWay}"
+              CloseButtonName="{res:Loc Key=Cancel}">
+    <StackPanel Spacing="12">
+      <arc:Input x:Name="RenameGroupNameInput"
+                 Label="{res:Loc Key=GroupName}"
+                 Size="Small"
+                 Text="{Binding RenameGroupName, Mode=TwoWay}"
+                 ErrorMessage="{Binding RenameGroupError}" />
+      <StackPanel Orientation="Horizontal"
+                  Spacing="8"
+                  HorizontalAlignment="Right">
+        <arc:Button Variant="Secondary"
+                    Content="{res:Loc Key=Cancel}"
+                    IsEnabled="{Binding !IsMutating}"
+                    Command="{Binding CancelRenameGroupCommand}" />
+        <arc:Button Content="{res:Loc Key=Save}"
+                    IsLoading="{Binding IsMutating}"
+                    Command="{Binding ConfirmRenameGroupCommand}" />
       </StackPanel>
     </StackPanel>
   </arc:Dialog>

@@ -11,6 +11,11 @@ public interface IHostStore
 
     Task CreateGroupAsync(string groupPath, CancellationToken cancellationToken = default);
 
+    Task RenameGroupAsync(
+        string groupPath,
+        string newGroupName,
+        CancellationToken cancellationToken = default);
+
     Task SetGroupOrderAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken = default);
 
     Task<HostProfile?> GetAsync(Guid id, CancellationToken cancellationToken = default);

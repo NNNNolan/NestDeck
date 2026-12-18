@@ -144,7 +144,8 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
         ILaunchAtLoginService launchAtLogin,
         ILauncherHotkeyService launcherHotkey,
         OhMyPoshThemeStore promptThemes,
-        IEventLogService eventLog)
+        IEventLogService eventLog,
+        ApplicationUpdateViewModel? updates = null)
         : this(
             store,
             Localization.ReadSystemLanguage,
@@ -152,7 +153,23 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
             launchAtLogin,
             launcherHotkey,
             promptThemes,
-            eventLog)
+            eventLog,
+            updates)
+    {
+    }
+
+    internal AppearanceSettingsViewModel(
+        IAppearanceSettingsStore store,
+        ApplicationUpdateViewModel updates)
+        : this(
+            store,
+            Localization.ReadSystemLanguage,
+            aiSettings: null,
+            new StandaloneLaunchAtLoginService(),
+            new StandaloneLauncherHotkeyService(),
+            promptThemes: null,
+            eventLog: null,
+            updates)
     {
     }
 
@@ -177,10 +194,12 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
         ILaunchAtLoginService launchAtLogin,
         ILauncherHotkeyService launcherHotkey,
         OhMyPoshThemeStore? promptThemes,
-        IEventLogService? eventLog = null)
+        IEventLogService? eventLog = null,
+        ApplicationUpdateViewModel? updates = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _eventLog = eventLog;
+        Updates = updates ?? new ApplicationUpdateViewModel();
         _readSystemLanguage = readSystemLanguage
             ?? throw new ArgumentNullException(nameof(readSystemLanguage));
         _aiSettings = aiSettings;
@@ -215,6 +234,8 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
     public AiSettingsViewModel? Ai => _aiSettings;
 
     public bool HasAiSettings => _aiSettings is not null;
+
+    public ApplicationUpdateViewModel Updates { get; }
 
     public bool HasChanges
     {

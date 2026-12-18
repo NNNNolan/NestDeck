@@ -43,6 +43,10 @@ public static class AppServiceRegistration
             _ => LaunchAtLoginService.CreateDefault());
         services.AddSingleton<ILauncherHotkeyService>(
             _ => LauncherHotkeyService.CreateDefault());
+        services.AddSingleton(static _ => new ApplicationUpdateService());
+        services.AddSingleton(static provider =>
+            new ApplicationUpdateViewModel(
+                provider.GetRequiredService<ApplicationUpdateService>()));
         services.AddSingleton<AiSettingsViewModel>();
         services.AddSingleton<AppearanceSettingsViewModel>(static provider =>
             new AppearanceSettingsViewModel(
@@ -51,7 +55,8 @@ public static class AppServiceRegistration
                 provider.GetRequiredService<ILaunchAtLoginService>(),
                 provider.GetRequiredService<ILauncherHotkeyService>(),
                 provider.GetRequiredService<OhMyPoshThemeStore>(),
-                provider.GetRequiredService<IEventLogService>()));
+                provider.GetRequiredService<IEventLogService>(),
+                provider.GetRequiredService<ApplicationUpdateViewModel>()));
         services.AddSingleton<EventLogViewModel>(static provider =>
             new EventLogViewModel(
                 provider.GetRequiredService<IEventLogService>(),

@@ -186,7 +186,8 @@ public sealed partial class SshSessionTabViewModel : SessionTabViewModel
 
     public override bool IsConnected => State == SshSessionState.Connected;
 
-    internal override bool CanReuse => IsConnected || IsBusy;
+    // SSH connections can run independently in parallel tabs.
+    internal override bool CanReuse => false;
 
     public bool CanToggleFiles => Files is not null && IsConnected;
 
