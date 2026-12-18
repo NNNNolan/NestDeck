@@ -364,6 +364,26 @@ public sealed class SshSessionRuntime : IAsyncDisposable
             containers);
     }
 
+    public async Task<SshDockerOverview> ReadDockerOverviewAsync(
+        long generation,
+        DockerOverviewKind kind,
+        CancellationToken cancellationToken)
+    {
+        var action = kind switch
+        {
+            DockerOverviewKind.Usage => SshFixedAction.ContainerUsage,
+            DockerOverviewKind.Images => SshFixedAction.ListDockerImages,
+            DockerOverviewKind.Volumes => SshFixedAction.ListDockerVolumes,
+            DockerOverviewKind.Networks => SshFixedAction.ListDockerNetworks,
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
+        var execution = await ExecuteDockerCommandAsync(
+            generation, null, null, _dockerListTimeout, cancellationToken, action).ConfigureAwait(false);
+        return execution.Result is { } result
+            ? SshDockerOverview.Parse(kind, result)
+            : new SshDockerOverview(ToDockerListStatus(ToDockerReadStatus(execution.Status)), []);
+    }
+
     public bool CanOpenDockerTerminal
     {
         get
@@ -1850,7 +1870,8 @@ public sealed class SshSessionRuntime : IAsyncDisposable
             SshDockerCommand? dockerCommand,
             string? containerId,
             TimeSpan commandTimeout,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            SshFixedAction listAction = SshFixedAction.ListContainers)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ISshFixedCommandSession connection;
@@ -1899,7 +1920,7 @@ public sealed class SshSessionRuntime : IAsyncDisposable
                     .ConfigureAwait(false)
                 : await connection
                     .RunFixedAsync(
-                        SshFixedAction.ListContainers,
+                        listAction,
                         timeout.Token)
                     .ConfigureAwait(false);
             status = SshDockerExecutionStatus.Completed;

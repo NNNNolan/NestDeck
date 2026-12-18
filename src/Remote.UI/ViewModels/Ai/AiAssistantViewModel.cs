@@ -120,6 +120,11 @@ public sealed partial class AiAssistantViewModel : LocalizedObservableObject, ID
 
     public string ModelName => _modelName;
 
+    public bool HasSessionContext => !IsStandalone && !IsArchived;
+
+    public string MessagePlaceholder => Strings.Get(
+        HasSessionContext ? "AssistantSessionPlaceholder" : "AssistantMessagePlaceholder");
+
     public bool IsStandalone =>
         _active.Host is null &&
         _active.Protocol is null;
@@ -143,6 +148,11 @@ public sealed partial class AiAssistantViewModel : LocalizedObservableObject, ID
         get => _isHistoryLoading;
         private set => SetProperty(ref _isHistoryLoading, value);
     }
+
+    public string HistoryCountText => Strings.Format(
+        "AssistantHistoryCount",
+        Conversations.Count,
+        Strings.Get(Conversations.Count == 1 ? "AssistantConversationOne" : "AssistantConversationOther"));
 
     public string? HistoryStatusText => _historyNotice switch
     {
@@ -436,11 +446,11 @@ public sealed partial class AiAssistantViewModel : LocalizedObservableObject, ID
             ? []
             : BuildEarlierMessages(prepared.Conversation, prepared.Preview);
         prepared.Conversation.IsLoaded = true;
+        TouchConversation(prepared.Conversation);
         prepared.Conversation.Messages.Add(
-            new AiChatMessageViewModel(AiRole.User, displayedText));
+            new AiChatMessageViewModel(AiRole.User, displayedText, sentAt: prepared.Conversation.LastActivityUtc));
         prepared.Conversation.ConfirmedMessages.Add(
             new AiMessage(AiRole.User, displayedText));
-        TouchConversation(prepared.Conversation);
         RefreshMessages();
         RefreshConversations();
         SetStatus(AssistantStatusKind.Sending);
@@ -494,6 +504,7 @@ public sealed partial class AiAssistantViewModel : LocalizedObservableObject, ID
                 "The AI response was empty.");
         }
 
+        TouchConversation(prepared.Conversation);
         var displayedAnswer = answer;
         AiChatMessageViewModel? answerMessage = null;
         if (!string.IsNullOrWhiteSpace(answer) || sshTurn?.Calls.Count is > 0)
@@ -504,12 +515,12 @@ public sealed partial class AiAssistantViewModel : LocalizedObservableObject, ID
                     : answer ?? string.Empty;
             prepared.Conversation.ConfirmedMessages.Add(
                 new AiMessage(AiRole.Assistant, displayedAnswer));
-            answerMessage = new AiChatMessageViewModel(AiRole.Assistant, displayedAnswer);
+            answerMessage = new AiChatMessageViewModel(
+                AiRole.Assistant, displayedAnswer, sentAt: prepared.Conversation.LastActivityUtc);
             prepared.Conversation.Messages.Add(answerMessage);
         }
 
         prepared.Conversation.LastExchangePreview = prepared.Preview;
-        TouchConversation(prepared.Conversation);
         RefreshMessages();
         RefreshConversations();
         if (sourceDraft is not null && string.Equals(Draft, sourceDraft, StringComparison.Ordinal))
@@ -1009,6 +1020,8 @@ public sealed partial class AiAssistantViewModel : LocalizedObservableObject, ID
         OnPropertyChanged(nameof(ProtocolLabel));
         OnPropertyChanged(nameof(IsStandalone));
         OnPropertyChanged(nameof(IsArchived));
+        OnPropertyChanged(nameof(HasSessionContext));
+        OnPropertyChanged(nameof(MessagePlaceholder));
         OnPropertyChanged(nameof(CanEditDraft));
         OnPropertyChanged(nameof(CanAttachImage));
         if (_operation is null)
@@ -1078,6 +1091,8 @@ public sealed partial class AiAssistantViewModel : LocalizedObservableObject, ID
                 item.Scope.IsArchived);
             _conversations.Add(item.Conversation.Summary);
         }
+
+        OnPropertyChanged(nameof(HistoryCountText));
     }
 
     private IEnumerable<ScopeState> EnumerateHistoryScopes()

@@ -88,7 +88,9 @@ public sealed class SshTerminalCompletionRegressionTests
     }
 
     [TestMethod]
-    public async Task CompletionArrowsBrowseAndRestoreSelectionBeforeTabInsertsTheSuffix()
+    [DataRow(Key.Tab, PhysicalKey.Tab)]
+    [DataRow(Key.Enter, PhysicalKey.Enter)]
+    public async Task CompletionArrowsBrowseAndRestoreSelectionBeforeInsertingTheSuffix(Key key, PhysicalKey physical)
     {
         var host = await _service.CreateAsync(CreateHost());
         var channel = new FakeSshTerminalChannel("\u001b]133;A\a$ \u001b]133;B\a");
@@ -157,8 +159,8 @@ public sealed class SshTerminalCompletionRegressionTests
 
                 Assert.AreEqual("do", pane.GetInlineTaskDraft());
                 Assert.AreEqual(before + 1, channel.Writes.Count, "Browsing wrote to SSH.");
-                Press(Key.Tab, PhysicalKey.Tab);
-                await WaitUntilAsync(() => channel.Writes.Count > before + 1, "Tab did not fill the command.");
+                Press(key, physical);
+                await WaitUntilAsync(() => channel.Writes.Count > before + 1, $"{key} did not fill the command.");
                 Assert.AreEqual("docker stats --no-stream",
                     Encoding.UTF8.GetString(channel.Writes.Skip(before).SelectMany(bytes => bytes).ToArray()));
             }
@@ -202,7 +204,7 @@ public sealed class SshTerminalCompletionRegressionTests
                           terminal.Snapshot is { } frame && frame.Cursor.Visible == !hideCursor,
                     "The terminal did not expose the command input.");
 
-                var panel = view.FindControl<TKCode.Arc.GlassCard>("CompletionPanel")!;
+                var panel = view.FindControl<Avalonia.Controls.Border>("CompletionPanel")!;
                 var rows = view.FindControl<StackPanel>("CompletionRows")!;
                 var writesBefore = channel.Writes.Count;
                 foreach (var character in prefix)
@@ -226,7 +228,7 @@ public sealed class SshTerminalCompletionRegressionTests
                 Assert.IsTrue(
                     panel.Bounds.Width > 0 &&
                     panel.Bounds.Height > 0,
-                    "The completion GlassCard had no rendered size.");
+                    "The completion panel had no rendered size.");
                 Assert.IsTrue(
                     panel.Margin.Top >= terminal.CursorRectangle.Bottom,
                     "The completion panel was not anchored to the terminal cursor.");
@@ -235,11 +237,11 @@ public sealed class SshTerminalCompletionRegressionTests
                     window);
                 Assert.IsNotNull(
                     panelOrigin,
-                    "The completion GlassCard was not attached to the window.");
+                    "The completion panel was not attached to the window.");
                 AssertRectInside(
                     new Rect(panelOrigin.Value, panel.Bounds.Size),
                     new Rect(new Point(0, 0), window.ClientSize),
-                    "completion GlassCard");
+                    "completion panel");
                 CaptureScreenshot(
                     window,
                     CurrentRequestScreenshotDirectory(),

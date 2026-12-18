@@ -27,41 +27,24 @@ public partial class AiAssistantView : UserControl
     private bool _historyDeletePending;
     private bool _historyOpenPending;
 
-    static AiAssistantView()
-    {
-        Control.LoadedEvent.AddClassHandler<Border>(static (border, _) =>
-        {
-            if (border.Name == "PART_Bubble" && border.FindAncestorOfType<AiAssistantView>() is not null)
-            {
-                var color = border.Bind(Border.BackgroundProperty, new DynamicResourceExtension("HostPrimary"));
-                border.Unloaded += ClearColor;
-                void ClearColor(object? sender, RoutedEventArgs args)
-                {
-                    border.Unloaded -= ClearColor;
-                    color.Dispose();
-                }
-            }
-        });
-    }
-
     public AiAssistantView()
     {
         InitializeComponent();
-        Resources[
-            Arc.DesignTokens.GlassPaneTokens.Key(
-                Arc.DesignTokens.GlassPaneTokenKind.BlurRadius)] = 32d;
-        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.ThreadSideMin)] = 13d;
-        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.ThreadSideMax)] = 13d;
-        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.NarrowThreadTopPadding)] = 13d;
-        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.NarrowTurnGap)] = 12d;
-        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.TurnBodyGap)] = 12d;
-        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.DockSideMin)] = 12d;
+        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.ThreadSideMin)] = 11d;
+        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.ThreadSideMax)] = 11d;
+        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.NarrowThreadTopPadding)] = 12d;
+        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.NarrowTurnGap)] = 13d;
+        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.TurnBodyGap)] = 13d;
+        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.ReplyGap)] = 5d;
+        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.DockSideMin)] = 10d;
+        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.DockBottomPadding)] = 10d;
         Chat.Resources[AiChatTokens.Key(AiChatTokenKind.DockTopPadding)] = 38d;
-        Chat.Resources[AiChatTokens.Key(AiChatTokenKind.DockBottomPadding)] = 12d;
-        Chat.Resources[AiComposerTokens.Key(AiComposerTokenKind.InlineCornerRadius)] = new CornerRadius(15);
-        Chat.Resources[AiComposerTokens.Key(AiComposerTokenKind.InlineButtonDiameter)] = 24d;
-        Chat.Resources[AiComposerTokens.Key(AiComposerTokenKind.InlineButtonGlyphSize)] = 15d;
-        HistoryDialog.Resources[DialogSurfaceToken.PanelWidthLG] = 700d;
+        Chat.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.TypeSM)] = 11d;
+        Chat.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.TypeBase)] = 11d;
+        Chat.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.TypeLG)] = 12d;
+        Chat.Resources[TokenTextEditorTokens.Key(TokenTextEditorTokenKind.EditorLineHeight)] = 18d;
+        Chat.Resources[AiComposerTokens.Key(AiComposerTokenKind.InlineButtonGlyphSize)] = 14d;
+        Chat.Resources[CardTokens.Key(CardTokenKind.ContentPadding)] = new Thickness(10);
         ConfigureHistoryTable();
         DataContextChanged += OnDataContextChanged;
         PropertyChanged += OnAssistantViewPropertyChanged;
@@ -72,6 +55,20 @@ public partial class AiAssistantView : UserControl
 
     internal Func<AiConversationSummaryViewModel, Task<bool>>?
         HistoryDeleteConfirmation { get; set; }
+
+    private void OnSessionMenuClick(object? sender, RoutedEventArgs args)
+    {
+        if (SessionMenu.IsOpen)
+        {
+            SessionMenu.Close();
+        }
+        else if (sender is Arc.Button anchor)
+        {
+            SessionMenu.ShowAt(anchor);
+        }
+    }
+
+    private void OnSessionMenuItemClick(object? sender, RoutedEventArgs args) => SessionMenu.Close();
 
     private void OnNewConversation(object? sender, RoutedEventArgs args) => HistoryDialog.IsOpen = false;
 
@@ -105,7 +102,6 @@ public partial class AiAssistantView : UserControl
             _assistant.HistoryRequested -= OnAssistantHistoryRequested;
             _assistant.PropertyChanged -= OnAssistantPropertyChanged;
             _assistant.SshActionActivityChanged -= OnSshActionActivityChanged;
-            _assistant.SshActionFollowUpCompleted -= OnSshActionFollowUpCompleted;
         }
 
         _assistant = assistant;
@@ -114,7 +110,6 @@ public partial class AiAssistantView : UserControl
             _assistant.HistoryRequested += OnAssistantHistoryRequested;
             _assistant.PropertyChanged += OnAssistantPropertyChanged;
             _assistant.SshActionActivityChanged += OnSshActionActivityChanged;
-            _assistant.SshActionFollowUpCompleted += OnSshActionFollowUpCompleted;
         }
 
         UpdateStatus();
@@ -146,7 +141,8 @@ public partial class AiAssistantView : UserControl
         }
         else if (e.PropertyName is nameof(AiAssistantViewModel.IsEmpty) or
                      nameof(AiAssistantViewModel.IsArchived) or
-                     nameof(AiAssistantViewModel.ModelName) or
+                 nameof(AiAssistantViewModel.HasSessionContext) or
+                 nameof(AiAssistantViewModel.ModelName) or
                      nameof(AiAssistantViewModel.Suggestions))
         {
             RefreshChat();
@@ -163,11 +159,12 @@ public partial class AiAssistantView : UserControl
         }
     }
 
-    private void OnSshActionFollowUpCompleted(object? sender, EventArgs e) =>
-        RefreshChat(rebuildTranscript: true);
-
     private void ConfigureHistoryTable()
     {
+        HistoryTable.Resources[TableTokens.Key(TableTokenKind.HeaderHeight)] = 34d;
+        HistoryTable.Resources[TableTokens.Key(TableTokenKind.RowHeight)] = 46d;
+        HistoryTable.Resources[TableTokens.Key(TableTokenKind.CellInlinePadding)] = 12d;
+        HistoryTable.Resources[TableTokens.Key(TableTokenKind.CellBlockPadding)] = 0d;
         HistoryTable.RowKeySelector = item =>
             ((AiConversationSummaryViewModel)item).ConversationId;
         HistoryTable.Columns.Add(
@@ -190,7 +187,8 @@ public partial class AiAssistantView : UserControl
                     (_, _) => CreateHistoryTimeCell(),
                     supportsRecycling: true),
             });
-        HistoryTable.DoubleTapped += OnHistoryDoubleTapped;
+        HistoryTable.Tapped += OnHistoryTapped;
+        HistoryTable.DoubleTapped += OnHistoryTapped;
         HistoryTable.AddHandler(
             KeyDownEvent,
             OnHistoryKeyDown,
@@ -215,9 +213,19 @@ public partial class AiAssistantView : UserControl
             AutomationProperties.NameProperty,
             new Binding(nameof(AiConversationSummaryViewModel.CurrentLabel)));
 
+        var currentLabel = new TextBlock
+        {
+            [!TextBlock.FontSizeProperty] = Palette.UiFontSize(10),
+            [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("AccentStrong"),
+            FontWeight = FontWeight.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        currentLabel.Bind(TextBlock.TextProperty, new Binding(nameof(AiConversationSummaryViewModel.CurrentBadge)));
+
         var title = new TextBlock
         {
-            [!TextBlock.FontSizeProperty] = Palette.UiFontSize(13),
+            [!TextBlock.FontSizeProperty] = Palette.UiFontSize(12),
+            FontWeight = FontWeight.SemiBold,
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -237,14 +245,11 @@ public partial class AiAssistantView : UserControl
         archived.Bind(
             TextBlock.ForegroundProperty,
             new DynamicResourceExtension("Muted"));
-        archived.Bind(
-            Visual.IsVisibleProperty,
-            new Binding(nameof(AiConversationSummaryViewModel.IsReadOnly)));
 
         var delete = CreateHistoryDeleteButton();
         var cell = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("16,*,Auto,Auto,Auto"),
             ColumnSpacing = 6,
             Margin = new Thickness(0, 0, 5, 0),
             Focusable = true,
@@ -252,18 +257,39 @@ public partial class AiAssistantView : UserControl
         cell.Children.Add(current);
         Grid.SetColumn(title, 1);
         cell.Children.Add(title);
-        Grid.SetColumn(archived, 2);
-        cell.Children.Add(archived);
-        Grid.SetColumn(delete, 3);
+        var currentBadge = HistoryBadge(currentLabel, nameof(AiConversationSummaryViewModel.IsCurrent));
+        var archivedBadge = HistoryBadge(archived, nameof(AiConversationSummaryViewModel.IsReadOnly));
+        Grid.SetColumn(currentBadge, 2);
+        cell.Children.Add(currentBadge);
+        Grid.SetColumn(archivedBadge, 3);
+        cell.Children.Add(archivedBadge);
+        Grid.SetColumn(delete, 4);
         cell.Children.Add(delete);
-        return cell;
+        return HistoryCell(cell, showAccent: true);
+    }
+
+    private static Border HistoryBadge(TextBlock label, string visibilityProperty)
+    {
+        var badge = new Border
+        {
+            [!Border.BackgroundProperty] = new DynamicResourceExtension("SurfaceSubtle"),
+            [!Border.BorderBrushProperty] = new DynamicResourceExtension("Line"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(6, 2),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = label,
+        };
+        badge.Bind(IsVisibleProperty, new Binding(visibilityProperty));
+        return badge;
     }
 
     private Control CreateHistoryTimeCell()
     {
         var time = new TextBlock
         {
-            [!TextBlock.FontSizeProperty] = Palette.UiFontSize(13),
+            [!TextBlock.FontSizeProperty] = Palette.UiFontSize(11),
+            [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Muted"),
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
@@ -271,7 +297,21 @@ public partial class AiAssistantView : UserControl
             TextBlock.TextProperty,
             new Binding(
                 nameof(AiConversationSummaryViewModel.LastActivityLocalText)));
-        return time;
+        return HistoryCell(time, showAccent: false);
+    }
+
+    private static Panel HistoryCell(Control content, bool showAccent)
+    {
+        var highlight = new Border
+        {
+            [!Border.BackgroundProperty] = new DynamicResourceExtension("AccentWash"),
+            [!Border.BorderBrushProperty] = new DynamicResourceExtension("Accent"),
+            BorderThickness = new Thickness(showAccent ? 2 : 0, 0, 0, 0),
+            Margin = new Thickness(-12, 0),
+            IsHitTestVisible = false,
+        };
+        highlight.Bind(IsVisibleProperty, new Binding(nameof(AiConversationSummaryViewModel.IsCurrent)));
+        return new Panel { Height = 45, Children = { highlight, content } };
     }
 
     private Arc.Button CreateHistoryDeleteButton()
@@ -309,13 +349,22 @@ public partial class AiAssistantView : UserControl
 
     private void OnHistoryDialogOpened(object? sender, EventArgs e)
     {
+        if (HistoryDialog.Surface is { } surface)
+        {
+            surface.CornerRadius = new CornerRadius(14);
+            surface.Resources[DialogSurfaceTokens.Key(DialogSurfaceToken.PanelWidthLG)] = 700d;
+            surface.Resources[DialogSurfaceTokens.Key(DialogSurfaceToken.HeaderPadding)] = new Thickness(20, 14);
+            surface.Resources[DialogSurfaceTokens.Key(DialogSurfaceToken.BodyPadding)] = new Thickness(18, 14, 18, 18);
+        }
+
         if (_assistant is not { Conversations.Count: > 0 })
         {
             return;
         }
 
+        var first = _assistant.Conversations.FirstOrDefault(item => item.IsCurrent) ?? _assistant.Conversations[0];
         Dispatcher.UIThread.Post(
-            () => FocusHistoryItem(_assistant.Conversations[0]),
+            () => FocusHistoryItem(first),
             DispatcherPriority.Loaded);
     }
 
@@ -326,7 +375,7 @@ public partial class AiAssistantView : UserControl
         FocusComposer();
     }
 
-    private void OnHistoryDoubleTapped(object? sender, TappedEventArgs e)
+    private void OnHistoryTapped(object? sender, TappedEventArgs e)
     {
         if (e.Source is Visual source &&
             source.GetVisualAncestors().OfType<Arc.Button>().Any())
@@ -345,6 +394,15 @@ public partial class AiAssistantView : UserControl
         if (e.KeyModifiers != KeyModifiers.None ||
             IsHistoryButtonSource(e.Source))
         {
+            return;
+        }
+
+        if (e.Key is Key.Up or Key.Down && _assistant?.Conversations is { Count: > 0 } conversations)
+        {
+            var index = Array.IndexOf(conversations.ToArray(), GetFocusedHistoryItem());
+            var next = Math.Clamp(index + (e.Key == Key.Down ? 1 : -1), 0, conversations.Count - 1);
+            FocusHistoryItem(conversations[next]);
+            e.Handled = true;
             return;
         }
 

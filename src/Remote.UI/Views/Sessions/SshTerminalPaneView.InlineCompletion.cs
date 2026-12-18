@@ -189,6 +189,7 @@ public partial class SshTerminalPaneView
             if (ReferenceEquals(_inlineRequest, cancellation) && IsInlineContextCurrent(context) && !cancellation.IsCancellationRequested)
             {
                 _inlineSuffix = suggestion;
+                PositionInlineTaskButton();
                 Terminal.InvalidateVisual();
             }
         }
@@ -293,6 +294,7 @@ public partial class SshTerminalPaneView
         if (_inlineSuffix is not null)
         {
             _inlineSuffix = null;
+            PositionInlineTaskButton();
             Terminal.InvalidateVisual();
         }
     }
@@ -300,14 +302,14 @@ public partial class SshTerminalPaneView
     private static bool InlineSuggestionFits(FrameSnapshot frame, string suffix)
     {
         var cursor = frame.Cursor;
-        if (!cursor.Visible || cursor.Column < 0 || cursor.Column > frame.Columns - suffix.Length ||
+        if (!cursor.Visible || cursor.Column < 0 || cursor.Column >= frame.Columns - suffix.Length ||
             (uint)cursor.Row >= (uint)frame.Rows.Length)
         {
             return false;
         }
 
         var row = frame.Rows[cursor.Row];
-        for (var index = 0; index < suffix.Length; index++)
+        for (var index = 0; index <= suffix.Length; index++)
         {
             if (row.TextAt(cursor.Column + index) is not (null or " "))
             {
@@ -345,7 +347,7 @@ public partial class SshTerminalPaneView
             }
 
             var cursor = frame.Cursor;
-            var cells = context.CellBounds(cursor.Column, cursor.Row, suffix.Length);
+            var cells = context.CellBounds(cursor.Column + 1, cursor.Row, suffix.Length);
             if (Application.Current?.Resources["TerminalMuted"] is not IBrush muted)
             {
                 return;

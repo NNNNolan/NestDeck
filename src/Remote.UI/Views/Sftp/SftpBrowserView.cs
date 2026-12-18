@@ -29,13 +29,11 @@ public sealed class SftpBrowserView : UserControl
     {
         AutomationProperties.SetName(this, SftpText.FileBrowser);
         _layout.Name = "PaneLayout";
-        _layout.Margin = new Thickness(8);
-        _layout.ColumnSpacing = 8;
-        _layout.RowSpacing = 8;
+
         _dialogLayer.Name = "DialogLayer";
 
         var root = new Grid { Background = null };
-        root.Bind(Panel.BackgroundProperty, new DynamicResourceExtension("Canvas"));
+        root.Bind(Panel.BackgroundProperty, new DynamicResourceExtension("Line"));
         root.Children.Add(_layout);
         root.Children.Add(_noticeHost);
         root.Children.Add(_dialogLayer);
@@ -149,7 +147,7 @@ public sealed class SftpBrowserView : UserControl
         Grid.SetColumn(close, 1);
         notice.Bind(
             Border.BackgroundProperty,
-            new DynamicResourceExtension("ImportGlass"));
+            new DynamicResourceExtension("Surface"));
         notice.Bind(
             Border.BorderBrushProperty,
             new DynamicResourceExtension("Hairline"));

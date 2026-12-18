@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.MarkupExtensions;
-using Avalonia.Media;
 using Avalonia.Threading;
 using Arc = TKCode.Arc;
 
@@ -40,11 +39,8 @@ internal sealed class TrayMenuWindow : Window
             Avalonia.Controls.SizeToContent.WidthAndHeight;
         WindowStartupLocation =
             Avalonia.Controls.WindowStartupLocation.Manual;
-        Background = Brushes.Transparent;
-        TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
-        this.Bind(
-            TopLevel.TransparencyBackgroundFallbackProperty,
-            new DynamicResourceExtension("Raised"));
+        TransparencyLevelHint = [WindowTransparencyLevel.None];
+        this.Bind(BackgroundProperty, new DynamicResourceExtension("Raised"));
         Content = _menu;
         Opened += OnOpened;
         Activated += OnActivated;

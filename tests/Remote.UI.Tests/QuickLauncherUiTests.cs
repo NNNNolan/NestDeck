@@ -597,7 +597,7 @@ public sealed class QuickLauncherUiTests
             return;
         }
 
-        Assert.AreEqual(600, frame.PixelSize.Width, $"{fileName} width");
+        Assert.AreEqual(610, frame.PixelSize.Width, $"{fileName} width");
         Assert.IsTrue(frame.PixelSize.Height > 0, $"{fileName} height");
         var directory = Path.Combine(
             FindRepositoryRoot(),

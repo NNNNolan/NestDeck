@@ -1,0 +1,151 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:res="using:Remote.UI.Resources"
+             xmlns:sessions="using:Remote.UI.Views.Sessions"
+             xmlns:models="using:Remote.UI.Models.Sessions"
+             xmlns:hosts="using:Remote.UI.ViewModels.Hosts"
+             xmlns:vm="using:Remote.UI.ViewModels.Workspace"
+             x:Class="Remote.UI.Views.Workspace.WorkspaceToolsView"
+             x:DataType="vm:WorkspaceViewModel" Background="{DynamicResource SurfaceSubtle}">
+  <UserControl.Styles>
+    <Style Selector="Border.tool">
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="Padding" Value="12" />
+    </Style>
+    <Style Selector="arc|Button.row">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Variant" Value="Ghost" />
+      <Setter Property="Padding" Value="9,6" />
+    </Style>
+  </UserControl.Styles>
+  <Grid>
+    <Border IsHitTestVisible="False">
+      <Border.Background>
+        <DrawingBrush TileMode="Tile" DestinationRect="0,0,18,18" SourceRect="0,0,18,18">
+          <DrawingBrush.Drawing>
+            <GeometryDrawing Brush="{DynamicResource Line}">
+              <GeometryDrawing.Geometry><EllipseGeometry Rect="8,8,2,2" /></GeometryDrawing.Geometry>
+            </GeometryDrawing>
+          </DrawingBrush.Drawing>
+        </DrawingBrush>
+      </Border.Background>
+    </Border>
+    <Grid Margin="14" ColumnDefinitions="*,316" ColumnSpacing="14" MaxHeight="540" VerticalAlignment="Top">
+      <Border Classes="tool" MinHeight="400">
+        <Grid RowDefinitions="Auto,Auto,*" RowSpacing="12">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Package}" Size="18" Foreground="{DynamicResource Accent}" />
+            <TextBlock Grid.Column="1" Text="{res:Loc Key=SessionDocker}" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <arc:Button Grid.Column="2" Content="{res:Loc Key=DockerOpen}" Variant="Primary" Size="Small"
+                        IsVisible="{Binding HasToolSession}" Click="OpenDocker" />
+          </Grid>
+          <Grid Grid.Row="1" Grid.RowSpan="2" x:Name="DockerConnectPrompt" IsVisible="{Binding !HasToolSession}">
+            <arc:Button Content="{res:Loc Key=DockerConnect}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Command="{Binding ShowProtocolHostsCommand}">
+              <arc:Button.CommandParameter><x:Int32>1</x:Int32></arc:Button.CommandParameter>
+            </arc:Button>
+          </Grid>
+          <Grid Grid.Row="1" IsVisible="{Binding ToolSession.Docker.IsAvailable, FallbackValue=False}">
+            <sessions:DockerSummary DataContext="{Binding ToolSession.Docker}" />
+          </Grid>
+          <Grid Grid.Row="2" IsVisible="{Binding HasToolSession}">
+            <TextBlock Text="{Binding ToolSession.Docker.StatusText}" IsVisible="{Binding ToolSession.Docker.IsStatusVisible}"
+                       VerticalAlignment="Center" HorizontalAlignment="Center" />
+            <arc:ScrollArea Label="{res:Loc Key=DockerTableCaption}" IsVisible="{Binding ToolSession.Docker.IsAvailable}">
+              <StackPanel>
+                <TextBlock Text="{res:Loc Key=DockerEmpty}" IsVisible="{Binding ToolSession.Docker.IsEmpty}" HorizontalAlignment="Center" />
+                <ItemsControl ItemsSource="{Binding ToolSession.Docker.Containers}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="models:DockerContainerRow">
+                      <arc:Button Classes="row" Height="57" Click="OpenDocker">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                          <StackPanel Spacing="3">
+                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding Image}" TextTrimming="CharacterEllipsis" FontFamily="{DynamicResource TerminalFontFamily}"
+                                       FontSize="{DynamicResource UiFontSize11}" Foreground="{DynamicResource Muted}" />
+                          </StackPanel>
+                          <arc:Badge Grid.Column="1" Content="{Binding StateText}" Tone="{Binding StateTone}" VerticalAlignment="Center" Size="Small" />
+                        </Grid>
+                      </arc:Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </arc:ScrollArea>
+          </Grid>
+        </Grid>
+      </Border>
+      <StackPanel Grid.Column="1" Spacing="12">
+        <Border Classes="tool">
+          <StackPanel Spacing="9">
+            <TextBlock Text="{res:Loc Key=QuickLauncherTitle}" FontWeight="SemiBold" />
+            <arc:Button Variant="Secondary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                        Command="{Binding HostLibrary.ShowQuickLauncherCommand}">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="{res:Loc Key=QuickLauncherSearchLabel}" Foreground="{DynamicResource Muted}" />
+                <TextBlock Grid.Column="1" Text="Ctrl K" Margin="12,0,0,0" FontSize="{DynamicResource UiFontSize11}" />
+              </Grid>
+            </arc:Button>
+            <ItemsControl ItemsSource="{Binding HostLibrary.QuickHosts}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="hosts:HostCardViewModel">
+                  <arc:Button Classes="row" Height="47" Command="{Binding ConnectCommand}">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="9">
+                      <PathIcon Data="{Binding ProtocolIcon}" Width="16" Height="16" />
+                      <StackPanel Grid.Column="1">
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Endpoint}" Foreground="{DynamicResource Muted}" FontSize="{DynamicResource UiFontSize11}" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                      <TextBlock Grid.Column="2" Text="{Binding ProtocolLabel}" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" />
+                    </Grid>
+                  </arc:Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+        <Border Classes="tool">
+          <StackPanel Spacing="12">
+            <TextBlock Text="{res:Loc Key=WorkspaceCommon}" FontWeight="SemiBold" />
+            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="6" RowSpacing="6">
+              <arc:Button Grid.Row="0" Grid.Column="0" Variant="Secondary" Height="42" HorizontalAlignment="Stretch"
+                          Command="{Binding CreateToolHostCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                  <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Plus}" Size="15" />
+                  <TextBlock Text="{res:Loc Key=NewHost}" />
+                </StackPanel>
+              </arc:Button>
+              <arc:Button Grid.Row="0" Grid.Column="1" Variant="Secondary" Height="42" HorizontalAlignment="Stretch"
+                          Command="{Binding ShowSftpCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                  <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Folder}" Size="15" />
+                  <TextBlock Text="{res:Loc Key=NavSftp}" />
+                </StackPanel>
+              </arc:Button>
+              <arc:Button Grid.Row="1" Grid.Column="0" Variant="Secondary" Height="42" HorizontalAlignment="Stretch"
+                          Command="{Binding ShowProtocolHostsCommand}">
+                <arc:Button.CommandParameter><x:Int32>2</x:Int32></arc:Button.CommandParameter>
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                  <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Monitor}" Size="15" />
+                  <TextBlock Text="{res:Loc Key=RemoteDesktopTool}" />
+                </StackPanel>
+              </arc:Button>
+              <arc:Button Grid.Row="1" Grid.Column="1" Variant="Secondary" Height="42" HorizontalAlignment="Stretch"
+                          Command="{Binding ShowLogsCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                  <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Clock3}" Size="15" />
+                  <TextBlock Text="{res:Loc Key=EventLogTitle}" />
+                </StackPanel>
+              </arc:Button>
+            </Grid>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </Grid>
+  </Grid>
+</UserControl>

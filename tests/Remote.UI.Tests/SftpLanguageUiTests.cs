@@ -572,9 +572,9 @@ public sealed class SftpLanguageUiTests
         var keys = new[]
         {
             "SftpName",
-            "SftpModified",
             "SftpSize",
             "SftpPermissions",
+            "SftpModified",
             "SftpOwner",
         };
         CollectionAssert.AreEqual(

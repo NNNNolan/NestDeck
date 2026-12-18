@@ -13,7 +13,7 @@ namespace Remote.UI.Views.Launcher;
 
 public partial class QuickLauncherWindow : ArcWindow
 {
-    private const double PanelWidth = 600;
+    private const double PanelWidth = 610;
     private const double PanelMaxHeight = 430;
     private readonly QuickLauncherViewModel _viewModel;
     private bool _closingForCommit;
@@ -44,7 +44,7 @@ public partial class QuickLauncherWindow : ArcWindow
         var height = workingArea.Height / scaling;
         var top = Math.Max(
             8,
-            Math.Min(height * .26, height - PanelMaxHeight - 12));
+            Math.Min(height * .10, height - PanelMaxHeight - 12));
         Width = Math.Max(1, Math.Min(PanelWidth, workingArea.Width / scaling - 24));
         MaxHeight = Math.Max(1, Math.Min(PanelMaxHeight, height - top - 8));
         WindowStartupLocation = WindowStartupLocation.Manual;

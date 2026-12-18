@@ -7,7 +7,7 @@
              x:Class="Remote.UI.Views.Sessions.RdpSessionView"
              x:DataType="vm:RdpSessionTabViewModel"
              ClipToBounds="True"
-             Background="Transparent">
+             Background="{DynamicResource SurfaceSubtle}">
   <Grid x:Name="RdpLayout" RowDefinitions="*,Auto">
     <views:RdpViewportView x:Name="Viewport"
                            Background="#FF000000"
@@ -16,12 +16,12 @@
     <Border x:Name="RdpStatusSurface"
             IsVisible="{Binding IsStatusVisible}"
             Background="{DynamicResource OpaqueFallback}">
-      <arc:GlassCard Width="448"
+      <Border Width="448"
                      Padding="24"
                      HorizontalAlignment="Center"
                      VerticalAlignment="Center"
                      CornerRadius="16"
-                     arc:GlassBackdrop.Mode="Native">
+                     Background="{DynamicResource Surface}">
         <StackPanel Spacing="12">
           <Border Width="42"
                   Height="42"
@@ -57,7 +57,7 @@
                         Command="{Binding ReconnectCommand}" />
           </StackPanel>
         </StackPanel>
-      </arc:GlassCard>
+      </Border>
     </Border>
 
     <Border IsVisible="{Binding HasNotice}"
@@ -97,7 +97,7 @@
             IsHitTestVisible="False"
             VerticalAlignment="Bottom"
             Background="{DynamicResource Raised}"
-            BorderBrush="{DynamicResource GlassEdge}"
+            BorderBrush="{DynamicResource Line}"
             BorderThickness="0,1,0,0">
       <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto"
             ColumnSpacing="7">

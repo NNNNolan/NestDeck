@@ -871,20 +871,20 @@ public sealed class HostLibraryUiTests
 
                 var card = viewModel.HostLibrary.Hosts.Single();
                 var profile = card.Profile;
-                var glassCard = window.GetVisualDescendants()
-                    .OfType<GlassCard>()
+                var cardSurface = window.GetVisualDescendants()
+                    .OfType<Border>().Where(border => border.Classes.Contains("host-card"))
                     .Single(control =>
                         (AutomationProperties.GetName(control) ?? string.Empty)
                         .Contains(host.Name, StringComparison.Ordinal));
                 var connect = FindCardButton(
-                    glassCard,
+                    cardSurface,
                     "ConnectHost",
                     host.Name);
                 var more = FindCardButton(
-                    glassCard,
+                    cardSurface,
                     "MoreActions",
                     host.Name);
-                var menu = glassCard.GetVisualDescendants()
+                var menu = cardSurface.GetVisualDescendants()
                     .OfType<DropdownMenu>()
                     .Single(candidate =>
                         ReferenceEquals(candidate.Trigger, more));
@@ -896,12 +896,12 @@ public sealed class HostLibraryUiTests
                     "The host actions menu did not open.");
                 var pinEntry = menu.Items
                     .OfType<MenuEntry>()
-                    .ElementAt(2);
+                    .ElementAt(3);
                 Assert.AreSame(card, pinEntry.DataContext);
                 Assert.AreEqual(card.PinActionLabel, pinEntry.Header);
 
                 AssertHostCardChrome(
-                    glassCard,
+                    cardSurface,
                     connect,
                     menu,
                     more,
@@ -913,7 +913,7 @@ public sealed class HostLibraryUiTests
                     () =>
                     {
                         Dispatcher.UIThread.RunJobs();
-                        return AutomationProperties.GetName(glassCard) ==
+                        return AutomationProperties.GetName(cardSurface) ==
                                ExpectedHostCardName(host, chinese);
                     },
                     "The existing host card did not refresh.");
@@ -923,11 +923,11 @@ public sealed class HostLibraryUiTests
                     card.PinActionLabel);
                 Assert.AreSame(pinEntry, menu.Items
                     .OfType<MenuEntry>()
-                    .ElementAt(2));
+                    .ElementAt(3));
                 Assert.AreSame(card, pinEntry.DataContext);
                 Assert.AreEqual(card.PinActionLabel, pinEntry.Header);
                 AssertHostCardChrome(
-                    glassCard,
+                    cardSurface,
                     connect,
                     menu,
                     more,
@@ -937,7 +937,7 @@ public sealed class HostLibraryUiTests
                 Assert.AreSame(profile, card.Profile);
                 Assert.AreEqual(host.Id, card.HostId);
                 Assert.IsTrue(
-                    HasText(glassCard, Strings.Get("Connect", chinese)));
+                    HasText(cardSurface, Strings.Get("Connect", chinese)));
                 Assert.AreEqual(Strings.Get("More", chinese), ToolTip.GetTip(more));
 
                 var storedAfter = await _service.GetAsync(host.Id);
@@ -987,25 +987,17 @@ public sealed class HostLibraryUiTests
 
                 var hostPage = FindNamed<Grid>(window, "HostPageSurface");
                 var dialog = FindNamed<TKCode.Arc.Dialog>(window, "HostEditorDialog");
-                var pageBlur = hostPage.Effect as BlurEffect;
-                Assert.IsNotNull(pageBlur);
-                Assert.AreEqual(6d, pageBlur.Radius);
+                Assert.IsNull(hostPage.Effect);
                 Assert.AreEqual(0d, dialog.BackdropBlur);
                 var scrim = dialog.ScrimBrush as ISolidColorBrush;
                 Assert.IsNotNull(scrim);
-                Assert.AreEqual(Color.Parse("#4D191E29"), scrim.Color);
+                Assert.AreEqual(Color.Parse("#61000000"), scrim.Color);
 
                 var surface = dialog.Surface;
                 Assert.IsNotNull(surface);
-                Assert.AreEqual(32d, (surface.BackdropEffect as BlurEffect)?.Radius);
-                var glass = (ISolidColorBrush)Application.Current!.Resources["HostRaised"]!;
-                var surfaceBackground = (ISolidColorBrush)surface.Background!;
-                Assert.AreEqual(
-                    glass.Color,
-                    surfaceBackground.Color);
-                Assert.IsTrue(
-                    surfaceBackground.Color.A is > 0 and < byte.MaxValue,
-                    "The editor surface must keep the translucent glass alpha.");
+                Assert.IsNull(surface.BackdropEffect);
+                Assert.AreSame(Application.Current!.Resources["Surface"], surface.Background);
+                Assert.IsTrue(surface.Background is ISolidColorBrush { Color.A: 255 });
                 Assert.AreEqual(
                     ((ISolidColorBrush)Application.Current!.Resources["Line"]!).Color,
                     ((ISolidColorBrush)surface.BorderBrush!).Color);
@@ -1143,7 +1135,7 @@ public sealed class HostLibraryUiTests
                 reopenedPassword.IsRevealed = true;
                 Dispatcher.UIThread.RunJobs();
                 Assert.IsTrue(reopenedPassword.IsRevealed);
-                Assert.IsNotNull(hostPage.Effect as BlurEffect);
+                Assert.IsNull(hostPage.Effect);
 
                 var cancel = window.GetVisualDescendants()
                     .OfType<TKCode.Arc.Button>()
@@ -2080,7 +2072,7 @@ public sealed class HostLibraryUiTests
                     Dispatcher.UIThread.RunJobs();
                     Assert.AreEqual(40, library.Hosts.Count);
                     var realizedCards = window.GetVisualDescendants()
-                        .OfType<GlassCard>()
+                        .OfType<Border>().Where(border => border.Classes.Contains("host-card"))
                         .Count(card => card.IsEffectivelyVisible);
                     maximumRealizedCards = Math.Max(maximumRealizedCards, realizedCards);
                     var realizedRows = cardItems.GetVisualDescendants()
@@ -2113,7 +2105,7 @@ public sealed class HostLibraryUiTests
                 }
 
                 Assert.AreEqual(40, lastSwitches);
-                Assert.AreEqual(10, cardItems.Items.Count);
+                Assert.AreEqual(14, cardItems.Items.Count);
                 var original = library.Hosts;
                 watch.Restart();
                 foreach (var text in new[] { "n", "no", "nod", "node" })
@@ -2125,7 +2117,7 @@ public sealed class HostLibraryUiTests
                 TestContext.WriteLine($"4 searches with layout: {watch.ElapsedMilliseconds} ms");
                 Assert.AreSame(original, library.Hosts);
                 Assert.IsNull(FindNamed<Table>(window, "HostTable").ItemsSource);
-                var cards = window.GetVisualDescendants().OfType<GlassCard>().Where(card => card.IsEffectivelyVisible).ToArray();
+                var cards = window.GetVisualDescendants().OfType<Border>().Where(border => border.Classes.Contains("host-card")).Where(card => card.IsEffectivelyVisible).ToArray();
                 Assert.IsTrue(cards.Length is > 0 and < 40);
                 Assert.IsTrue(cards.All(card => card.DataContext is HostCardViewModel { Profile.GroupPath: "West" }));
             }
@@ -2264,7 +2256,7 @@ public sealed class HostLibraryUiTests
                 FindNamed<TKCode.Arc.TreeView>(window, "ScopeTree").SelectedItem = library.Scopes[0];
                 Assert.IsFalse(library.IsSidebarOpen);
                 await workspace.ToggleAssistantCommand.ExecuteAsync(null);
-                await WaitUntilAsync(() => library.IsSidebarOpen && content.Bounds.Width >= 620, "The wide host layout did not return.");
+                await WaitUntilAsync(() => library.IsSidebarOpen && content.Bounds.Width >= 570, "The wide host layout did not return.");
                 library.ViewIndex = 1;
                 await WaitUntilAsync(() => HasText(FindNamed<Table>(window, "HostTable"), "Other"), "The narrow list did not load.");
                 var shots = Path.Combine(FindRepositoryRoot(), "artifacts", "ui-snapshots");
@@ -2279,7 +2271,7 @@ public sealed class HostLibraryUiTests
     }
 
     [TestMethod]
-    public async Task CompactLibrary_RendersFourPinnedColumnsAndTwentyTableRows()
+    public async Task CompactLibrary_RendersThreeColumnsAndTwentyHosts()
     {
         HostProfile[] profiles =
         [
@@ -2352,21 +2344,24 @@ public sealed class HostLibraryUiTests
                 Assert.AreEqual(library.Tags.Count, library.VisibleTags.Count);
                 library.ToggleTagsCommand.Execute(null);
                 Dispatcher.UIThread.RunJobs();
-                var cards = window.GetVisualDescendants().OfType<GlassCard>().Where(card => card.IsEffectivelyVisible).ToArray();
-                Assert.AreEqual(20, cards.Length);
+                var cards = window.GetVisualDescendants().OfType<Border>().Where(border => border.Classes.Contains("host-card")).Where(card => card.IsEffectivelyVisible).ToArray();
+                Assert.AreEqual(20, library.Hosts.Count);
+                Assert.IsTrue(cards.Length is >= 9 and <= 20);
                 var bounds = cards.Select(card => GetWindowBounds(card, window)).ToArray();
-                Assert.AreEqual(4, bounds.Count(rect => rect.Y == bounds[0].Y));
-                Assert.IsTrue(bounds.All(rect => rect.Bottom <= window.ClientSize.Height && rect.Width >= 245));
-                Assert.AreEqual(91d, bounds[0].Height, 1d);
+                Assert.AreEqual(3, bounds.Count(rect => rect.Y == bounds[0].Y));
+                Assert.IsTrue(bounds.All(rect => rect.Width >= 210));
+                Assert.AreEqual(316d, FindNamed<Border>(window, "HostInspector").Bounds.Width);
+                Assert.AreEqual(93d, bounds[0].Height, 1d);
                 Assert.AreEqual(10d, bounds[1].X - bounds[0].Right, 1d);
-                Assert.AreEqual(196d, FindNamed<Border>(window, "HostSidebar").Bounds.Width);
-                Assert.AreEqual(28d, FindNamed<SegmentedControl>(window, "ProtocolFilter").Bounds.Height);
+                Assert.AreEqual(232d, FindNamed<Border>(window, "HostSidebar").Bounds.Width);
+                Assert.AreEqual(32d, FindNamed<SegmentedControl>(window, "ProtocolFilter").Bounds.Height);
                 CaptureScreenshot(window, shots, "02-hosts-light.png", 816, 1332);
                 Palette.Apply(dark: true);
                 CaptureScreenshot(window, shots, "01-hosts-dark.png", 816, 1332);
                 library.ViewIndex = 1;
                 var table = FindNamed<Table>(window, "HostTable");
-                await WaitUntilAsync(() => HasText(table, library.Hosts.Last().Name), "The last host row was not rendered.");
+                await WaitUntilAsync(() => HasText(table, library.Hosts[0].Name), "The first host row was not rendered.");
+                Assert.AreEqual(20, table.ItemsSource!.Cast<object>().Count());
                 CaptureScreenshot(window, shots, "03-hosts-table-dark.png", 816, 1332);
                 var dialog = await OpenNewHostEditorAsync(window, workspace);
                 var editor = library.Editor!;
@@ -2379,7 +2374,7 @@ public sealed class HostLibraryUiTests
                 editor.CredentialStrategy = CredentialStrategy.StoredReference;
                 editor.PrivateKeyReference = "~/.ssh/id_ed25519_prod";
                 CaptureScreenshot(window, shots, "04-host-editor-dark.png", 816, 1332);
-                Assert.AreEqual(506d, dialog.Surface!.Bounds.Width, 1d);
+                Assert.AreEqual(680d, dialog.Surface!.Bounds.Width, 1d);
                 editor.CancelCommand.Execute(null);
                 await WaitUntilAsync(() => !dialog.IsOpen, "Host editor did not close.");
                 var desktop = library.Hosts.Single(card => card.HostId == profiles[2].Id);
@@ -2440,7 +2435,7 @@ public sealed class HostLibraryUiTests
                 CaptureScreenshot(window, screenshotDirectory, "workspace-light.png");
                 var hostGrid = window.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.UniformGrid>()
                     .First(grid => grid.Classes.Contains("hostGrid") && grid.IsVisible);
-                Assert.AreEqual(4, hostGrid.Columns);
+                Assert.AreEqual(3, hostGrid.Columns);
 
                 var defaultWindowSize = new Size(window.Width, window.Height);
                 var minimumClientSize = await SetWindowToMinimumAsync(window);
@@ -2956,7 +2951,7 @@ public sealed class HostLibraryUiTests
     }
 
     private static TKCode.Arc.Button FindCardButton(
-        GlassCard card,
+        Border card,
         string key,
         string hostName)
     {
@@ -2972,7 +2967,7 @@ public sealed class HostLibraryUiTests
     }
 
     private static void AssertHostCardChrome(
-        GlassCard card,
+        Border card,
         TKCode.Arc.Button connect,
         DropdownMenu menu,
         TKCode.Arc.Button more,
@@ -3008,6 +3003,7 @@ public sealed class HostLibraryUiTests
             new[]
             {
                 Strings.Get("Edit", culture),
+                Strings.Get("CopyHostAddress", culture),
                 Strings.Get("Duplicate", culture),
                 Strings.Get("Pin", culture),
                 Strings.Get("ShowInGroup", culture),

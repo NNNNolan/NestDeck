@@ -693,12 +693,12 @@ public sealed class QuickLauncherIntegrationTests
                     Key.K,
                     PhysicalKey.K,
                     RawInputModifiers.Control);
-                Assert.AreSame(launcher, window.LauncherWindow);
-                Assert.AreEqual(string.Empty, workspace.QuickLauncher.Query);
+                Assert.IsNull(window.LauncherWindow);
+                PressKey(window, Key.K, PhysicalKey.K, RawInputModifiers.Control);
                 await WaitUntilAsync(
-                    () => HasFocusedEmptySearch(launcher) &&
+                    () => window.LauncherWindow is { } reopened && HasFocusedEmptySearch(reopened) &&
                           workspace.QuickLauncher.SelectedResult?.HostId == host.Id,
-                    "The configured shortcut did not reset the open launcher search.");
+                    "The shortcut did not reopen the launcher with an empty search.");
             }
             finally
             {

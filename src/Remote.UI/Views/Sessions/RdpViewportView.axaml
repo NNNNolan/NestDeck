@@ -7,7 +7,7 @@
              ClipToBounds="True">
   <Panel Background="#FF000000">
     <Image x:Name="FrameImage"
-           Stretch="Uniform"
+           Stretch="Fill"
            HorizontalAlignment="Stretch"
            VerticalAlignment="Stretch" />
   </Panel>

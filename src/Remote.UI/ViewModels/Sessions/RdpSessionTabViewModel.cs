@@ -371,7 +371,7 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
             : 0;
     }
 
-    internal bool TrySendSecureAttentionSequence(long generation)
+    internal bool TrySendShortcut(long generation, RdpShortcut shortcut)
     {
         if (generation == 0 ||
             generation != Volatile.Read(ref _inputGeneration) ||
@@ -380,35 +380,29 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
             return false;
         }
 
-        var sequence = RdpInputMapping.CreateSecureAttentionSequence();
-        var control = QueueHeldInput(sequence[0]);
-        if (control.Status != RdpOperationStatus.Ok ||
-            control.Generation != generation)
+        var sequence = RdpInputMapping.CreateShortcut(shortcut);
+        var held = 0;
+        try
         {
-            return false;
+            while (held < sequence.Length / 2)
+            {
+                var press = QueueHeldInput(sequence[held]);
+                if (press.Status != RdpOperationStatus.Ok || press.Generation != generation)
+                {
+                    return false;
+                }
+                held++;
+            }
+            return true;
         }
-
-        var alt = QueueHeldInput(sequence[1]);
-        if (alt.Status != RdpOperationStatus.Ok ||
-            alt.Generation != generation)
+        finally
         {
-            QueueInputRelease(sequence[5], generation);
-            return false;
+            while (held > 0)
+            {
+                QueueInputRelease(sequence[^held], generation);
+                held--;
+            }
         }
-
-        var delete = QueueHeldInput(sequence[2]);
-        if (delete.Status != RdpOperationStatus.Ok ||
-            delete.Generation != generation)
-        {
-            QueueInputRelease(sequence[4], generation);
-            QueueInputRelease(sequence[5], generation);
-            return false;
-        }
-
-        QueueInputRelease(sequence[3], generation);
-        QueueInputRelease(sequence[4], generation);
-        QueueInputRelease(sequence[5], generation);
-        return true;
     }
 
     private RdpOperationStatus QueueInputCore(

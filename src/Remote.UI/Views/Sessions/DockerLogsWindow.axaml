@@ -17,7 +17,7 @@
     <arc:TitleBar x:Name="DockerLogsTitleBar"
                   Title="{Binding WindowTitle}"
                   ShowMinimizeButton="False"
-                  Background="{DynamicResource TitleGlass}">
+                  Background="{DynamicResource TitleBar}">
       <arc:TitleBar.Icon>
         <PathIcon x:Name="DockerTitleIcon"
                   Width="21"

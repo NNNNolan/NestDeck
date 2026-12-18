@@ -12,7 +12,7 @@
   <arc:ArcWindow.TitleBar>
     <arc:TitleBar x:Name="ShellTitleBar"
                   ShowMinimizeButton="False"
-                  Background="{DynamicResource TitleGlass}">
+                  Background="{DynamicResource TitleBar}">
       <arc:TitleBar.Icon>
         <PathIcon x:Name="DockerTitleIcon"
                   Width="21"

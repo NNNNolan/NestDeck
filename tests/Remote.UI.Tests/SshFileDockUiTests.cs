@@ -486,9 +486,9 @@ public sealed class SshFileDockUiTests
                 AssertHeaders(
                     view,
                     SftpText.Name,
-                    SftpText.Modified,
                     SftpText.Size,
                     SftpText.Permissions,
+                    SftpText.Modified,
                     SftpText.Owner);
                 view.UpdateColumnsForWidth(299);
                 AssertHeaders(view, SftpText.Name);
@@ -500,21 +500,21 @@ public sealed class SshFileDockUiTests
                 AssertHeaders(
                     view,
                     SftpText.Name,
-                    SftpText.Modified,
-                    SftpText.Size);
+                    SftpText.Size,
+                    SftpText.Modified);
                 view.UpdateColumnsForWidth(599);
                 AssertHeaders(
                     view,
                     SftpText.Name,
-                    SftpText.Modified,
-                    SftpText.Size);
+                    SftpText.Size,
+                    SftpText.Modified);
                 view.UpdateColumnsForWidth(600);
                 AssertHeaders(
                     view,
                     SftpText.Name,
-                    SftpText.Modified,
                     SftpText.Size,
                     SftpText.Permissions,
+                    SftpText.Modified,
                     SftpText.Owner);
             }
             finally
@@ -3157,9 +3157,9 @@ public sealed class SshFileDockUiTests
                     AssertFileTableGeometry(
                         window,
                         SftpText.Name,
-                        SftpText.Modified,
                         SftpText.Size,
                         SftpText.Permissions,
+                        SftpText.Modified,
                         SftpText.Owner);
                     Assert.AreEqual(
                         216,
@@ -3189,9 +3189,9 @@ public sealed class SshFileDockUiTests
                     AssertFileTableGeometry(
                         window,
                         SftpText.Name,
-                        SftpText.Modified,
                         SftpText.Size,
                         SftpText.Permissions,
+                        SftpText.Modified,
                         SftpText.Owner);
                     AssertPathBarShowsPath(window, currentPath);
                     CaptureScreenshot(
@@ -3200,7 +3200,7 @@ public sealed class SshFileDockUiTests
                         $"ssh-files-900-{theme}.png",
                         900,
                         600);
-                    AssertFileDockMaterialTransmitsBackground(window, theme);
+                    AssertFileDockIsOpaque(window, theme);
 
                     var dock = FindNamed<Border>(window, "FileDockHost");
                     var terminal = FindNamed<Control>(window, "LayoutScroll");
@@ -3239,7 +3239,7 @@ public sealed class SshFileDockUiTests
                                    FindNamed<Border>(
                                        window,
                                        "AssistantDock").IsEffectivelyVisible &&
-                                   Math.Abs(contentWidth - FindNamed<Grid>(window, "WorkspaceContent").Bounds.Width - 284) <= 1 &&
+                                   Math.Abs(contentWidth - FindNamed<Grid>(window, "WorkspaceContent").Bounds.Width - 276) <= 1 &&
                                    !directoryTree.IsEffectivelyVisible &&
                                    fileTable.Columns.Count == 3;
                         },
@@ -3251,8 +3251,8 @@ public sealed class SshFileDockUiTests
                     AssertFileTableGeometry(
                         window,
                         SftpText.Name,
-                        SftpText.Modified,
-                        SftpText.Size);
+                        SftpText.Size,
+                        SftpText.Modified);
                     CaptureScreenshot(
                         window,
                         screenshotDirectory,
@@ -3859,7 +3859,7 @@ public sealed class SshFileDockUiTests
             $"{fileName} should contain rendered content.");
     }
 
-    private static void AssertFileDockMaterialTransmitsBackground(
+    private static void AssertFileDockIsOpaque(
         Window window,
         string theme)
     {
@@ -3880,7 +3880,6 @@ public sealed class SshFileDockUiTests
                 control.Bounds.Width > 0.5 &&
                 control.Bounds.Height > 0.5);
         var originalBackground = host.Background;
-        var originalTableBackground = table.Background;
 
         try
         {
@@ -3895,32 +3894,11 @@ public sealed class SshFileDockUiTests
             var materialRowDelta =
                 GetBackgroundDelta(materialOnBlack, materialOnWhite, rowBounds);
 
-            host.Background = Brushes.Black;
-            table.ClearValue(TemplatedControl.BackgroundProperty);
-            using var fallbackOnBlack = CaptureWindowBitmap(window);
-            host.Background = Brushes.White;
-            using var fallbackOnWhite = CaptureWindowBitmap(window);
-            var fallbackHeaderDelta =
-                GetBackgroundDelta(fallbackOnBlack, fallbackOnWhite, headerBounds);
-            var fallbackRowDelta =
-                GetBackgroundDelta(fallbackOnBlack, fallbackOnWhite, rowBounds);
-
-            AssertMaterialAddsBackgroundContrast(
-                materialHeaderDelta,
-                fallbackHeaderDelta,
-                $"The native file table header does not transmit enough " +
-                $"background in {theme} theme.");
-            AssertMaterialAddsBackgroundContrast(
-                materialRowDelta,
-                fallbackRowDelta,
-                $"A loaded native file table row does not transmit enough " +
-                $"background in {theme} theme.");
+            Assert.AreEqual(0d, materialHeaderDelta, 1d, $"File header must be opaque in {theme} theme.");
+            Assert.AreEqual(0d, materialRowDelta, 1d, $"File rows must be opaque in {theme} theme.");
         }
         finally
         {
-            table.SetCurrentValue(
-                TemplatedControl.BackgroundProperty,
-                originalTableBackground);
             host.SetCurrentValue(Border.BackgroundProperty, originalBackground);
             Dispatcher.UIThread.RunJobs();
         }
@@ -3998,20 +3976,6 @@ public sealed class SshFileDockUiTests
         var averageChannelDelta =
             channelDelta / (double)(bounds.Width * bounds.Height * 3);
         return averageChannelDelta;
-    }
-
-    private static void AssertMaterialAddsBackgroundContrast(
-        double materialDelta,
-        double fallbackDelta,
-        string message)
-    {
-        Assert.IsTrue(
-            materialDelta - fallbackDelta >= 24,
-            $"{message} The transparent material changed by " +
-            $"{materialDelta:0.##} channels, while the native default " +
-            $"Surface fallback changed by {fallbackDelta:0.##}. The " +
-            "material must add at least 24 channels of black-to-white " +
-            "contrast over that fallback.");
     }
 
     private static string FindRepositoryRoot()

@@ -131,7 +131,7 @@ internal static class FileOperationMenu
                 return;
             }
 
-            var file = FindFileFromSource(source);
+            var file = TableHit.Find<SftpFileItemViewModel>(source, _table);
             if (file is not null)
             {
                 pane.SelectFileForContextMenu(file);
@@ -140,40 +140,6 @@ internal static class FileOperationMenu
             {
                 pane.ClearSelectionForContextMenu();
             }
-        }
-
-        private SftpFileItemViewModel? FindFileFromSource(object? source)
-        {
-            for (var current = source as StyledElement;
-                 current is not null && !ReferenceEquals(current, _table);
-                 current = current.Parent)
-            {
-                // Arc.TableRow is internal; its public Item is the row's source.
-                if (current is Control row &&
-                    row.GetType().FullName == "TKCode.Arc.TableRow" &&
-                    FindRowItem(row)
-                        is SftpFileItemViewModel rowFile)
-                {
-                    return rowFile;
-                }
-
-                if (current.DataContext is SftpFileItemViewModel file)
-                {
-                    return file;
-                }
-            }
-
-            return null;
-        }
-
-        private static object? FindRowItem(Control row)
-        {
-            return row.GetType()
-                .GetProperties()
-                .FirstOrDefault(property =>
-                    property.Name == "Item" &&
-                    property.GetIndexParameters().Length == 0)
-                ?.GetValue(row);
         }
     }
 

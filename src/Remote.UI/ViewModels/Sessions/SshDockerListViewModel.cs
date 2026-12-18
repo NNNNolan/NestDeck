@@ -26,6 +26,7 @@ public sealed partial class SshDockerListViewModel :
         SshDockerContainerAction,
         CancellationToken,
         Task<SshDockerActionResult>>? _runAction;
+    private CancellationTokenSource? _overviewCancellation;
     private CancellationTokenSource? _requestCancellation;
     private DockerActionRequest? _actionRequest;
     private SshSessionState _sessionState = SshSessionState.Created;
@@ -141,6 +142,87 @@ public sealed partial class SshDockerListViewModel :
             "DockerWaitingForConnection");
     }
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsContainerPage))]
+    private int _pageIndex;
+
+    [ObservableProperty]
+    private IReadOnlyList<DockerResource> _resources = [];
+
+    [ObservableProperty]
+    private string _overviewMessage = string.Empty;
+
+    public bool IsContainerPage => PageIndex == 0;
+
+    public string CpuText => Containers.Any(row => row.Usage is not null)
+        ? $"{Containers.Sum(row => row.Usage?.CpuPercent ?? 0):0.##}%" : "—";
+
+    public string MemoryText => Containers.Any(row => row.Usage is not null)
+        ? DockerContainerRow.FormatMemory(Containers.Sum(row => row.Usage?.MemoryMiB ?? 0)) : "—";
+
+    public int RunningCount => Containers.Count(container => container.DisplayState == DockerContainerDisplayState.Running);
+    public int StoppedCount => Containers.Count(container => container.DisplayState == DockerContainerDisplayState.Stopped);
+
+    partial void OnPageIndexChanged(int value) => _ = LoadOverviewAsync();
+
+    private async Task LoadOverviewAsync()
+    {
+        _overviewCancellation?.Cancel();
+        Resources = [];
+        OverviewMessage = string.Empty;
+        if (!_isOpen || !IsAvailable || PageIndex is < 0 or > 3)
+        {
+            return;
+        }
+
+        if (_terminalRuntime is null)
+        {
+            OverviewMessage = Strings.Get("DockerValueUnavailable");
+            return;
+        }
+
+        var kind = (DockerOverviewKind)PageIndex;
+        using var cancellation = new CancellationTokenSource();
+        _overviewCancellation = cancellation;
+        OverviewMessage = Strings.Get("DockerLoading");
+        try
+        {
+            var overview = await _terminalRuntime.ReadDockerOverviewAsync(_generation, kind, cancellation.Token);
+            if (cancellation.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (overview.Status != SshDockerListStatus.Available)
+            {
+                OverviewMessage = DescribeStatus(overview.Status).Text;
+                return;
+            }
+
+            Resources = overview.Resources;
+            OverviewMessage = !IsContainerPage && Resources.Count == 0 ? Strings.Get("DockerResourceEmpty") : string.Empty;
+            if (IsContainerPage)
+            {
+                foreach (var container in Containers)
+                {
+                    container.Usage = overview.Usage.GetValueOrDefault(container.Id);
+                }
+                NotifyCounts();
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            return;
+        }
+        finally
+        {
+            if (ReferenceEquals(_overviewCancellation, cancellation))
+            {
+                _overviewCancellation = null;
+            }
+        }
+    }
+
     public Guid SessionId => _sessionId;
 
     public long Generation => _generation;
@@ -155,17 +237,19 @@ public sealed partial class SshDockerListViewModel :
 
     public string RunningCountText => Strings.Format(
         "DockerRunningCount",
-        Containers.Count(container =>
-            container.DisplayState == DockerContainerDisplayState.Running));
+        RunningCount);
 
     public string StoppedCountText => Strings.Format(
         "DockerStoppedCount",
-        Containers.Count(container =>
-            container.DisplayState == DockerContainerDisplayState.Stopped));
+        StoppedCount);
 
     public string TableCaption => Strings.Get("DockerTableCaption");
 
     public string EmptyMessage => Strings.Get("DockerEmpty");
+
+    public bool IsEmpty => Containers.Count == 0;
+
+    public bool HasSelection => SelectedContainer is not null;
 
     public DockerContainerRow? SelectedContainer
     {
@@ -774,6 +858,7 @@ public sealed partial class SshDockerListViewModel :
             fallbackIndex);
         SelectedKeys = selectedId is null ? [] : [selectedId];
         SetStatus(null);
+        _ = LoadOverviewAsync();
     }
 
     private static string? FindSelection(
@@ -818,6 +903,9 @@ public sealed partial class SshDockerListViewModel :
 
     private void CancelRequest()
     {
+        _overviewCancellation?.Cancel();
+        Resources = [];
+        OverviewMessage = string.Empty;
         var cancellation = _requestCancellation;
         _requestCancellation = null;
         if (cancellation is null)
@@ -959,6 +1047,10 @@ public sealed partial class SshDockerListViewModel :
 
     private void NotifyCounts()
     {
+        OnPropertyChanged(nameof(RunningCount));
+        OnPropertyChanged(nameof(StoppedCount));
+        OnPropertyChanged(nameof(CpuText));
+        OnPropertyChanged(nameof(MemoryText));
         OnPropertyChanged(nameof(ContainerCountText));
         OnPropertyChanged(nameof(RunningCountText));
         OnPropertyChanged(nameof(StoppedCountText));
@@ -966,6 +1058,7 @@ public sealed partial class SshDockerListViewModel :
 
     private void NotifySelection()
     {
+        OnPropertyChanged(nameof(HasSelection));
         OnPropertyChanged(nameof(SelectedContainer));
         OnPropertyChanged(nameof(CanOpenDockerDetails));
         OnPropertyChanged(nameof(CanOpenDockerLogs));
@@ -984,6 +1077,7 @@ public sealed partial class SshDockerListViewModel :
     partial void OnContainersChanged(
         IReadOnlyList<DockerContainerRow> value)
     {
+        OnPropertyChanged(nameof(IsEmpty));
         NotifyCounts();
         NotifySelection();
     }

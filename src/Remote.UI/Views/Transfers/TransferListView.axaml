@@ -5,7 +5,7 @@
              xmlns:vm="using:Remote.UI.ViewModels.Transfers"
              x:Class="Remote.UI.Views.Transfers.TransferListView"
              x:DataType="vm:TransferListViewModel"
-             Width="398">
+             Width="292">
   <StackPanel Spacing="8">
     <arc:Button x:Name="ClearFinishedButton"
                 Variant="Text"

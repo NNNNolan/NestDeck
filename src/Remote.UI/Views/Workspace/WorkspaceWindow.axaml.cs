@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Remote.UI.Models.Launcher;
 using Remote.UI.Models.Settings;
+using Remote.UI.Models.Sessions;
 using Remote.UI.Platform;
 using Remote.UI.Styles;
 using Remote.UI.ViewModels.Sessions;
@@ -58,6 +59,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
     private bool _keyboardReleaseFailureReported;
     private string? _keyboardGrabAttachError;
     private bool _focusRdpViewportAfterKeysMenu;
+    private RdpShortcut _pendingShortcut;
     private RdpSessionTabViewModel? _pendingSecureAttentionSession;
     private long _pendingSecureAttentionGeneration;
 
@@ -213,13 +215,53 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
             }
         }
 
-        var docker = new DockerWindow(session.Docker);
+        var docker = new DockerWindow(session.Docker)
+        {
+            Width = Math.Min(1160, ClientSize.Width - 64),
+            Height = Math.Min(720, ClientSize.Height - 84),
+        };
         _dockerWindow = docker;
+        UpdateToolScrim();
         docker.Closed += OnDockerWindowClosed;
         docker.Show(this);
         docker.Activate();
         await docker.LoadAsync();
     }
+
+    private async void OnThemeClick(object? sender, RoutedEventArgs args)
+    {
+        if (_viewModel.Appearance is not { IsSaving: false } appearance)
+        {
+            return;
+        }
+
+        appearance.ToggleTheme();
+        if (!_viewModel.IsSettingsVisible)
+        {
+            await appearance.SaveCommand.ExecuteAsync(null);
+            if (appearance.HasError)
+            {
+                _viewModel.CloseError = appearance.ErrorMessage;
+            }
+        }
+    }
+
+    private void OnToolScrimPressed(object? sender, PointerPressedEventArgs args)
+    {
+        if (_quickLauncher is not null)
+        {
+            CloseQuickLauncher();
+        }
+        else
+        {
+            if (_dockerWindow is { IsDeleteConfirmationOpen: false } docker)
+            {
+                docker.Close();
+            }
+        }
+    }
+
+    private void UpdateToolScrim() => ToolScrim.IsVisible = _quickLauncher is not null || _dockerWindow is not null;
 
     private async void OnDockerClick(
         object? sender,
@@ -239,6 +281,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         if (ReferenceEquals(_dockerWindow, docker))
         {
             _dockerWindow = null;
+            UpdateToolScrim();
         }
     }
 
@@ -251,6 +294,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         }
 
         _dockerWindow = null;
+        UpdateToolScrim();
         docker.Closed -= OnDockerWindowClosed;
         docker.Close();
     }
@@ -275,10 +319,10 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         TitleBarActions.Measure(Size.Infinity);
         HostSidebarToggle.Measure(Size.Infinity);
         var windowWidth = Bounds.Width > 0 ? Bounds.Width : Width;
-        AssistantDock.Width = windowWidth <= 1300 ? 283 : 315;
+        AssistantDock.Width = windowWidth <= 1280 ? 276 : 304;
         SessionTabs.MaxWidth = Math.Max(
-            200,
-            windowWidth - 220 - HostSidebarToggle.DesiredSize.Width - TitleBarActions.DesiredSize.Width);
+            100,
+            windowWidth - 216 - HostSidebarToggle.DesiredSize.Width - TitleBarActions.DesiredSize.Width);
     }
 
     private void OnWindowOpened(object? sender, EventArgs e)
@@ -488,7 +532,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         RestoreRdpViewportAfterMenuIfClosed();
     }
 
-    private void OnRdpCtrlAltDelClick(
+    private void OnRdpShortcutClick(
         object? sender,
         RoutedEventArgs e)
     {
@@ -499,6 +543,9 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
             return;
         }
 
+        _pendingShortcut = sender is Control { Tag: string shortcut }
+            ? Enum.Parse<RdpShortcut>(shortcut)
+            : RdpShortcut.ControlAltDelete;
         _pendingSecureAttentionSession = session;
         _pendingSecureAttentionGeneration = generation;
         ClearPendingRdpPaste();
@@ -531,6 +578,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         }
 
         _focusRdpViewportAfterKeysMenu = false;
+        var shortcut = _pendingShortcut;
         var session = _pendingSecureAttentionSession;
         var generation = _pendingSecureAttentionGeneration;
         var pasteSession = TakePendingRdpPaste(
@@ -594,10 +642,10 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
                     return;
                 }
 
-                if (!session.TrySendSecureAttentionSequence(generation))
+                if (!session.TrySendShortcut(generation, shortcut))
                 {
                     session.Notice = Remote.UI.Resources.Strings.Get(
-                        "RdpSecureAttentionFailed");
+                        shortcut == RdpShortcut.ControlAltDelete ? "RdpSecureAttentionFailed" : "RdpShortcutFailed");
                 }
             },
             DispatcherPriority.Loaded);
@@ -796,7 +844,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         }
 
         _rdpFullscreenToolbarHideTimer.Stop();
-        RdpFullscreenToolbar.Opacity = 0.96;
+        RdpFullscreenToolbar.Opacity = 1;
         RdpFullscreenToolbar.IsHitTestVisible = true;
     }
 
@@ -929,8 +977,8 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
     {
         if (TransfersPopover.Surface is { } surface)
         {
-            surface.MaxWidth = 438;
-            surface.MinWidth = 430;
+            surface.MaxWidth = 332;
+            surface.MinWidth = 320;
         }
     }
 
@@ -952,6 +1000,15 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         if (!IsVisible || WindowState == WindowState.Minimized)
         {
             return;
+        }
+
+        if (_viewModel.IsToolsVisible)
+        {
+            ToolsHost.Child ??= new WorkspaceToolsView();
+        }
+        else
+        {
+            ToolsHost.Child = null;
         }
 
         if (_viewModel.IsSftpVisible)
@@ -1034,7 +1091,8 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         object? sender,
         PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(WorkspaceViewModel.IsSftpVisible) or
+        if (e.PropertyName is nameof(WorkspaceViewModel.IsToolsVisible) or
+            nameof(WorkspaceViewModel.IsSftpVisible) or
             nameof(WorkspaceViewModel.IsTerminalSessionVisible) or
             nameof(WorkspaceViewModel.IsVncSessionVisible) or
             nameof(WorkspaceViewModel.IsLogsVisible) or
@@ -1659,6 +1717,21 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
     {
         var focused = (sender as Window)?.FocusManager?.GetFocusedElement() as Visual;
         var isComposing = LauncherPreedit.HasPreeditText(focused);
+        if (!isComposing && e.Key == Key.K && e.KeyModifiers == KeyModifiers.Control &&
+            _viewModel.Appearance?.IsCapturingShortcut != true)
+        {
+            e.Handled = true;
+            if (_quickLauncher is null)
+            {
+                ShowQuickLauncher();
+            }
+            else
+            {
+                CloseQuickLauncher();
+            }
+            return;
+        }
+
         var matches = _launcherHotkey is { } launcherHotkey
             ? launcherHotkey.MatchesForegroundShortcut(
                 e.Key,
@@ -1712,10 +1785,15 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
 
         var launcher = new QuickLauncherWindow(_viewModel.QuickLauncher);
         _quickLauncher = launcher;
+        UpdateToolScrim();
         launcher.AddHandler(KeyDownEvent, OnWorkspaceKeyDown, RoutingStrategies.Tunnel);
         launcher.HostCommitted += OnQuickLauncherHostCommitted;
         launcher.Closed += OnQuickLauncherClosed;
-        if (GetLauncherScreen() is { } screen)
+        if (IsVisible && WindowState != WindowState.Minimized)
+        {
+            launcher.PlaceIn(new PixelRect(Position, PixelSize.FromSize(ClientSize, RenderScaling)), RenderScaling);
+        }
+        else if (GetLauncherScreen() is { } screen)
         {
             launcher.PlaceIn(screen.WorkingArea, screen.Scaling);
         }
@@ -1785,6 +1863,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         if (ReferenceEquals(_quickLauncher, launcher))
         {
             _quickLauncher = null;
+            UpdateToolScrim();
         }
     }
 
@@ -1797,6 +1876,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         }
 
         _quickLauncher = null;
+        UpdateToolScrim();
         launcher.Close();
     }
 

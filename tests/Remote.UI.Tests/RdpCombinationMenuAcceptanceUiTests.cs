@@ -31,6 +31,9 @@ public sealed class RdpCombinationMenuAcceptanceUiTests
         "RdpPasteMenuItem",
         "RdpAutotypeMenuItem",
         "RdpCtrlAltDelMenuItem",
+        "RdpControlEscapeMenuItem",
+        "RdpAltTabMenuItem",
+        "RdpWindowsLockMenuItem",
         "RdpSaveClipboardFilesMenuItem",
         "RdpCaptureShortcutsMenuItem",
     ];
@@ -62,7 +65,7 @@ public sealed class RdpCombinationMenuAcceptanceUiTests
     }
 
     [TestMethod]
-    public async Task CombinationMenu_ExposesSixFixedActions()
+    public async Task CombinationMenu_ExposesNineActions()
     {
         var host = await CreateRdpHostAsync(
             "Combination actions",
@@ -107,7 +110,7 @@ public sealed class RdpCombinationMenuAcceptanceUiTests
                 CollectionAssert.AreEqual(
                     ExpectedActions,
                     actions.Select(entry => entry.Name).ToArray(),
-                    "The RDP combination menu does not expose the six fixed actions.");
+                    "The RDP combination menu does not expose the nine actions.");
                 AssertActionLabel(actions, "RdpCopyMenuItem", "RdpCopy");
                 AssertActionLabel(actions, "RdpPasteMenuItem", "RdpPaste");
                 AssertActionLabel(
@@ -144,7 +147,7 @@ public sealed class RdpCombinationMenuAcceptanceUiTests
     }
 
     [TestMethod]
-    public async Task FullscreenMenu_ExposesSixFixedActions()
+    public async Task FullscreenMenu_ExposesNineActions()
     {
         var host = await CreateRdpHostAsync(
             "Fullscreen combination actions",
@@ -209,7 +212,7 @@ public sealed class RdpCombinationMenuAcceptanceUiTests
                 CollectionAssert.AreEqual(
                     expected,
                     actions.Select(entry => entry.Name).ToArray(),
-                    "The RDP fullscreen menu does not expose the six fixed actions.");
+                    "The RDP fullscreen menu does not expose the nine actions.");
                 Assert.IsTrue(
                     entries.Any(entry =>
                         entry.Name == "RdpFullscreenExitMenuItem"),

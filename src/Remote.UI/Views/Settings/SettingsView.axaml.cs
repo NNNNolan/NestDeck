@@ -13,7 +13,6 @@ using Remote.UI.Models.Settings;
 using Remote.UI.Resources;
 using Remote.UI.ViewModels.Settings;
 using TKCode.Arc;
-using DesignTokens = TKCode.Arc.DesignTokens;
 
 namespace Remote.UI.Views.Settings;
 
@@ -27,21 +26,13 @@ public partial class SettingsView : UserControl
 
     private AppearanceSettingsViewModel? _viewModel;
     private AiSettingsViewModel? _activeAiSettings;
-    private TopLevel? _topLevel;
     private ScrollViewer? _dialogScrollViewer;
     private bool _wasEffectivelyVisible;
 
     public SettingsView()
     {
         InitializeComponent();
-        SettingsGlassPane.Resources[
-            DesignTokens.GlassPaneTokens.Key(
-                DesignTokens.GlassPaneTokenKind.BlurRadius)] = 24d;
-        SettingsPageHost.Resources[
-            DesignTokens.SettingsPageTokens.Key(
-                DesignTokens.SettingsPageTokenKind.NavBackground)] =
-            Brushes.Transparent;
-        TransparencySlider.ValueFormatter = static value => $"{value:0}%";
+        SizeChanged += (_, _) => UpdateSummary();
         UiFontSizeSlider.ValueFormatter = FormatFontSize;
         TerminalFontSizeSlider.ValueFormatter = FormatFontSize;
         AiProtocolSelect.TextSelector = GetAiProtocolText;
@@ -159,6 +150,15 @@ public partial class SettingsView : UserControl
     private bool IsAiSelected =>
         ReferenceEquals(SettingsPageHost?.SelectedSection, AiSection);
 
+    private void UpdateSummary()
+    {
+        if (SettingsSummary is not null)
+        {
+            SettingsSummary.IsVisible = Bounds.Width >= 1120 && !IsAiSelected &&
+                !ReferenceEquals(SettingsPageHost.SelectedSection, AboutSection);
+        }
+    }
+
     private void OnSettingsPageSelectionChanged(
         object? sender,
         SelectionChangedEventArgs e)
@@ -168,6 +168,8 @@ public partial class SettingsView : UserControl
             return;
         }
 
+        UpdateSummary();
+        _viewModel?.EndShortcutCapture();
         if (IsAiSelected)
         {
             ResetApiKeyReveal();
@@ -175,7 +177,6 @@ public partial class SettingsView : UserControl
             return;
         }
 
-        _viewModel?.EndShortcutCapture();
         DeactivateAiSettings();
     }
 
@@ -239,7 +240,6 @@ public partial class SettingsView : UserControl
         }
 
         AttachVisibilityWatch();
-        AttachTopLevel();
         AttachDialogHeightConstraint();
     }
 
@@ -250,7 +250,6 @@ public partial class SettingsView : UserControl
         _viewModel?.EndShortcutCapture();
         DetachVisibilityWatch();
         DeactivateAiSettings();
-        DetachTopLevel();
         DetachDialogHeightConstraint();
     }
 
@@ -259,7 +258,6 @@ public partial class SettingsView : UserControl
         _viewModel?.EndShortcutCapture();
         DeactivateAiSettings();
         _viewModel = DataContext as AppearanceSettingsViewModel;
-        UpdateTransparencySupport();
         ActivateAiSettingsIfSelected();
     }
 
@@ -418,37 +416,6 @@ public partial class SettingsView : UserControl
         }
     }
 
-    private void AttachTopLevel()
-    {
-        DetachTopLevel();
-        _topLevel = TopLevel.GetTopLevel(this);
-        if (_topLevel is not null)
-        {
-            _topLevel.PropertyChanged += OnTopLevelPropertyChanged;
-        }
-
-        UpdateTransparencySupport();
-    }
-
-    private void DetachTopLevel()
-    {
-        if (_topLevel is not null)
-        {
-            _topLevel.PropertyChanged -= OnTopLevelPropertyChanged;
-            _topLevel = null;
-        }
-    }
-
-    private void OnTopLevelPropertyChanged(
-        object? sender,
-        AvaloniaPropertyChangedEventArgs e)
-    {
-        if (e.Property == TopLevel.ActualTransparencyLevelProperty)
-        {
-            UpdateTransparencySupport();
-        }
-    }
-
     private void AttachDialogHeightConstraint()
     {
         DetachDialogHeightConstraint();
@@ -508,13 +475,6 @@ public partial class SettingsView : UserControl
         {
             MaxHeight = available;
         }
-    }
-
-    private void UpdateTransparencySupport()
-    {
-        _viewModel?.SetTransparencySupported(
-            _topLevel?.ActualTransparencyLevel !=
-                WindowTransparencyLevel.None);
     }
 
     private void BuildLanguageChoices()

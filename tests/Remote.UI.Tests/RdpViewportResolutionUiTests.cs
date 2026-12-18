@@ -53,15 +53,18 @@ public sealed class RdpViewportResolutionUiTests
                 Dispatcher.UIThread.RunJobs();
                 var initial = RdpViewportView.CalculateViewportSize(
                     view.ViewportControl.Bounds.Size, window.RenderScaling)!.Value;
-                Assert.IsTrue(view.ViewportControl.Bounds.Height < view.Bounds.Height);
+                Assert.AreEqual(view.Bounds.Width, view.ViewportControl.Bounds.Width, 0.1);
+                Assert.AreEqual(view.Bounds.Height - 28, view.ViewportControl.Bounds.Height, 0.1);
 
                 await session.ConnectAsync();
                 Assert.AreEqual(initial, connection.ViewportAtStart!.Value);
                 await WaitUntilAsync(() => connection.ResizeRequests.Count >= 2);
 
-                window.Width = 820;
-                window.Height = 620;
+                window.Width = 1440;
+                window.Height = 900;
                 await WaitUntilAsync(() => view.ViewportControl.Bounds.Width > 700);
+                Assert.AreEqual(view.Bounds.Width, view.ViewportControl.Bounds.Width, 0.1);
+                Assert.AreEqual(view.Bounds.Height - 28, view.ViewportControl.Bounds.Height, 0.1);
                 var resized = RdpViewportView.CalculateViewportSize(
                     view.ViewportControl.Bounds.Size, window.RenderScaling)!.Value;
                 await WaitUntilAsync(() => connection.ResizeRequests.LastOrDefault() == resized);

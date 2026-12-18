@@ -46,6 +46,34 @@ public sealed partial class EventLogViewModel : LocalizedObservableObject, IDisp
     [ObservableProperty]
     private IReadOnlyList<EventLogRow> _rows = Array.Empty<EventLogRow>();
 
+    [ObservableProperty]
+    private int _filterIndex;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RecordCount))]
+    private IReadOnlyList<EventLogRow> _visibleRows = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RelatedRows))]
+    private EventLogRow? _selectedRow;
+
+    public string RecordCount => Strings.Format("LogCount", VisibleRows.Count);
+
+    public IReadOnlyList<EventLogRow> RelatedRows => SelectedRow?.Entry.HostId is { } hostId
+        ? Rows.Where(row => row.Entry.HostId == hostId && row.Id != SelectedRow.Id).Take(2).ToArray()
+        : [];
+
+    partial void OnFilterIndexChanged(int value) => ApplyFilter();
+
+    partial void OnRowsChanged(IReadOnlyList<EventLogRow> value) => ApplyFilter();
+
+    private void ApplyFilter()
+    {
+        VisibleRows = FilterIndex == 0 ? Rows : Rows.Where(row => row.FilterIndex == FilterIndex).ToArray();
+        SelectedRow = VisibleRows.FirstOrDefault(row => row.Id == SelectedRow?.Id) ?? VisibleRows.FirstOrDefault();
+        OnPropertyChanged(nameof(RelatedRows));
+    }
+
     public DateOnly Today
     {
         get => _today;

@@ -1,14 +1,16 @@
-using Remote.UI.Styles;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using System.ComponentModel;
-using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
-using Avalonia.Media;
+using Avalonia.VisualTree;
+using Remote.UI.ViewModels.Workspace;
 using Remote.UI.Models.EventLogs;
 using Remote.UI.Resources;
 using Remote.UI.ViewModels.EventLogs;
@@ -17,13 +19,10 @@ using TableToken = TKCode.Arc.DesignTokens.TableTokenKind;
 
 namespace Remote.UI.Views.EventLogs;
 
-public sealed class EventLogView : UserControl, IDisposable
+public sealed partial class EventLogView : UserControl, IDisposable
 {
-    private readonly Grid _header;
-    private readonly TextBlock _title;
     private readonly Arc.DateRangePicker _dates;
     private readonly Arc.SearchField _search;
-    private readonly Grid _body;
     private readonly Arc.Table _table;
     private readonly Grid _errorPanel;
     private readonly Arc.Alert _errorAlert;
@@ -34,18 +33,8 @@ public sealed class EventLogView : UserControl, IDisposable
 
     public EventLogView()
     {
-        _title = new TextBlock
-        {
-            Text = Strings.Get("EventLogTitle"),
-            [!TextBlock.FontSizeProperty] = Palette.UiFontSize(25),
-            FontWeight = FontWeight.SemiBold,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        _title.Name = "LogsTitle";
-        _title.Bind(
-            TextBlock.ForegroundProperty,
-            new DynamicResourceExtension("Ink"));
-
+        InitializeComponent();
+        SizeChanged += (_, args) => LogInspector.IsVisible = args.NewSize.Width >= 1024;
         _dates = new Arc.DateRangePicker
         {
             Name = "DateRange",
@@ -92,22 +81,10 @@ public sealed class EventLogView : UserControl, IDisposable
         };
         _search.TextChanged += OnSearchChanged;
 
-        _header = new Grid
-        {
-            Name = "LogsHeader",
-            ColumnDefinitions =
-            {
-                new ColumnDefinition(GridLength.Star),
-                new ColumnDefinition(GridLength.Auto),
-                new ColumnDefinition(GridLength.Star) { MaxWidth = 336 },
-            },
-            ColumnSpacing = 12,
-        };
-        Grid.SetColumn(_dates, 1);
-        Grid.SetColumn(_search, 2);
-        _header.Children.Add(_title);
-        _header.Children.Add(_dates);
-        _header.Children.Add(_search);
+        DateHost.Child = _dates;
+        SearchHost.Child = _search;
+        _search.Width = 208;
+        _search.Size = Arc.ControlSize.Small;
 
         _table = new Arc.Table
         {
@@ -119,10 +96,10 @@ public sealed class EventLogView : UserControl, IDisposable
         };
         _table.Bind(
             TemplatedControl.BackgroundProperty,
-            new DynamicResourceExtension("Panel"));
+            new DynamicResourceExtension("Workspace"));
         _table.Resources[TableToken.CompactBreakpoint] = 0d;
         _table.Resources[TableToken.HeaderHeight] = 32d;
-        _table.Resources[TableToken.RowHeight] = 34d;
+        _table.Resources[TableToken.RowHeight] = 46d;
         _table.Resources[TableToken.CellInlinePadding] = 14d;
         AddColumn(
             Strings.Get("EventLogColumnTime"),
@@ -136,10 +113,11 @@ public sealed class EventLogView : UserControl, IDisposable
             Strings.Get("EventLogColumnHost"),
             row => row.HostName,
             GridLength.Star);
-        AddColumn(
-            Strings.Get("EventLogColumnProtocol"),
-            row => row.ProtocolText,
-            new GridLength(88));
+        AddColumn(Strings.Get("LogCategory"), row => row.CategoryText, new GridLength(108));
+        AddColumn(Strings.Get("LogResult"), row => row.ResultText, new GridLength(90));
+        _table.CornerRadius = default;
+        _table.FontSize = 11;
+        _table.AddHandler(PointerPressedEvent, OnRowPressed, RoutingStrategies.Tunnel);
 
         _retry = new Arc.Button
         {
@@ -179,19 +157,101 @@ public sealed class EventLogView : UserControl, IDisposable
             Panel.BackgroundProperty,
             new DynamicResourceExtension("Canvas"));
 
-        _body = new Grid { Children = { _table, _errorPanel } };
-
-        var root = new Grid
-        {
-            Margin = new Thickness(20, 16, 20, 14),
-            RowDefinitions = new RowDefinitions("Auto,*"),
-            RowSpacing = 12,
-            Children = { _header, _body },
-        };
-        Grid.SetRow(_body, 1);
-        AutomationProperties.SetName(this, Strings.Get("EventLogTitle"));
-        Content = root;
+        LogBody.Children.Add(_table);
+        LogBody.Children.Add(_errorPanel);
         DataContextChanged += OnDataContextChanged;
+    }
+
+    private void OnRowPressed(object? sender, PointerPressedEventArgs args)
+    {
+        if (_viewModel is not null && args.GetCurrentPoint(_table).Properties.IsLeftButtonPressed &&
+            TableHit.Find<EventLogRow>(args.Source, _table) is { } row)
+        {
+            _viewModel.SelectedRow = row;
+        }
+    }
+
+    private void OnRelated(object? sender, RoutedEventArgs args)
+    {
+        if (sender is Control { DataContext: EventLogRow row } && _viewModel is not null)
+        {
+            _viewModel.FilterIndex = 0;
+            _viewModel.SelectedRow = row;
+        }
+    }
+
+    private async void OnClearFilter(object? sender, RoutedEventArgs args)
+    {
+        if (_viewModel is not null)
+        {
+            _viewModel.FilterIndex = 0;
+            await UpdateSearchAsync(null);
+            await UpdateRangeAsync(null);
+        }
+    }
+
+    private async void OnOpenHost(object? sender, RoutedEventArgs args)
+    {
+        if (_viewModel?.SelectedRow?.Entry.HostId is { } hostId &&
+            TopLevel.GetTopLevel(this)?.DataContext is WorkspaceViewModel workspace)
+        {
+            await workspace.OpenHostFromLauncherAsync(hostId);
+        }
+    }
+
+    private async void OnCopy(object? sender, RoutedEventArgs args)
+    {
+        if (_viewModel?.SelectedRow is not { } row)
+        {
+            return;
+        }
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard
+                ?? throw new InvalidOperationException(Strings.Get("HostCopyUnavailable"));
+            await clipboard.SetTextAsync(row.RawRecord);
+            LogFeedback.Text = Strings.Get("DockerCopied");
+        }
+        catch (Exception exception)
+        {
+            LogFeedback.Text = $"{Strings.Get("DockerCopyFailed")} {exception.Message}";
+        }
+    }
+
+    private async void OnExport(object? sender, RoutedEventArgs args)
+    {
+        if (TopLevel.GetTopLevel(this) is not { } window || _viewModel?.VisibleRows is not { Count: > 0 } rows)
+        {
+            return;
+        }
+        try
+        {
+            using var file = await window.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = Strings.Get("LogExport"),
+                SuggestedFileName = $"Remote-{DateTime.Now:yyyyMMdd-HHmmss}.log"
+            });
+            if (file is null)
+            {
+                return;
+            }
+            await using var stream = await file.OpenWriteAsync();
+            if (stream.CanSeek)
+            {
+                stream.SetLength(0);
+            }
+            await using var writer = new StreamWriter(stream);
+            foreach (var row in rows)
+            {
+                await writer.WriteLineAsync(row.RawRecord);
+                await writer.WriteLineAsync();
+            }
+            LogFeedback.Text = file.Name;
+        }
+        catch (Exception exception)
+        {
+            LogFeedback.Text = $"{Strings.Get("LogExportError")} {exception.Message}";
+        }
     }
 
     public EventLogViewModel? ViewModel => _viewModel;
@@ -211,7 +271,6 @@ public sealed class EventLogView : UserControl, IDisposable
 
     private void ApplyLocalization()
     {
-        _title.Text = Strings.Get("EventLogTitle");
         AutomationProperties.SetName(this, Strings.Get("EventLogTitle"));
 
         _dates.Label = Strings.Get("EventLogDateRange");
@@ -253,7 +312,8 @@ public sealed class EventLogView : UserControl, IDisposable
             "EventLogColumnTime",
             "EventLogColumnEvent",
             "EventLogColumnHost",
-            "EventLogColumnProtocol",
+            "LogCategory",
+            "LogResult",
         };
         for (var index = 0;
              index < _table.Columns.Count && index < columnKeys.Length;
@@ -272,8 +332,15 @@ public sealed class EventLogView : UserControl, IDisposable
     {
         if (_viewModel is not null)
         {
-            _table.ItemsSource = _viewModel.Rows.ToArray();
+            _table.ItemsSource = _viewModel.VisibleRows.ToArray();
+            UpdateSelection();
         }
+    }
+
+    private void UpdateSelection()
+    {
+        _table.SelectedItems = _viewModel?.SelectedRow is { } selected ? new[] { selected } : null;
+        LogFeedback.Text = _viewModel?.RecordCount;
     }
 
     private void AddColumn(
@@ -353,8 +420,11 @@ public sealed class EventLogView : UserControl, IDisposable
 
         switch (e.PropertyName)
         {
-            case nameof(EventLogViewModel.Rows):
-                _table.ItemsSource = _viewModel?.Rows;
+            case nameof(EventLogViewModel.VisibleRows):
+                RefreshRows();
+                break;
+            case nameof(EventLogViewModel.SelectedRow):
+                UpdateSelection();
                 break;
             case nameof(EventLogViewModel.IsLoading):
                 _table.IsLoading = _viewModel?.IsLoading == true;
@@ -386,7 +456,7 @@ public sealed class EventLogView : UserControl, IDisposable
             return;
         }
 
-        _table.ItemsSource = _viewModel.Rows;
+        RefreshRows();
         _table.IsLoading = _viewModel.IsLoading;
         _errorPanel.IsVisible = _viewModel.HasLoadError;
         _retry.IsEnabled = _viewModel.RetryCommand.CanExecute(null);

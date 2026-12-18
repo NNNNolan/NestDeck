@@ -50,6 +50,29 @@ public sealed class DockerContainerRow : LocalizedObservableObject
 
     public bool IsRunning => _isRunning;
 
+    public DockerUsage? Usage
+    {
+        get;
+        internal set
+        {
+            if (SetProperty(ref field, value))
+            {
+                OnPropertyChanged(nameof(CpuText));
+                OnPropertyChanged(nameof(MemoryText));
+                OnPropertyChanged(nameof(MemoryLimit));
+                OnPropertyChanged(nameof(MemoryPercent));
+            }
+        }
+    }
+
+    public string CpuText => Usage is null ? "—" : $"{Usage.CpuPercent:0.##}%";
+    public string MemoryText => Usage is null ? "—" : FormatMemory(Usage.MemoryMiB);
+    public string MemoryLimit => Usage is { LimitMiB: > 0 } ? FormatMemory(Usage.LimitMiB) : "—";
+    public double MemoryPercent => Usage is { LimitMiB: > 0 } ? 100 * Usage.MemoryMiB / Usage.LimitMiB : 0;
+
+    internal static string FormatMemory(double mib) =>
+        mib >= 1024 ? $"{mib / 1024:0.##} GiB" : $"{mib:0.##} MiB";
+
     public DockerContainerDisplayState DisplayState =>
         (State ?? string.Empty).Trim()
         .ToLowerInvariant() switch
@@ -122,6 +145,7 @@ public sealed class DockerContainerRow : LocalizedObservableObject
                 nameof(container));
         }
 
+        Usage = null;
         var nameChanged = !string.Equals(
             _name,
             container.Name,

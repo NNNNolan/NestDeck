@@ -11,7 +11,7 @@
               Size="Large"
               ShowCloseButton="False"
               BackdropBlur="0"
-              ScrimBrush="#36112132"
+              ScrimBrush="{DynamicResource HostVeil}"
               Opened="OnHostImportOpened"
               Closing="OnHostImportClosing"
               Closed="OnHostImportClosed">
@@ -187,7 +187,7 @@
                           IsEnabled="{Binding CanSelectRows}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="imports:HostImportRowViewModel">
-                  <arc:GlassCard Margin="0,0,0,8"
+                  <Border Margin="0,0,0,8"
                                  Padding="12,10"
                                  AutomationProperties.Name="{Binding Name}">
                     <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto"
@@ -297,7 +297,7 @@
                         </StackPanel>
                       </Border>
                     </Grid>
-                  </arc:GlassCard>
+                  </Border>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
@@ -423,7 +423,7 @@
       </arc:ScrollArea>
 
       <Border IsVisible="{Binding IsBusy}"
-              Background="{DynamicResource ImportGlass}"
+              Background="{DynamicResource Surface}"
               BorderBrush="{DynamicResource Line}"
               BorderThickness="1"
               CornerRadius="10"

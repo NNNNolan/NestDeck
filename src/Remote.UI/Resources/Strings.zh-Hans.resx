@@ -51,7 +51,10 @@
   <data name="AssistantArchivedNotice" xml:space="preserve"><value>此对话为只读归档</value></data>
   <data name="AssistantWelcome" xml:space="preserve"><value>可以帮你做什么？</value></data>
   <data name="AssistantMessagePlaceholder" xml:space="preserve"><value>询问 AI 助手</value></data>
-  <data name="AssistantApprovalPending" xml:space="preserve"><value>待确认</value></data>
+  <data name="AssistantSessionPlaceholder" xml:space="preserve"><value>询问当前会话</value></data>
+  <data name="AssistantApprovalPending" xml:space="preserve"><value>需要确认后运行</value></data>
+  <data name="AssistantHistoryCount" xml:space="preserve"><value>{0} 个{1}</value></data>
+  <data name="AssistantCurrent" xml:space="preserve"><value>当前</value></data>
   <data name="AssistantAttachImage" xml:space="preserve"><value>添加图片</value></data>
   <data name="AssistantImagePrompt" xml:space="preserve"><value>请分析这张图片。</value></data>
   <data name="AssistantImageUnavailable" xml:space="preserve"><value>请选择一张可读取的 PNG 或 JPEG 图片，最大 4 MiB。</value></data>
@@ -120,6 +123,9 @@
   <data name="AssistantSshToolsUnsupported" xml:space="preserve"><value>仅对话。当前模型不支持操作提案。</value></data>
   <data name="AssistantSshResultUptime" xml:space="preserve"><value>运行时长 {0:F0} 秒</value></data>
   <data name="AssistantSshResultLoad" xml:space="preserve"><value>一分钟平均负载 {0:F2}</value></data>
+  <data name="AssistantLoadAverage" xml:space="preserve"><value>1 分钟负载</value></data>
+  <data name="AssistantProcessors" xml:space="preserve"><value>逻辑处理器</value></data>
+  <data name="AssistantCommandRequest" xml:space="preserve"><value>请求执行命令</value></data>
   <data name="AssistantSshResultCpu" xml:space="preserve"><value>逻辑处理器 {0}</value></data>
   <data name="AssistantSshResultMemory" xml:space="preserve"><value>已用内存 {0} / {1} 字节</value></data>
   <data name="AssistantSshResultDisk" xml:space="preserve"><value>磁盘已用 {0} / {1} 字节</value></data>
@@ -244,7 +250,6 @@
 <data name="SettingsLogRetentionDays" xml:space="preserve"><value>日志保留天数</value></data>
 <data name="SettingsLogRetentionUnit" xml:space="preserve"><value>天</value></data>
 <data name="SettingsLogRetentionCleanupFailed" xml:space="preserve"><value>无法清理超过保留天数的日志。</value></data>
-  <data name="SettingsTransparency" xml:space="preserve"><value>整体透明度</value></data>
   <data name="SettingsUiFont" xml:space="preserve"><value>界面字体</value></data>
   <data name="SettingsUiFontSize" xml:space="preserve"><value>界面字号</value></data>
   <data name="SettingsTerminalFont" xml:space="preserve"><value>终端等宽字体</value></data>
@@ -252,8 +257,6 @@
   <data name="SettingsUiFontPreview" xml:space="preserve"><value>远程桌面 Remote desktop 0123456789</value></data>
   <data name="SettingsFontDefault" xml:space="preserve"><value>系统默认（{0}）</value></data>
   <data name="SettingsFontMissing" xml:space="preserve"><value>字体 {0} 不可用，当前使用 {1}。</value></data>
-  <data name="SettingsTransparencyUnavailable" xml:space="preserve"><value>透明效果不可用</value></data>
-  <data name="SettingsTransparencyFallback" xml:space="preserve"><value>当前系统无法合成透明窗口。已保存的偏好会保留，界面使用不透明背景。</value></data>
   <data name="SettingsStartup" xml:space="preserve"><value>启动与外观</value></data>
   <data name="SettingsShortcut" xml:space="preserve"><value>快速启动搜索快捷键</value></data>
   <data name="SettingsShortcutReset" xml:space="preserve"><value>恢复默认</value></data>
@@ -1009,7 +1012,7 @@
   <data name="SftpUploadSkipped" xml:space="preserve"><value>已跳过 {0} 项</value></data>
   <data name="SftpUploadSymbolicLinks" xml:space="preserve"><value>已跳过 {0} 个符号链接</value></data>
   <data name="SftpUploadUnsupported" xml:space="preserve"><value>已跳过 {0} 个不支持的项目</value></data>
-  <data name="EventLogTitle" xml:space="preserve"><value>日志</value></data>
+  <data name="EventLogTitle" xml:space="preserve"><value>活动日志</value></data>
   <data name="EventLogTable" xml:space="preserve"><value>事件日志</value></data>
   <data name="EventLogSearchLabel" xml:space="preserve"><value>搜索日志</value></data>
   <data name="EventLogSearchPlaceholder" xml:space="preserve"><value>搜索事件、主机或协议</value></data>
@@ -1198,6 +1201,14 @@
   <data name="AiSshInlineCompletionUnavailable" xml:space="preserve"><value>AI 灰字补全暂不可用</value></data>
   <data name="AiSshInlineCompletionRateLimited" xml:space="preserve"><value>AI 灰字补全达到速率限制</value></data>
   <data name="AiSshInlineCompletionAuthentication" xml:space="preserve"><value>AI 灰字补全鉴权失败</value></data>
+  <data name="SshSuggestTitle" xml:space="preserve"><value>命令提示</value></data>
+  <data name="SshSuggestSelect" xml:space="preserve"><value>选择</value></data>
+  <data name="SshSuggestComplete" xml:space="preserve"><value>补全</value></data>
+  <data name="AiInlineQuote" xml:space="preserve"><value>引用 {0} 行日志</value></data>
+  <data name="AiInlineFollow" xml:space="preserve"><value>继续追问</value></data>
+  <data name="AiInlineLogs" xml:space="preserve"><value>相关日志</value></data>
+  <data name="AiInlineDiagnose" xml:space="preserve"><value>生成排查命令</value></data>
+  <data name="AiInlineTime" xml:space="preserve"><value>定位时间窗口</value></data>
   <data name="AiSshInlineTaskGenerate" xml:space="preserve"><value>生成命令</value></data>
   <data name="AiSshInlineTaskPlaceholder" xml:space="preserve"><value>描述你想完成的操作</value></data>
   <data name="AiSshInlineTaskSubmit" xml:space="preserve"><value>生成</value></data>
@@ -1279,4 +1290,64 @@
   <data name="VncSendCtrlAltDelete" xml:space="preserve"><value>发送 Ctrl+Alt+Del</value></data>
   <data name="VncShared" xml:space="preserve"><value>允许共享会话</value></data>
   <data name="VncTextClipboard" xml:space="preserve"><value>文本剪贴板</value></data>
+  <data name="InspectorTitle" xml:space="preserve"><value>选中主机</value></data>
+  <data name="HostConnectionInfo" xml:space="preserve"><value>连接信息</value></data>
+  <data name="HostActivity" xml:space="preserve"><value>最近活动</value></data>
+  <data name="HostReady" xml:space="preserve"><value>可连接</value></data>
+  <data name="HostState" xml:space="preserve"><value>状态</value></data>
+  <data name="CopyHostAddress" xml:space="preserve"><value>复制地址</value></data>
+  <data name="HostConnectionSummary" xml:space="preserve"><value>{0} 个已连接    {1} 台已置顶</value></data>
+  <data name="ImportAction" xml:space="preserve"><value>导入</value></data>
+  <data name="NoHostActivity" xml:space="preserve"><value>暂无连接记录</value></data>
+  <data name="HostLastConnection" xml:space="preserve"><value>最近连接</value></data>
+  <data name="HostCopyUnavailable" xml:space="preserve"><value>剪贴板不可用</value></data>
+  <data name="WorkspaceReady" xml:space="preserve"><value>工作区已就绪</value></data>
+  <data name="ToggleTheme" xml:space="preserve"><value>切换主题</value></data>
+  <data name="RdpShortcutFailed" xml:space="preserve"><value>组合键发送失败</value></data>
+  <data name="FileKindColumn" xml:space="preserve"><value>类型</value></data>
+  <data name="LogCategory" xml:space="preserve"><value>分类</value></data>
+  <data name="LogResult" xml:space="preserve"><value>结果</value></data>
+  <data name="LogFiles" xml:space="preserve"><value>文件</value></data>
+  <data name="LogSecurity" xml:space="preserve"><value>安全</value></data>
+  <data name="LogSystem" xml:space="preserve"><value>系统</value></data>
+  <data name="LogDetail" xml:space="preserve"><value>事件详情</value></data>
+  <data name="LogRaw" xml:space="preserve"><value>原始记录</value></data>
+  <data name="LogRelated" xml:space="preserve"><value>同一主机</value></data>
+  <data name="LogCopy" xml:space="preserve"><value>复制记录</value></data>
+  <data name="LogOpen" xml:space="preserve"><value>打开会话</value></data>
+  <data name="LogExport" xml:space="preserve"><value>导出</value></data>
+  <data name="LogExportError" xml:space="preserve"><value>导出日志失败</value></data>
+  <data name="LogCount" xml:space="preserve"><value>{0} 条记录</value></data>
+  <data name="SettingsFollowTheme" xml:space="preserve"><value>跟随系统主题</value></data>
+  <data name="SettingsAccent" xml:space="preserve"><value>强调色</value></data>
+  <data name="SettingsCobalt" xml:space="preserve"><value>钴蓝</value></data>
+  <data name="SettingsCorner" xml:space="preserve"><value>界面圆角</value></data>
+  <data name="SettingsSmall" xml:space="preserve"><value>小</value></data>
+  <data name="SettingsMedium" xml:space="preserve"><value>中</value></data>
+  <data name="SettingsLarge" xml:space="preserve"><value>大</value></data>
+  <data name="SettingsDensity" xml:space="preserve"><value>界面密度</value></data>
+  <data name="SettingsStandard" xml:space="preserve"><value>标准</value></data>
+  <data name="SettingsCompact" xml:space="preserve"><value>紧凑</value></data>
+  <data name="SettingsDefaultProtocol" xml:space="preserve"><value>默认协议</value></data>
+  <data name="SettingsTerminal" xml:space="preserve"><value>终端</value></data>
+  <data name="SettingsFiles" xml:space="preserve"><value>文件与传输</value></data>
+  <data name="SettingsInitialDirectory" xml:space="preserve"><value>本地起始目录</value></data>
+  <data name="SettingsAbsolutePath" xml:space="preserve"><value>绝对路径</value></data>
+  <data name="SettingsKeys" xml:space="preserve"><value>快捷键</value></data>
+  <data name="SettingsCurrent" xml:space="preserve"><value>当前配置</value></data>
+  <data name="SettingsSource" xml:space="preserve"><value>配置来源</value></data>
+  <data name="SettingsChanges" xml:space="preserve"><value>保存更改</value></data>
+  <data name="SettingsSave" xml:space="preserve"><value>保存设置</value></data>
+  <data name="SettingsRevert" xml:space="preserve"><value>还原更改</value></data>
+  <data name="DockerResourceEmpty" xml:space="preserve"><value>暂无资源</value></data>
+  <data name="DockerVolumes" xml:space="preserve"><value>卷</value></data>
+  <data name="DockerNetworks" xml:space="preserve"><value>网络</value></data>
+  <data name="DockerCpu" xml:space="preserve"><value>CPU 使用</value></data>
+  <data name="DockerMemory" xml:space="preserve"><value>内存占用</value></data>
+  <data name="DockerLimit" xml:space="preserve"><value>上限</value></data>
+  <data name="WorkspaceTools" xml:space="preserve"><value>工具窗口</value></data>
+  <data name="WorkspaceCommon" xml:space="preserve"><value>常用工具</value></data>
+  <data name="DockerOpen" xml:space="preserve"><value>打开容器窗口</value></data>
+  <data name="DockerConnect" xml:space="preserve"><value>连接 SSH 主机</value></data>
+  <data name="RemoteDesktopTool" xml:space="preserve"><value>RDP 桌面</value></data>
 </root>

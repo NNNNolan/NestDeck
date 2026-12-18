@@ -302,6 +302,7 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
             CloseHostSessionsForDeleteAsync,
             importService,
             HasConnectedSession);
+        ApplyConnectionDefaults();
         HostLibrary.QuickLauncherRequested += OnQuickLauncherRequested;
         ShowHostsCommand = new RelayCommand(ShowHosts);
         ShowSftpCommand = new AsyncRelayCommand(
@@ -322,6 +323,77 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
 
     public event EventHandler? AiSettingsRequested;
 
+    public string VersionLabel => $"Remote {Platform.ApplicationInfo.Version}";
+
+    protected override void RefreshLocalizedProperties()
+    {
+        OnPropertyChanged(nameof(LanguageName));
+    }
+
+    public string LanguageName => SupportedLanguages.MatchSystemLanguage(Strings.Culture.Name).NativeName;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsHostLibraryVisible))]
+    private bool _isToolsVisible;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasToolSession))]
+    private SshSessionTabViewModel? _toolSession;
+
+    public bool HasToolSession => ToolSession is not null;
+
+    [RelayCommand]
+    private async Task ShowToolsAsync()
+    {
+        if (IsToolsVisible)
+        {
+            ShowHosts();
+            return;
+        }
+
+        var session = Sessions.Where(item => item.IsConnected && item.CanOpenDocker)
+            .MaxBy(item => _sessionUseOrder.GetValueOrDefault(item));
+        Interlocked.Increment(ref _navigationVersion);
+        LeaveSettings();
+        LeaveSftp();
+        LeaveLogs();
+        SelectedTab = null;
+        IsToolsVisible = true;
+        ToolSession = session;
+        if (session is not null)
+        {
+            session.Docker.PageIndex = 0;
+            await session.Docker.OpenWindowAsync();
+        }
+    }
+
+    private void LeaveTools()
+    {
+        if (!IsToolsVisible)
+        {
+            return;
+        }
+
+        ToolSession?.Docker.CloseWindow();
+        ToolSession = null;
+        IsToolsVisible = false;
+    }
+
+    [RelayCommand]
+    private void ShowProtocolHosts(int protocolIndex)
+    {
+        ShowHosts();
+        HostLibrary.ClearFiltersCommand.Execute(null);
+        HostLibrary.ProtocolIndex = protocolIndex;
+    }
+
+    [RelayCommand]
+    private void CreateToolHost()
+    {
+        ShowHosts();
+        HostLibrary.NewHostCommand.Execute(null);
+    }
+
     public HostLibraryViewModel HostLibrary { get; }
 
     public QuickLauncherViewModel QuickLauncher { get; }
@@ -337,6 +409,8 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
     public EventLogViewModel? EventLog { get; }
 
     public AppearanceSettingsViewModel? Appearance => _appearanceSettings;
+
+    public bool HasAppearance => Appearance is not null;
 
     internal PublicDescriptionTranslationService? PublicTranslations { get; init; }
 
@@ -440,6 +514,7 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
 
     public bool IsHostLibraryVisible =>
         SelectedTab is null &&
+        !IsToolsVisible &&
         !IsSftpVisible &&
         !IsLogsVisible &&
         !IsSettingsVisible;
@@ -792,6 +867,10 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
 
         session.CloseRequested -= OnSessionCloseRequested;
         session.PropertyChanged -= OnSessionStatusChanged;
+        if (ReferenceEquals(session, ToolSession))
+        {
+            ToolSession = null;
+        }
         _tabs.RemoveAt(currentIndex);
         ScheduleMemoryRelease();
         HostLibrary.NotifySessionChanged(session.Host.Id);
@@ -1029,6 +1108,7 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         {
             _sessionUseOrder[newValue] = ++_sessionUseSequence;
             Interlocked.Increment(ref _navigationVersion);
+            LeaveTools();
             LeaveSettings();
             LeaveSftp();
             IsSftpVisible = false;
@@ -1041,6 +1121,7 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
     private void ShowHosts()
     {
         Interlocked.Increment(ref _navigationVersion);
+        LeaveTools();
         LeaveSettings();
         LeaveSftp();
         LeaveLogs();
@@ -1057,6 +1138,7 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         }
 
         Interlocked.Increment(ref _navigationVersion);
+        LeaveTools();
         LeaveSftp();
         LeaveLogs();
         IsSftpVisible = false;
@@ -1114,6 +1196,7 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
             return false;
         }
 
+        LeaveTools();
         LeaveLogs();
         LeaveSettings();
         IsSftpVisible = true;
@@ -1172,6 +1255,7 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
 
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         Interlocked.Increment(ref _navigationVersion);
+        LeaveTools();
         LeaveSettings();
         LeaveSftp();
         IsSftpVisible = false;
@@ -1300,8 +1384,23 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         }
     }
 
+    private void ApplyConnectionDefaults()
+    {
+        if (_appearanceSettings?.SavedPreferences is not { } preferences)
+        {
+            return;
+        }
+
+        HostLibrary.DefaultProtocolIndex = preferences.DefaultProtocolIndex;
+        if (SftpBrowser is not null)
+        {
+            SftpBrowser.InitialLocalDirectory = preferences.InitialLocalDirectory;
+        }
+    }
+
     private void OnAppearanceSaved(object? sender, EventArgs e)
     {
+        ApplyConnectionDefaults();
         var theme = _appearanceSettings?.SavedSshPromptTheme ??
             AppearancePreferences.NativePromptTheme;
         foreach (var session in _tabs.OfType<SshSessionTabViewModel>())

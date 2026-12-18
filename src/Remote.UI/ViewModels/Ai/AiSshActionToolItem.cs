@@ -1,6 +1,7 @@
 using Avalonia;
 using CommunityToolkit.Mvvm.Input;
 using Remote.UI.Resources;
+using Remote.UI.ViewModels.Sessions;
 using Arc = TKCode.Arc;
 
 namespace Remote.UI.ViewModels.Ai;
@@ -16,6 +17,7 @@ public sealed class AiSshActionToolItem : Arc.AiChatTool
     private string _impactText = string.Empty;
     private string _statusText = string.Empty;
     private string _resultText = string.Empty;
+    private AiServerMetrics? _metrics;
     private bool _isPending;
     private bool _isRunning;
     private bool _hasTimeout;
@@ -121,6 +123,11 @@ public sealed class AiSshActionToolItem : Arc.AiChatTool
         AvaloniaProperty.RegisterDirect<AiSshActionToolItem, bool>(
             nameof(HasPurpose),
             static item => item.HasPurpose);
+
+    public static readonly DirectProperty<AiSshActionToolItem, AiServerMetrics?> MetricsProperty =
+        AvaloniaProperty.RegisterDirect<AiSshActionToolItem, AiServerMetrics?>(
+            nameof(Metrics),
+            static item => item.Metrics);
 
     public static readonly DirectProperty<AiSshActionToolItem, bool> HasResultProperty =
         AvaloniaProperty.RegisterDirect<AiSshActionToolItem, bool>(
@@ -229,6 +236,12 @@ public sealed class AiSshActionToolItem : Arc.AiChatTool
         private set => SetAndRaise(HasPurposeProperty, ref _hasPurpose, value);
     }
 
+    public AiServerMetrics? Metrics
+    {
+        get => _metrics;
+        private set => SetAndRaise(MetricsProperty, ref _metrics, value);
+    }
+
     public bool HasResult
     {
         get => _hasResult;
@@ -268,6 +281,7 @@ public sealed class AiSshActionToolItem : Arc.AiChatTool
         ImpactText = activity.Impact;
         StatusText = activity.Summary;
         ResultText = activity.Output ?? string.Empty;
+        Metrics = activity.Metrics;
         IsPending =
             activity.Status == AiSshActionActivityStatus.Pending &&
             activity.CanApprove;

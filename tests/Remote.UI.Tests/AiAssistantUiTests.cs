@@ -134,17 +134,8 @@ public sealed class AiAssistantUiTests
                 wasHostLibraryVisible,
                 context.ViewModel.IsHostLibraryVisible);
             Assert.AreSame(selectedTab, context.ViewModel.SelectedTab);
-            var glassCard = FindNamed<Arc.GlassCard>(
-                context.AssistantView,
-                "AssistantGlassCard");
-            Assert.IsFalse(glassCard.IsHitTestVisible);
-            Assert.AreEqual(new CornerRadius(0), glassCard.CornerRadius);
-            var blurRadiusKey = Arc.DesignTokens.GlassPaneTokens.Key(
-                Arc.DesignTokens.GlassPaneTokenKind.BlurRadius);
-            Assert.AreEqual(
-                32d,
-                context.AssistantView.Resources[blurRadiusKey]);
-            Assert.AreEqual(4, Grid.GetRowSpan(glassCard));
+            var surface = (Grid)context.AssistantView.Content!;
+            Assert.IsTrue(surface.Background is Avalonia.Media.ISolidColorBrush { Color.A: 255 });
             var nativeChat = FindNamed<Arc.AiChat>(context.AssistantView, "Chat");
             await WaitUntilAsync(
                 () => nativeChat.GetVisualDescendants().OfType<Control>()
@@ -421,6 +412,14 @@ public sealed class AiAssistantUiTests
                 context.ViewModel.Assistant.StatusKind);
             Assert.AreEqual("next draft", context.ViewModel.Assistant.Draft);
             Assert.AreEqual("next draft", composer.Text);
+
+            context.ViewModel.Assistant.OpenHistoryCommand.Execute(null);
+            var history = FindNamed<Arc.Table>(context.AssistantView, "HistoryTable");
+            await WaitUntilAsync(() => HasText(history, Strings.Get("AssistantCurrent")),
+                "The active conversation was not marked in history.");
+            Assert.IsFalse(history.GetVisualDescendants().OfType<CheckBox>().Any());
+            CaptureScreenshot(context.Window, ScreenshotDirectory, "assistant-history-current.png",
+                context.Window.ClientSize.Width, context.Window.ClientSize.Height);
         });
     }
 

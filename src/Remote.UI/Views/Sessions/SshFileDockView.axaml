@@ -8,7 +8,7 @@
              x:DataType="vm:SshFileDockViewModel"
              ClipToBounds="True">
   <Grid RowDefinitions="Auto,Auto,*"
-        Background="{DynamicResource FileGlass}">
+        Background="{DynamicResource Surface}">
     <Grid ColumnDefinitions="Auto,*,Auto"
           ColumnSpacing="4"
           Margin="7,2">
@@ -245,7 +245,7 @@
             Padding="12,9"
             HorizontalAlignment="Right"
             VerticalAlignment="Top"
-            Background="{DynamicResource ImportGlass}"
+            Background="{DynamicResource Surface}"
             BorderBrush="{DynamicResource Hairline}"
             BorderThickness="1"
             CornerRadius="8">

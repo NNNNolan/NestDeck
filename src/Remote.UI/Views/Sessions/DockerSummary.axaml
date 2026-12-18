@@ -1,0 +1,33 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:res="using:Remote.UI.Resources"
+             xmlns:vm="using:Remote.UI.ViewModels.Sessions"
+             x:Class="Remote.UI.Views.Sessions.DockerSummary"
+             x:DataType="vm:SshDockerListViewModel">
+  <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="8">
+    <Border Grid.Column="0" CornerRadius="9" BorderBrush="{DynamicResource Line}" BorderThickness="1" Background="{DynamicResource SurfaceSubtle}" Padding="11,8">
+      <StackPanel Spacing="4">
+        <TextBlock Text="{res:Loc Key=DockerRunning}" Foreground="{DynamicResource Muted}" FontSize="{DynamicResource UiFontSize11}" />
+        <TextBlock Text="{Binding RunningCount}" FontWeight="SemiBold" FontSize="{DynamicResource UiFontSize16}" />
+      </StackPanel>
+    </Border>
+    <Border Grid.Column="1" CornerRadius="9" BorderBrush="{DynamicResource Line}" BorderThickness="1" Background="{DynamicResource SurfaceSubtle}" Padding="11,8">
+      <StackPanel Spacing="4">
+        <TextBlock Text="{res:Loc Key=DockerStopped}" Foreground="{DynamicResource Muted}" FontSize="{DynamicResource UiFontSize11}" />
+        <TextBlock Text="{Binding StoppedCount}" FontWeight="SemiBold" FontSize="{DynamicResource UiFontSize16}" />
+      </StackPanel>
+    </Border>
+    <Border Grid.Column="2" CornerRadius="9" BorderBrush="{DynamicResource Line}" BorderThickness="1" Background="{DynamicResource SurfaceSubtle}" Padding="11,8">
+      <StackPanel Spacing="4">
+        <TextBlock Text="{res:Loc Key=DockerCpu}" Foreground="{DynamicResource Muted}" FontSize="{DynamicResource UiFontSize11}" />
+        <TextBlock Text="{Binding CpuText}" FontWeight="SemiBold" FontSize="{DynamicResource UiFontSize16}" />
+      </StackPanel>
+    </Border>
+    <Border Grid.Column="3" CornerRadius="9" BorderBrush="{DynamicResource Line}" BorderThickness="1" Background="{DynamicResource SurfaceSubtle}" Padding="11,8">
+      <StackPanel Spacing="4">
+        <TextBlock Text="{res:Loc Key=DockerMemory}" Foreground="{DynamicResource Muted}" FontSize="{DynamicResource UiFontSize11}" />
+        <TextBlock Text="{Binding MemoryText}" FontWeight="SemiBold" FontSize="{DynamicResource UiFontSize16}" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

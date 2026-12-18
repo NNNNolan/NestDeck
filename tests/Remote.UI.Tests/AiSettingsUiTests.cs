@@ -86,11 +86,11 @@ public sealed class AiSettingsUiTests
             await WaitUntilAsync(
                 () => disabledPage.GetVisualDescendants()
                     .OfType<SettingsPageNavItem>()
-                    .Count() == 3,
+                    .Count() == 8,
                 "The native settings navigation did not render.");
             var disabledNav = disabledPage.GetVisualDescendants()
                 .OfType<SettingsPageNavItem>()
-                .ElementAt(1);
+                .ElementAt(6);
 
             Assert.IsFalse(disabledAi.IsEnabled);
             Assert.IsNotNull(disabledNav);
@@ -118,17 +118,14 @@ public sealed class AiSettingsUiTests
             await WaitUntilAsync(
                 () => page.GetVisualDescendants()
                     .OfType<SettingsPageNavItem>()
-                    .Count() == 3,
+                    .Count() == 8,
                 "The native settings navigation did not render.");
             var aiNav = page.GetVisualDescendants()
                 .OfType<SettingsPageNavItem>()
-                .ElementAt(1);
+                .ElementAt(6);
             var themeChoices = FindNamed<RadioCards>(
                 window,
                 "ThemeChoices");
-            var transparency = FindNamed<TKCode.Arc.Slider>(
-                window,
-                "TransparencySlider");
             var languageChoices = FindNamed<RadioCards>(
                 window,
                 "LanguageChoices");
@@ -137,9 +134,6 @@ public sealed class AiSettingsUiTests
             Assert.IsTrue(aiNav.IsEnabled);
             Assert.IsTrue(
                 VerticalPosition(themeChoices, window) <
-                VerticalPosition(transparency, window));
-            Assert.IsTrue(
-                VerticalPosition(transparency, window) <
                 VerticalPosition(languageChoices, window));
             Assert.AreEqual("appearance", page.SelectedValue);
             Assert.IsFalse(ai.IsLoaded);
@@ -671,15 +665,7 @@ public sealed class AiSettingsUiTests
                 var settingsView = window.GetVisualDescendants()
                     .OfType<SettingsView>()
                     .Single(view => view.IsEffectivelyVisible);
-                var settingsGlass = settingsView.FindControl<GlassCard>(
-                        "SettingsGlassPane") ??
-                    throw new InvalidOperationException(
-                        "The settings glass card was not found.");
-                Assert.AreEqual(
-                    24d,
-                    settingsGlass.Resources[
-                        DesignTokens.GlassPaneTokens.Key(
-                            DesignTokens.GlassPaneTokenKind.BlurRadius)]);
+                Assert.IsTrue(((Grid)settingsView.Content!).Background is Avalonia.Media.ISolidColorBrush { Color.A: 255 });
                 SelectSection(page, "ai");
                 await WaitUntilAsync(
                     () => ai.IsLoaded,

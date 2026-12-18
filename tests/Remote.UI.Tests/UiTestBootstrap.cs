@@ -32,7 +32,6 @@ public static class TestAppBuilder
                 .UseArcMarkdown()
                 .UseArcBlocks(blocks => blocks.UseSettings())
                 .UseArcBlocksAi(ai => ai.UseAiChat())
-                .UseArcSpecial(special => special.UseGlass())
                 .WithTheme(theme => theme.MotionLevel(ArcMotionLevel.Off)));
     }
 }

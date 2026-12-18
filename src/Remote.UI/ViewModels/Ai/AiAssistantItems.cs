@@ -63,17 +63,21 @@ public sealed class AiChatMessageViewModel : LocalizedObservableObject
         AiRole role,
         string text,
         bool isStreaming = false,
-        Guid? id = null)
+        Guid? id = null,
+        DateTimeOffset? sentAt = null)
     {
         Id = id ?? Guid.NewGuid();
         Role = role;
         _text = text ?? throw new ArgumentNullException(nameof(text));
         IsStreaming = isStreaming;
+        LocalTime = sentAt?.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     public Guid Id { get; }
 
     public AiRole Role { get; }
+
+    public string? LocalTime { get; }
 
     public string Text
     {
@@ -166,6 +170,8 @@ public sealed class AiConversationSummaryViewModel : LocalizedObservableObject
 
     public string CurrentLabel => Strings.Get("AssistantHistoryCurrent");
 
+    public string CurrentBadge => Strings.Get("AssistantCurrent");
+
     public string ArchivedLabel => Strings.Get("AssistantArchived");
 
     public string DeleteLabel => Strings.Get("AssistantHistoryDelete");
@@ -190,6 +196,7 @@ public sealed class AiConversationSummaryViewModel : LocalizedObservableObject
     {
         UpdateLocalTime();
         OnPropertyChanged(nameof(CurrentLabel));
+        OnPropertyChanged(nameof(CurrentBadge));
         OnPropertyChanged(nameof(ArchivedLabel));
         OnPropertyChanged(nameof(DeleteLabel));
     }

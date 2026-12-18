@@ -199,18 +199,6 @@ public partial class SshFileDockView : UserControl, IDisposable
             });
         FileTable.Columns.Add(name);
 
-        if (showModified)
-        {
-            var modified = Arc.DataTableColumn.Create<SftpFileItemViewModel>(
-                SftpText.Modified,
-                file => file.ModifiedText,
-                "modified");
-            modified.SortValueSelector = value =>
-                ((SftpFileItemViewModel)value).Entry.LastWriteTimeUtc;
-            modified.Width = new GridLength(120);
-            FileTable.Columns.Add(modified);
-        }
-
         if (showSize)
         {
             var size = Arc.DataTableColumn.Create<SftpFileItemViewModel>(
@@ -231,7 +219,22 @@ public partial class SshFileDockView : UserControl, IDisposable
                 "permissions");
             permissions.Width = new GridLength(124);
             FileTable.Columns.Add(permissions);
+        }
 
+        if (showModified)
+        {
+            var modified = Arc.DataTableColumn.Create<SftpFileItemViewModel>(
+                SftpText.Modified,
+                file => file.ModifiedText,
+                "modified");
+            modified.SortValueSelector = value =>
+                ((SftpFileItemViewModel)value).Entry.LastWriteTimeUtc;
+            modified.Width = new GridLength(120);
+            FileTable.Columns.Add(modified);
+        }
+
+        if (showMetadata)
+        {
             var owner = Arc.DataTableColumn.Create<SftpFileItemViewModel>(
                 SftpText.Owner,
                 file => file.Owner,

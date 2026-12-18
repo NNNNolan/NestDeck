@@ -20,7 +20,7 @@ public sealed record AppearanceFont(string? Name, FontFamily Family)
 internal sealed class AppearanceFonts
 {
     private static readonly string[] PreferredTerminalFonts =
-        ["Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Liberation Mono", "Courier New"];
+        ["Cascadia Code", "Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Liberation Mono", "Courier New"];
     private static readonly Lazy<AppearanceFonts> Catalog = new(() => new(FontManager.Current));
 
     private readonly FontManager _manager;
@@ -30,7 +30,9 @@ internal sealed class AppearanceFonts
     {
         _manager = manager;
         _choices = new(LoadChoices);
-        DefaultUi = manager.DefaultFontFamily;
+        DefaultUi = FindAvailable("Segoe UI Variable Text", terminal: false)
+            ?? FindAvailable("Segoe UI", terminal: false)
+            ?? manager.DefaultFontFamily;
         DefaultTerminal = PreferredTerminalFonts
             .Select(name => FindAvailable(name, terminal: true))
             .FirstOrDefault(font => font is not null)

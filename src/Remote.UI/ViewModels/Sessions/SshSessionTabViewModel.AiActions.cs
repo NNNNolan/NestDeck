@@ -172,7 +172,13 @@ public sealed partial class SshSessionTabViewModel
         }
 
         values.Insert(0, sample.SampledAt.ToString("O", CultureInfo.InvariantCulture));
-        return new(EventStage.Succeeded, string.Join('\n', values));
+        return new(EventStage.Succeeded, string.Join('\n', values),
+            Metrics: new AiServerMetrics(
+                sample.Load.Value?.OneMinute,
+                sample.Cpu.Value?.LogicalProcessorCount,
+                sample.Memory.Value is { TotalBytes: > 0 } usage
+                    ? usage.UsedBytes * 100d / usage.TotalBytes
+                    : null));
     }
 
     private static async Task<SshAiActionOutcome> ReadAiDirectoryAsync(
@@ -365,4 +371,7 @@ internal sealed record SshAiActionOutcome(
     string? Summary = null,
     IReadOnlyList<string>? EntryNames = null,
     bool EntriesTruncated = false,
-    bool TimedOut = false);
+    bool TimedOut = false,
+    AiServerMetrics? Metrics = null);
+
+public sealed record AiServerMetrics(double? Load, int? LogicalProcessors, double? MemoryPercent);

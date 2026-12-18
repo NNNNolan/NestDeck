@@ -17,32 +17,33 @@
                WindowStartupLocation="CenterScreen">
   <arc:ArcWindow.TitleBar>
     <arc:TitleBar x:Name="WorkspaceTitleBar"
-                  Title="{res:Loc Key=AppTitle}"
-                  Height="38"
+                  Title=""
+                  Height="46"
                   CaptionButtons="Auto"
-                  Background="{DynamicResource RailGlass}"
-                  BorderBrush="{DynamicResource GlassEdge}"
+                  Background="{DynamicResource TitleBar}"
+                  BorderBrush="{DynamicResource Line}"
                   BorderThickness="0,0,0,1">
+      <arc:TitleBar.Icon>
+        <arc:Button x:Name="WorkspaceToolsButton" Width="28" Height="28" MinWidth="0" MinHeight="0" Padding="0"
+                    CornerRadius="8" Variant="Primary" Command="{Binding ShowToolsCommand}"
+                    AutomationProperties.Name="{res:Loc Key=WorkspaceTools}" ToolTip.Tip="{res:Loc Key=WorkspaceTools}">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Terminal}" Size="16" Foreground="{DynamicResource AccentInk}"
+                        HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </arc:Button>
+      </arc:TitleBar.Icon>
       <arc:TitleBar.LeftContent>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
         <arc:Button x:Name="HostSidebarToggle" Variant="Ghost" Size="Small" Width="28" Height="28" MinWidth="0" MinHeight="0" Padding="0"
-                    CornerRadius="7" Classes.expanded="{Binding HostLibrary.IsSidebarOpen}"
+                      CornerRadius="7"
                     IsVisible="{Binding IsHostLibraryVisible}"
                     Command="{Binding HostLibrary.ToggleSidebarCommand}"
                     AutomationProperties.Name="{res:Loc Key=HostGroups}" ToolTip.Tip="{res:Loc Key=HostGroups}">
-          <arc:Button.Styles>
-            <Style Selector="arc|Button.expanded">
-              <Setter Property="Margin" Value="137,0,0,0" />
-              <Setter Property="Background" Value="{DynamicResource AccentWash}" />
-              <Setter Property="Foreground" Value="{DynamicResource HostLink}" />
-            </Style>
-          </arc:Button.Styles>
           <arc:ArcGlyph Data="{x:Static arc:ArcIcons.PanelLeft}" Size="16" />
         </arc:Button>
         <arc:Tabs x:Name="SessionTabs"
                   Variant="Card"
                   Background="Transparent"
-                  SelectedItemBackground="{DynamicResource HostSlider}"
+                  SelectedItemBackground="{DynamicResource AccentWash}"
                   SelectedItemForeground="{DynamicResource Ink}"
                   AreTabsClosable="True"
                   IsAddButtonVisible="True"
@@ -78,7 +79,7 @@
                          MaxWidth="220"
                          TextTrimming="CharacterEllipsis"
                          VerticalAlignment="Center" />
-              <Ellipse Width="6" Height="6" Fill="{DynamicResource HostLive}" IsVisible="{Binding IsConnected}" />
+              <Ellipse Width="6" Height="6" Fill="{DynamicResource Success}" IsVisible="{Binding IsConnected}" />
             </StackPanel>
           </DataTemplate>
         </arc:Tabs.ItemTemplate>
@@ -95,16 +96,6 @@
                     Orientation="Horizontal"
                     Spacing="8"
                     VerticalAlignment="Center">
-          <arc:Button Variant="Ghost" Size="Small" Width="28" Height="28" MinWidth="0" Padding="0"
-                      IsVisible="{Binding IsHostLibraryVisible}" Command="{Binding HostLibrary.ShowQuickLauncherCommand}"
-                      AutomationProperties.Name="{res:Loc Key=QuickLauncherTitle}" ToolTip.Tip="{res:Loc Key=QuickLauncherTitle}">
-            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Search}" Size="16" />
-          </arc:Button>
-          <arc:Button Variant="Ghost" Size="Small" Width="28" Height="28" MinWidth="0" MinHeight="0" Padding="0"
-                      IsVisible="{Binding IsHostLibraryVisible}" Command="{Binding ToggleAssistantCommand}"
-                      AutomationProperties.Name="{res:Loc Key=AssistantTitle}" ToolTip.Tip="{res:Loc Key=AssistantTitle}">
-            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Sparkles}" Size="16" />
-          </arc:Button>
           <StackPanel x:Name="TitleActions"
                       Orientation="Horizontal"
                       Spacing="2"
@@ -112,7 +103,7 @@
                       IsVisible="{Binding AreTitleActionsVisible}">
           <StackPanel.Styles>
             <Style Selector="arc|Button.expanded">
-              <Setter Property="Foreground" Value="{DynamicResource HostLink}" />
+              <Setter Property="Foreground" Value="{DynamicResource Accent}" />
               <Setter Property="Background" Value="{DynamicResource AccentWash}" />
             </Style>
           </StackPanel.Styles>
@@ -284,7 +275,10 @@
                              Header="{res:Loc Key=RdpCtrlAltDel}"
                              Icon="{x:Static arc:ArcIcons.Keyboard}"
                              IsEnabled="{Binding SelectedRdpSession.CanSendInput}"
-                             Click="OnRdpCtrlAltDelClick" />
+                             Click="OnRdpShortcutClick" />
+                <arc:MenuEntry x:Name="RdpControlEscapeMenuItem" Header="Ctrl + Esc" Tag="ControlEscape" IsEnabled="{Binding SelectedRdpSession.CanSendInput}" Click="OnRdpShortcutClick" />
+                <arc:MenuEntry x:Name="RdpAltTabMenuItem" Header="Alt + Tab" Tag="AltTab" IsEnabled="{Binding SelectedRdpSession.CanSendInput}" Click="OnRdpShortcutClick" />
+                <arc:MenuEntry x:Name="RdpWindowsLockMenuItem" Header="Windows + L" Tag="WindowsLock" IsEnabled="{Binding SelectedRdpSession.CanSendInput}" Click="OnRdpShortcutClick" />
               <arc:MenuEntry x:Name="RdpSaveClipboardFilesMenuItem"
                              Header="{Binding SelectedRdpSession.RdpSaveFilesHeader}"
                              IsEnabled="{Binding SelectedRdpSession.CanUseRdpSaveFiles}"
@@ -372,44 +366,57 @@
                                         DataContext="{Binding Transfers}" />
           </arc:Popover>
           </StackPanel>
-
+          <arc:Button x:Name="NavAiButton" Variant="Ghost" Size="Small" Width="28" Height="28" Padding="0"
+                      Classes.expanded="{Binding IsAssistantOpen}" Command="{Binding ToggleAssistantCommand}"
+                      AutomationProperties.Name="{res:Loc Key=NavAi}" ToolTip.Tip="{res:Loc Key=NavAi}"
+                      GotFocus="OnNavButtonGotFocus" LostFocus="OnNavButtonLostFocus">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Sparkles}" Size="16" />
+          </arc:Button>
+          <arc:Button Variant="Ghost" Size="Small" Width="28" Height="28" Padding="0" Command="{Binding HostLibrary.ShowQuickLauncherCommand}"
+                      AutomationProperties.Name="{res:Loc Key=QuickLauncherTitle}" ToolTip.Tip="{res:Loc Key=QuickLauncherTitle}">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Search}" Size="16" />
+          </arc:Button>
+          <arc:Button Variant="Ghost" Size="Small" Width="28" Height="28" Padding="0" Click="OnThemeClick" IsVisible="{Binding HasAppearance}"
+                      AutomationProperties.Name="{res:Loc Key=ToggleTheme}" ToolTip.Tip="{res:Loc Key=ToggleTheme}">
+            <Grid>
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Moon}" Size="15" IsVisible="{Binding !Appearance.IsDarkTheme}" />
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Sun}" Size="15" IsVisible="{Binding Appearance.IsDarkTheme}" />
+            </Grid>
+          </arc:Button>
         </StackPanel>
       </arc:TitleBar.RightContent>
     </arc:TitleBar>
   </arc:ArcWindow.TitleBar>
 
-  <Grid x:Name="WorkspaceRoot">
+  <Grid x:Name="WorkspaceRoot" RowDefinitions="*,Auto">
     <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="46" />
+      <ColumnDefinition Width="56" />
       <ColumnDefinition Width="*" />
       <ColumnDefinition Width="Auto" />
     </Grid.ColumnDefinitions>
 
-    <Border Grid.ColumnSpan="3" IsHitTestVisible="False"
-            Background="{DynamicResource GlassGrain}" Opacity="0.15" />
-
     <Border x:Name="NavigationRail"
-            Background="{DynamicResource RailGlass}"
-            BorderBrush="{DynamicResource GlassEdge}"
+            Background="{DynamicResource Rail}"
+            BorderBrush="{DynamicResource Line}"
             BorderThickness="0,0,1,0"
             ClipToBounds="True">
       <Grid RowDefinitions="*,Auto" Margin="5,9,5,9">
         <Grid.Styles>
           <Style Selector="arc|Button.nav">
-            <Setter Property="Height" Value="34" />
-            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="Width" Value="36" />
             <Setter Property="CornerRadius" Value="9" />
             <Setter Property="MinWidth" Value="0" />
             <Setter Property="MinHeight" Value="0" />
             <Setter Property="Foreground" Value="{DynamicResource Muted}" />
           </Style>
           <Style Selector="arc|Button.nav.active">
-            <Setter Property="Foreground" Value="{DynamicResource HostLink}" />
+            <Setter Property="Foreground" Value="{DynamicResource Accent}" />
             <Setter Property="Background" Value="{DynamicResource AccentWash}" />
           </Style>
         </Grid.Styles>
 
-        <StackPanel Spacing="5">
+        <StackPanel Spacing="5" HorizontalAlignment="Center">
           <arc:Button x:Name="NavHostsButton"
                       Padding="0"
                       Classes="nav"
@@ -446,24 +453,6 @@
                           Foreground="{Binding $parent[arc:Button].Foreground}" />
           </arc:Button>
 
-          <arc:Button x:Name="NavAiButton"
-                      Padding="0"
-                      Classes="nav"
-                      Classes.active="{Binding IsAssistantOpen}"
-                      Variant="Ghost"
-                      HorizontalAlignment="Stretch"
-                      Command="{Binding ToggleAssistantCommand}"
-                      AutomationProperties.Name="{res:Loc Key=NavAi}"
-                      ToolTip.Tip="{res:Loc Key=NavAi}"
-                      GotFocus="OnNavButtonGotFocus"
-                      LostFocus="OnNavButtonLostFocus">
-            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Sparkles}"
-                          Size="18"
-                          HorizontalAlignment="Center"
-                          VerticalAlignment="Center"
-                          Foreground="{Binding $parent[arc:Button].Foreground}" />
-          </arc:Button>
-
           <arc:Button x:Name="NavLogsButton"
                       Padding="0"
                       Variant="Ghost"
@@ -475,7 +464,7 @@
                       ToolTip.Tip="{res:Loc Key=NavLogs}"
                       GotFocus="OnNavButtonGotFocus"
                       LostFocus="OnNavButtonLostFocus">
-            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.FileText}"
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Clock3}"
                           Size="18"
                           HorizontalAlignment="Center"
                           VerticalAlignment="Center"
@@ -483,8 +472,13 @@
           </arc:Button>
         </StackPanel>
 
-        <arc:Button x:Name="NavSettingsButton"
-                    Grid.Row="1"
+        <StackPanel Grid.Row="1" Spacing="5">
+          <arc:Button x:Name="NavSearchButton" Classes="nav" Variant="Ghost" Padding="0" Command="{Binding HostLibrary.ShowQuickLauncherCommand}"
+                      AutomationProperties.Name="{res:Loc Key=QuickLauncherTitle}" ToolTip.Tip="{res:Loc Key=QuickLauncherTitle}"
+                      GotFocus="OnNavButtonGotFocus" LostFocus="OnNavButtonLostFocus">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Search}" Size="18" Foreground="{Binding $parent[arc:Button].Foreground}" />
+          </arc:Button>
+          <arc:Button x:Name="NavSettingsButton"
                     Padding="0"
                     Classes="nav"
                     Classes.active="{Binding IsSettingsVisible}"
@@ -501,12 +495,13 @@
                         VerticalAlignment="Center"
                         Foreground="{Binding $parent[arc:Button].Foreground}" />
         </arc:Button>
+        </StackPanel>
       </Grid>
     </Border>
 
     <Grid x:Name="WorkspaceContent"
           Grid.Column="1"
-          Background="{DynamicResource Canvas}">
+          Background="{DynamicResource Workspace}">
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto" />
         <RowDefinition Height="*" />
@@ -537,6 +532,7 @@
         <Grid IsVisible="{Binding IsVncSessionVisible}">
           <Border x:Name="VncSessionHost" DataContext="{Binding SelectedVncSession}" />
         </Grid>
+        <Border x:Name="ToolsHost" IsVisible="{Binding IsToolsVisible}" />
         <Border x:Name="SftpHost" IsVisible="{Binding IsSftpVisible}" />
         <Border x:Name="LogsHost" IsVisible="{Binding IsLogsVisible}" />
         <Border x:Name="SettingsHost" IsVisible="{Binding IsSettingsVisible}" />
@@ -551,8 +547,36 @@
             ClipToBounds="True"
             BorderBrush="{DynamicResource Line}"
             BorderThickness="1,0,0,0"
-            Background="{DynamicResource HostPanel}" />
+            Background="{DynamicResource Surface}" />
 
+    <Border Grid.Row="1" Grid.ColumnSpan="3" Height="28" Background="{DynamicResource SurfaceSubtle}"
+            IsVisible="{Binding !IsSessionVisible}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="12,0">
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="9" VerticalAlignment="Center">
+        <Grid.Styles>
+          <Style Selector="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+            <Setter Property="FontSize" Value="10" />
+          </Style>
+        </Grid.Styles>
+        <Ellipse Width="6" Height="6" Fill="{DynamicResource Success}" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="{res:Loc Key=WorkspaceReady}" IsVisible="{Binding IsHostLibraryVisible}" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding HostLibrary.HostCount}" IsVisible="{Binding IsHostLibraryVisible}" />
+          <TextBlock Text="{res:Loc Key=WorkspaceTools}" IsVisible="{Binding IsToolsVisible}" />
+          <TextBlock Text="{res:Loc Key=NavSftp}" IsVisible="{Binding IsSftpVisible}" />
+          <TextBlock Text="{res:Loc Key=EventLogTitle}" IsVisible="{Binding IsLogsVisible}" />
+          <TextBlock Text="{res:Loc Key=SettingsTitle}" IsVisible="{Binding IsSettingsVisible}" />
+        </StackPanel>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12">
+          <TextBlock Text="{Binding Tabs.Count}" />
+          <TextBlock Text="{res:Loc Key=SessionTabs}" Margin="-8,0,0,0" />
+          <TextBlock Text="{Binding LanguageName}" />
+          <TextBlock Text="{Binding VersionLabel}" />
+        </StackPanel>
+      </Grid>
+    </Border>
+    <Border x:Name="ToolScrim" Grid.ColumnSpan="3" Grid.RowSpan="2" Background="{DynamicResource HostVeil}"
+            IsVisible="False" ZIndex="8" PointerPressed="OnToolScrimPressed" />
     <Grid x:Name="RdpFullscreenOverlay"
           Grid.ColumnSpan="3"
           IsVisible="False"
@@ -567,7 +591,7 @@
               HorizontalAlignment="Center"
               VerticalAlignment="Top"
               Background="{DynamicResource OpaqueFallback}"
-              BorderBrush="{DynamicResource GlassEdge}"
+              BorderBrush="{DynamicResource Line}"
               BorderThickness="1"
               CornerRadius="8"
               IsHitTestVisible="False"
@@ -637,7 +661,10 @@
                            Header="{res:Loc Key=RdpCtrlAltDel}"
                            Icon="{x:Static arc:ArcIcons.Keyboard}"
                            IsEnabled="{Binding SelectedRdpSession.CanSendInput}"
-                           Click="OnRdpCtrlAltDelClick" />
+                           Click="OnRdpShortcutClick" />
+                <arc:MenuEntry x:Name="RdpFullscreenControlEscapeMenuItem" Header="Ctrl + Esc" Tag="ControlEscape" IsEnabled="{Binding SelectedRdpSession.CanSendInput}" Click="OnRdpShortcutClick" />
+                <arc:MenuEntry x:Name="RdpFullscreenAltTabMenuItem" Header="Alt + Tab" Tag="AltTab" IsEnabled="{Binding SelectedRdpSession.CanSendInput}" Click="OnRdpShortcutClick" />
+                <arc:MenuEntry x:Name="RdpFullscreenWindowsLockMenuItem" Header="Windows + L" Tag="WindowsLock" IsEnabled="{Binding SelectedRdpSession.CanSendInput}" Click="OnRdpShortcutClick" />
             <arc:MenuEntry x:Name="RdpFullscreenSaveClipboardFilesMenuItem"
                            Header="{Binding SelectedRdpSession.RdpSaveFilesHeader}"
                            IsEnabled="{Binding SelectedRdpSession.CanUseRdpSaveFiles}"
@@ -692,9 +719,9 @@
     <arc:Dialog x:Name="AiSettingsDialog"
                 Grid.ColumnSpan="3"
                 Title="{res:Loc Key=SettingsTitle}"
-                Background="{DynamicResource ImportGlass}"
-                BackdropBlur="7"
-                ScrimBrush="#36112132"
+                Background="{DynamicResource Surface}"
+                BackdropBlur="0"
+                ScrimBrush="{DynamicResource HostVeil}"
                 CloseButtonName="{res:Loc Key=Close}"
                 Closed="OnAiSettingsDialogClosed">
       <Border x:Name="AiSettingsHost" />

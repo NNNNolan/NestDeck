@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Remote.Core.AI;
@@ -27,6 +28,7 @@ public partial class SshTerminalPaneView
     private InlineTaskUiState _inlineTaskState;
     private string _inlineTaskRequestText = string.Empty;
     private string _inlineTaskLastCommand = string.Empty;
+    private (string Request, string Answer)? _previousInlineTurn;
     private int _inlineTaskCompletedSteps;
     private int _inlineTaskBatchSteps;
     private int _inlineTaskPausedAtStep = -1;
@@ -144,31 +146,78 @@ public partial class SshTerminalPaneView
         StopInlineTask();
     }
 
-    private void OpenInlineTaskInput(SshTerminalPaneViewModel pane)
+    private void OnInlineShortcutClick(object? sender, RoutedEventArgs args)
     {
-        var draft = pane.GetInlineTaskDraft();
+        if (sender is TKCode.Arc.Button { Content: string prompt })
+        {
+            InlineTaskInput.Text = prompt;
+            InlineTaskInput.CaretIndex = prompt.Length;
+            InlineTaskInput.Focus();
+        }
+    }
+
+    private void OpenInlineTaskInput(SshTerminalPaneViewModel pane, string? reply = null)
+    {
+        HideCompletions();
+        if (reply is null)
+        {
+            var selection = pane.GetSelectedText()?.Trim();
+            InlineQuoteText.Text = selection is { Length: > MaximumInlineTaskOutputLength }
+                ? selection[..MaximumInlineTaskOutputLength]
+                : selection;
+        }
+        var quote = InlineQuoteText.Text ?? string.Empty;
+        InlineQuote.IsVisible = InlineQuoteBadge.IsVisible = quote.Length > 0;
+        InlineQuoteCount.Text = InlineQuote.IsVisible
+            ? Strings.Format("AiInlineQuote", quote.ReplaceLineEndings("\n").Count(ch => ch == '\n') + 1)
+            : null;
+        InlineReplyText.Text = reply;
+        InlineReply.IsVisible = reply is not null;
+        InlineReply.Offset = default;
+        InlineShortcuts.IsVisible = reply is not null || InlineQuote.IsVisible;
+        InlineTaskCancelButton.IsVisible = !InlineShortcuts.IsVisible;
+        InlineTaskInput.Placeholder = Strings.Get(reply is null ? "AiSshInlineTaskPlaceholder" : "AiInlineFollow");
+        _inlineTaskGeneration = pane.CurrentHandleGeneration;
+        var draft = reply is null && !InlineQuote.IsVisible ? pane.GetInlineTaskDraft() : string.Empty;
         if (string.IsNullOrWhiteSpace(InlineTaskInput.Text) && draft.Length != 0)
         {
             InlineTaskInput.Text = draft;
         }
 
         InlineTaskInput.CaretIndex = InlineTaskInput.Text?.Length ?? 0;
+        var initializeSurface = InlineTaskPopover.Surface is null;
         InlineTaskPopover.IsOpen = true;
+        if (initializeSurface && InlineTaskPopover.Surface is { } surface)
+        {
+            surface.Padding = new Thickness(10);
+            surface.CornerRadius = new CornerRadius(8);
+            surface.BorderThickness = new Thickness(2, 1, 1, 1);
+            surface.Bind(TKCode.Arc.PopoverSurface.BorderBrushProperty, new DynamicResourceExtension("AccentBorder"));
+            surface.Bind(TKCode.Arc.PopoverSurface.BackgroundProperty, new DynamicResourceExtension("Surface"));
+        }
+        PositionInlineTaskButton();
         Dispatcher.UIThread.Post(
-            () => InlineTaskInput.Focus(),
+            () =>
+            {
+                if (InlineTaskPopover.IsOpen)
+                {
+                    InlineTaskInput.Focus();
+                }
+            },
             DispatcherPriority.Input);
     }
 
     private async Task StartInlineTaskFromInputAsync()
     {
-        if (_pane is not { } pane || !CanStartInlineTask(pane))
+        if (!InlineTaskPopover.IsOpen || IsInlineTaskInProgress(_inlineTaskState))
         {
-            ShowInlineTaskStatus("AiSshInlineTaskUnavailable");
             return;
         }
 
-        if (IsInlineTaskInProgress(_inlineTaskState))
+        if (_pane is not { } pane ||
+            pane.CurrentHandleGeneration != _inlineTaskGeneration || !CanStartInlineTask(pane))
         {
+            ShowInlineTaskStatus("AiSshInlineTaskUnavailable");
             return;
         }
 
@@ -183,10 +232,9 @@ public partial class SshTerminalPaneView
         }
 
         request = request.ReplaceLineEndings(" ");
-        if (_inlineTaskState != InlineTaskUiState.Idle)
-        {
-            InvalidateInlineTask();
-        }
+        _previousInlineTurn = InlineReplyText.Text is { Length: > 0 } reply
+            ? (_inlineTaskRequestText, reply)
+            : null;
 
         InlineTaskPopover.IsOpen = false;
         InlineTaskInput.Text = string.Empty;
@@ -271,7 +319,7 @@ public partial class SshTerminalPaneView
                 InlineTaskStatus.Text = Strings.Get("AiSshInlineTaskCompleted");
                 ForgetInlineTaskConversation();
                 RefreshInlineTaskSurface();
-                QueueFocus();
+                OpenInlineTaskInput(pane, plan.Explanation);
                 return;
             }
 
@@ -325,6 +373,15 @@ public partial class SshTerminalPaneView
         using var writer = new Utf8JsonWriter(payload);
         writer.WriteStartObject();
         writer.WriteString("request", _inlineTaskRequestText);
+        if (InlineQuoteText.Text is { Length: > 0 } quote)
+        {
+            writer.WriteString("quotedOutput", quote);
+        }
+        if (_previousInlineTurn is { } previous)
+        {
+            writer.WriteString("previousRequest", previous.Request);
+            writer.WriteString("previousAnswer", previous.Answer);
+        }
         writer.WriteNumber("completedSteps", _inlineTaskCompletedSteps);
         writer.WriteString("shell", "posix");
         writer.WriteString("workingDirectory", pane.GetShellWorkingDirectory());
@@ -542,6 +599,10 @@ public partial class SshTerminalPaneView
         ForgetInlineTaskConversation();
         _inlineTaskState = InlineTaskUiState.Idle;
         _inlineTaskGeneration = null;
+        InlineTaskPopover.IsOpen = false;
+        InlineQuoteText.Text = null;
+        InlineReplyText.Text = null;
+        _previousInlineTurn = null;
         InlineTaskStatus.Text = string.Empty;
         RefreshInlineTaskSurface();
     }
@@ -670,6 +731,11 @@ public partial class SshTerminalPaneView
 
     private void PositionInlineTaskButton()
     {
+        if (InlineTaskPopover.Surface is { } surface)
+        {
+            surface.MaxWidth = 580;
+            surface.Width = Math.Clamp(Terminal.Bounds.Width - 2 * Terminal.Padding, 0, 580);
+        }
         PositionInlineTaskActions();
         if (_attached &&
             _pane is { } pane &&
@@ -689,14 +755,15 @@ public partial class SshTerminalPaneView
                 Terminal.Bounds.Height > buttonHeight)
             {
                 var x = Math.Clamp(
-                    cursor.Right + 5,
+                    cursor.Right + 5 + (_inlineSuffix?.Length ?? 0) * cursor.Width,
                     0,
                     Terminal.Bounds.Width - buttonWidth);
                 var y = Math.Clamp(
                     cursor.Top + (cursor.Height - buttonHeight) / 2,
                     0,
                     Terminal.Bounds.Height - buttonHeight);
-                InlineTaskButton.Margin = new Avalonia.Thickness(x, y, 0, 0);
+                InlineTaskAnchor.Margin = new Thickness(Terminal.Padding, y, 0, 0);
+                InlineTaskButton.Margin = new Thickness(x, y, 0, 0);
                 InlineTaskButton.IsVisible = true;
                 return;
             }
@@ -780,6 +847,13 @@ public partial class SshTerminalPaneView
 
     private void ObserveInlineTaskTerminalState(SshTerminalPaneViewModel pane)
     {
+        if (InlineTaskPopover.IsOpen &&
+            (!CanStartInlineTask(pane) || pane.CurrentHandleGeneration != _inlineTaskGeneration))
+        {
+            InvalidateInlineTask();
+            return;
+        }
+
         if (_inlineTaskState == InlineTaskUiState.Idle)
         {
             PositionInlineTaskButton();

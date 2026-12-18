@@ -154,7 +154,7 @@ public partial class SshSessionView : UserControl
             TopLevel.GetTopLevel(this)?.ClientSize.Width ??
             e.NewSize.Width;
         MonitorDockHost.Width =
-            windowWidth is > 0 and <= 1300 ? 210 : 244;
+            windowWidth is > 0 and <= 1300 ? 204 : 224;
     }
 
     private void UpdateFileDock()
@@ -257,7 +257,6 @@ public partial class SshSessionView : UserControl
 
     private static Control BuildSplit(SessionSplitNode split)
     {
-        var horizontal = split.Orientation == Orientation.Horizontal;
         var panels = new ResizablePanels
         {
             Orientation = split.Orientation,
@@ -272,12 +271,12 @@ public partial class SshSessionView : UserControl
             });
         panels.Panels.Add(new ResizablePanel
         {
-            DefaultSize = horizontal ? 59 : 50,
+            DefaultSize = 50,
             Content = BuildLayout(split.First)
         });
         panels.Panels.Add(new ResizablePanel
         {
-            DefaultSize = horizontal ? 41 : 50,
+            DefaultSize = 50,
             Content = BuildLayout(split.Second)
         });
         return panels;

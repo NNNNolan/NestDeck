@@ -103,6 +103,8 @@ public sealed class SshInlineTaskUiTests
                 """{"explanation":"worker uses the most memory at 612 MiB, compared with api at 128 MiB.","command":null}""");
             streamer.Replies.Enqueue(
                 """{"explanation":"No further changes","command":null}""");
+            streamer.Replies.Enqueue(
+                """{"explanation":"The worker is using 612 MiB.","command":null}""");
             var chat = new AiChatService(
                 settings,
                 streamer,
@@ -362,12 +364,15 @@ public sealed class SshInlineTaskUiTests
                 StringAssert.Contains(output, "api      128 MiB");
                 StringAssert.Contains(output, "worker   612 MiB");
                 Assert.IsFalse(output.Contains('$') || output.Contains('\u001b'));
-                window.GetVisualDescendants().OfType<TerminalView>().Single().Focus();
-                if (pauseInterval == 0)
-                {
-                    CaptureScreenshot(window, CurrentRequestScreenshotDirectory(),
-                        "ssh-inline-terminal-analysis.png", 1200, 800);
-                }
+                await WaitUntilAsync(() => view.IsInlineTaskInputFocused, "The reply did not offer follow-up input.");
+                Assert.AreEqual(conclusion[2..], view.FindControl<SelectableTextBlock>("InlineReplyText")!.Text);
+                CaptureScreenshot(window, CurrentRequestScreenshotDirectory(),
+                    $"ssh-inline-terminal-analysis-{(pauseInterval == 0 ? "dark" : "light")}.png", 1200, 800);
+                window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, string.Empty);
+                window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, string.Empty);
+                await WaitUntilAsync(() => !view.IsInlineTaskInputOpen &&
+                    view.FindControl<TerminalView>("Terminal")!.IsFocused, "Closing the reply did not restore focus.");
+                pane.SelectText(new(0, 4), new(17, 5));
 
                 window.KeyPress(
                     Key.Enter,
@@ -383,6 +388,9 @@ public sealed class SshInlineTaskUiTests
                     () => view.IsInlineTaskInputOpen &&
                           view.IsInlineTaskInputFocused,
                     "A completed inline task could not start a new request.");
+                var quote = view.FindControl<TextBlock>("InlineQuoteText")!.Text!;
+                StringAssert.Contains(quote, "worker");
+                Assert.AreEqual(Strings.Format("AiInlineQuote", 2), view.FindControl<TextBlock>("InlineQuoteCount")!.Text);
                 window.KeyTextInput("verify the files");
                 window.KeyPress(
                     Key.Enter,
@@ -399,6 +407,23 @@ public sealed class SshInlineTaskUiTests
                           ScreenText(pane).Contains("✦ No further changes", StringComparison.Ordinal),
                     "The completed inline task did not restart with a fresh conversation.");
                 Assert.AreEqual(3, streamer.Requests.Count);
+                using var selected = System.Text.Json.JsonDocument.Parse(streamer.Requests[2].Messages[^1].Content);
+                Assert.AreEqual(quote, selected.RootElement.GetProperty("quotedOutput").GetString());
+                Assert.IsFalse(selected.RootElement.TryGetProperty("previousAnswer", out _));
+                await WaitUntilAsync(() => view.IsInlineTaskInputFocused, "The quoted reply did not receive focus.");
+                CaptureScreenshot(window, CurrentRequestScreenshotDirectory(),
+                    $"ssh-inline-quote-{(pauseInterval == 0 ? "dark" : "light")}.png", 1200, 800);
+                var shortcuts = view.FindControl<WrapPanel>("InlineShortcuts")!;
+                shortcuts.Children.OfType<TKCode.Arc.Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.AreEqual(Strings.Get("AiInlineLogs"), requestInput.Text);
+                Assert.AreEqual(3, streamer.Requests.Count);
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, string.Empty);
+                window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, string.Empty);
+                await WaitUntilAsync(() => streamer.Requests.Count == 4 && view.InlineTaskStateName == "Completed",
+                    "The follow-up did not finish.");
+                using var follow = System.Text.Json.JsonDocument.Parse(streamer.Requests[3].Messages[^1].Content);
+                Assert.AreEqual(quote, follow.RootElement.GetProperty("quotedOutput").GetString());
+                Assert.AreEqual("No further changes", follow.RootElement.GetProperty("previousAnswer").GetString());
             }
             finally
             {
@@ -490,17 +515,9 @@ public sealed class SshInlineTaskUiTests
             try
             {
                 var view = new SshTerminalPaneView();
-                var glassBlurKey =
-                    TKCode.Arc.DesignTokens.GlassPaneTokens.Key(
-                        TKCode.Arc.DesignTokens.GlassPaneTokenKind.BlurRadius);
                 var inlinePopover = view.FindControl<TKCode.Arc.Popover>(
                     "InlineTaskPopover")!;
-                Assert.AreEqual(
-                    16d,
-                    view.Resources[glassBlurKey]);
-                Assert.AreEqual(
-                    16d,
-                    inlinePopover.Resources[glassBlurKey]);
+                Assert.IsNull(view.Effect);
                 window = new Window
                 {
                     Width = 1200,

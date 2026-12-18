@@ -2,6 +2,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Remote.UI.Models.Sessions;
@@ -35,6 +36,11 @@ public partial class DockerWindow : ArcWindow
         DataContext = viewModel;
         Palette.AttachWindow(this);
         ConfigureTable();
+        SizeChanged += (_, args) =>
+        {
+            Inspector.IsVisible = args.NewSize.Width >= 1000;
+            Summary.IsVisible = args.NewSize.Height >= 460;
+        };
         DockerTable.RowActivated += OnRowActivated;
         ViewModel.SessionInvalidated += OnSessionInvalidated;
         ViewModel.ContainersRefreshed += OnContainersRefreshed;
@@ -73,6 +79,25 @@ public partial class DockerWindow : ArcWindow
         catch (Exception)
         {
             ViewModel.ShowFailure();
+        }
+    }
+
+    protected override void OnKeyDown(KeyEventArgs args)
+    {
+        base.OnKeyDown(args);
+        if (!args.Handled && args.Key == Key.Escape && !_deleteConfirmationOpen)
+        {
+            args.Handled = true;
+            Close();
+        }
+    }
+
+    private async void OnRefreshClick(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        if (!_deleteConfirmationOpen && !ViewModel.IsActionRunning && !ViewModel.IsLoading)
+        {
+            await LoadAsync();
+            await RefreshChildWindowsAsync();
         }
     }
 
@@ -423,6 +448,8 @@ public partial class DockerWindow : ArcWindow
             "DockerStateColumn",
             "DockerImageColumn",
             "DockerPortsColumn",
+            "DockerCpu",
+            "DockerMemory",
         };
         for (var index = 0;
              index < DockerTable.Columns.Count && index < keys.Length;
@@ -462,6 +489,21 @@ public partial class DockerWindow : ArcWindow
             "ports",
             new GridLength(1.1, GridUnitType.Star),
             row => row.PortsText));
+        AddUsageColumn("DockerCpu", nameof(DockerContainerRow.CpuText), 75);
+        AddUsageColumn("DockerMemory", nameof(DockerContainerRow.MemoryText), 90);
+    }
+
+    private void AddUsageColumn(string label, string property, double width)
+    {
+        var column = Column(Strings.Get(label), property, new GridLength(width), row =>
+            property == nameof(DockerContainerRow.CpuText) ? row.CpuText : row.MemoryText);
+        column.CellTemplate = new FuncDataTemplate<DockerContainerRow>((row, _) =>
+        {
+            var text = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+            text.Bind(TextBlock.TextProperty, new Binding(property) { Source = row });
+            return text;
+        });
+        DockerTable.Columns.Add(column);
     }
 
     private static TreeTableColumn Column(

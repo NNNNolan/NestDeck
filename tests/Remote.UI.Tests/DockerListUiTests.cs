@@ -538,8 +538,8 @@ public sealed class DockerListUiTests
                               "DockerTable") is { Bounds.Width: > 0 },
                     "The Docker table did not render.");
 
-                Assert.AreEqual(830d, window.Width, 0.01);
-                Assert.AreEqual(456d, window.Height, 0.01);
+                Assert.AreEqual(1160d, window.Width, 0.01);
+                Assert.AreEqual(720d, window.Height, 0.01);
                 Assert.AreEqual(680d, window.MinWidth, 0.01);
                 Assert.AreEqual(345d, window.MinHeight, 0.01);
                 Assert.AreEqual(
@@ -551,14 +551,14 @@ public sealed class DockerListUiTests
                         window,
                         "DockerTitleBar").Title);
                 Assert.AreEqual(
-                    new Thickness(24, 18, 24, 17),
+                    new Thickness(14, 10, 14, 0),
                     FindNamed<Grid>(
                         window,
                         "DockerBody").Margin);
 
                 var table = window.GetControl<Arc.TreeTable>(
                     "DockerTable");
-                Assert.AreEqual(4, table.Columns.Count);
+                Assert.AreEqual(6, table.Columns.Count);
                 Assert.AreEqual(
                     1.25,
                     table.Columns[0].Width.Value,
@@ -668,8 +668,8 @@ public sealed class DockerListUiTests
                     window,
                     screenshotDirectory,
                     $"docker-list-{theme}.png",
-                    830,
-                    456);
+                    1160,
+                    720);
 
                 window.Width = 680;
                 window.Height = 345;
@@ -837,8 +837,8 @@ public sealed class DockerListUiTests
                     window,
                     screenshotDirectory,
                     $"docker-lifecycle-running-{theme}.png",
-                    830,
-                    456);
+                    1160,
+                    720);
 
                 table.SelectedKeys = [stopped.Id];
                 Dispatcher.UIThread.RunJobs();
@@ -883,8 +883,8 @@ public sealed class DockerListUiTests
                     window,
                     screenshotDirectory,
                     $"docker-lifecycle-stopped-{theme}.png",
-                    830,
-                    456);
+                    1160,
+                    720);
 
                 window.Width = 680;
                 window.Height = 345;
@@ -1006,8 +1006,8 @@ public sealed class DockerListUiTests
                     window,
                     screenshotDirectory,
                     $"docker-delete-confirmation-{theme}.png",
-                    830,
-                    456);
+                    1160,
+                    720);
 
                 window.Width = 680;
                 window.Height = 345;
@@ -1160,8 +1160,8 @@ public sealed class DockerListUiTests
                     window,
                     screenshotDirectory,
                     $"docker-lifecycle-unavailable-{theme}.png",
-                    830,
-                    456);
+                    1160,
+                    720);
 
                 window.Width = 680;
                 window.Height = 345;
@@ -1298,6 +1298,20 @@ public sealed class DockerListUiTests
                     var second = window.ActiveDockerWindow!;
                     Assert.AreNotSame(reopened, second);
                     Assert.AreSame(emptySession.Docker, second.ViewModel);
+                second.Close();
+                await ClickButtonAsync(window, FindNamed<Arc.Button>(window, "WorkspaceToolsButton"));
+                Dispatcher.UIThread.RunJobs();
+                Assert.IsTrue(workspace.IsToolsVisible);
+                Assert.IsFalse(workspace.IsHostLibraryVisible);
+                Assert.IsFalse(workspace.IsSessionVisible);
+                Assert.AreSame(session, workspace.ToolSession);
+                Assert.IsTrue(FindNamed<Control>(window, "ToolsHost").IsEffectivelyVisible);
+                Assert.IsFalse(FindNamed<Control>(window, "DockerConnectPrompt").IsEffectivelyVisible);
+                CaptureScreenshot(window, GetScreenshotDirectory("r06-docker-list"), "tools.png", 1440, 900);
+                workspace.ShowHostsCommand.Execute(null);
+                Assert.IsTrue(workspace.IsHostLibraryVisible);
+                Assert.IsFalse(workspace.IsToolsVisible);
+                Assert.IsNull(workspace.ToolSession);
                 }
                 finally
                 {

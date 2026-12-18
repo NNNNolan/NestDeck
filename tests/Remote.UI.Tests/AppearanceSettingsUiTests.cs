@@ -67,7 +67,7 @@ public sealed class AppearanceSettingsUiTests
     }
 
     [TestMethod]
-    public void Load_MissingFile_ReturnsRequestedThemeAndNoExplicitTransparency()
+    public void Load_MissingFile_ReturnsRequestedThemeAndDefaultLayout()
     {
         var store = new AppearanceSettingsStore(AppearancePath);
 
@@ -76,19 +76,17 @@ public sealed class AppearanceSettingsUiTests
         Assert.AreEqual(
             new AppearancePreferences(
                 AppearancePreferences.CurrentVersion,
-                AppearanceTheme.Dark,
-                Transparency: null),
+                AppearanceTheme.Dark),
             preferences);
     }
 
     [TestMethod]
-    public async Task Save_RoundTripsThemeTransparencyAndLanguage()
+    public async Task Save_RoundTripsThemeAndLanguage()
     {
         var store = new AppearanceSettingsStore(AppearancePath);
         var expected = new AppearancePreferences(
             AppearancePreferences.CurrentVersion,
             AppearanceTheme.Dark,
-            63,
             AppearancePreferences.SimplifiedChineseLanguage);
 
         await store.SaveAsync(expected);
@@ -96,7 +94,7 @@ public sealed class AppearanceSettingsUiTests
         Assert.AreEqual(expected, store.Load(AppearanceTheme.Light));
         var json = await File.ReadAllTextAsync(AppearancePath);
         StringAssert.Contains(json, "\"theme\": \"dark\"");
-        StringAssert.Contains(json, "\"transparency\": 63");
+        Assert.IsFalse(json.Contains("transparency", StringComparison.OrdinalIgnoreCase));
         StringAssert.Contains(json, "\"uiLanguage\": \"zh-Hans\"");
     }
 
@@ -128,7 +126,41 @@ public sealed class AppearanceSettingsUiTests
     }
 
     [TestMethod]
-    public Task SettingsPage_NavigationBackgroundRendersTransparent()
+    public Task Settings_SaveAndRevertLayoutAndConnectionDefaults()
+    {
+        return UiTestRunner.RunAsync(async () =>
+        {
+            var store = new AppearanceSettingsStore(AppearancePath);
+            var appearance = new AppearanceSettingsViewModel(store);
+            appearance.BeginEdit();
+            appearance.DensityIndex = 1;
+            appearance.CornerIndex = 2;
+            appearance.FollowSystemTheme = true;
+            appearance.DefaultProtocolIndex = 1;
+            appearance.InitialLocalDirectory = Path.GetTempPath();
+            Assert.IsTrue(appearance.HasChanges);
+            await appearance.SaveCommand.ExecuteAsync(null);
+            Assert.IsFalse(appearance.HasError, appearance.ErrorMessage);
+            var saved = store.Load(AppearanceTheme.Light);
+            Assert.AreEqual(1, saved.DensityIndex);
+            Assert.AreEqual(2, saved.CornerIndex);
+            Assert.IsTrue(saved.FollowSystemTheme);
+            Assert.AreEqual(1, saved.DefaultProtocolIndex);
+            Assert.AreEqual(Path.GetTempPath(), saved.InitialLocalDirectory);
+            appearance.DensityIndex = 0;
+            appearance.CornerIndex = 0;
+            appearance.InitialLocalDirectory = "relative";
+            appearance.CancelCommand.Execute(null);
+            Assert.AreEqual(1, appearance.DensityIndex);
+            Assert.AreEqual(2, appearance.CornerIndex);
+            Assert.AreEqual(Path.GetTempPath(), appearance.InitialLocalDirectory);
+            Assert.IsFalse(appearance.HasChanges);
+            Palette.Apply(dark: false);
+        });
+    }
+
+    [TestMethod]
+    public Task SettingsPage_NavigationBackgroundRendersSolid()
     {
         return UiTestRunner.RunAsync(() =>
         {
@@ -150,7 +182,7 @@ public sealed class AppearanceSettingsUiTests
                 Dispatcher.UIThread.RunJobs();
                 var page =
                     view.FindControl<SettingsPage>("SettingsPageHost")!;
-                AssertSettingsNavigationIsTransparent(page);
+                AssertSettingsNavigationIsSolid(page);
             }
             finally
             {
@@ -177,6 +209,7 @@ public sealed class AppearanceSettingsUiTests
             try
             {
                 window.Show();
+                view.FindControl<SettingsPage>("SettingsPageHost")!.Select(view.FindControl<SettingsSection>("TerminalSection")!);
                 Dispatcher.UIThread.RunJobs();
                 var plain = view.FindControl<TextBlock>("SshPromptTextPreview")!;
                 var powerline = view.FindControl<TextBlock>("SshPromptPowerlinePreview")!;
@@ -258,6 +291,7 @@ public sealed class AppearanceSettingsUiTests
             try
             {
                 window.Show();
+                view.FindControl<SettingsPage>("SettingsPageHost")!.Select(view.FindControl<SettingsSection>("TerminalSection")!);
                 Dispatcher.UIThread.RunJobs();
                 var hotkey = provider.GetRequiredService<ILauncherHotkeyService>();
                 hotkey.Attach(window);
@@ -265,7 +299,7 @@ public sealed class AppearanceSettingsUiTests
                 Assert.AreEqual(LauncherHotkeyFailure.Conflict, hotkey.State.Failure);
                 var select =
                     view.FindControl<Select>("SshPromptThemeSelect")!;
-                var section = view.FindControl<SettingsSection>("AppearanceSection")!;
+                var section = view.FindControl<SettingsSection>("TerminalSection")!;
                 var save = view.GetVisualDescendants().OfType<TKCode.Arc.Button>()
                     .Single(button => button.Name == "PART_SaveButton");
                 var downloadedKey =
@@ -851,7 +885,7 @@ public sealed class AppearanceSettingsUiTests
             {
               "version": 1,
               "theme": "light",
-              "transparency": 101
+              "densityIndex": 3
             }
             """);
 
@@ -888,7 +922,7 @@ public sealed class AppearanceSettingsUiTests
     }
 
     [TestMethod]
-    public Task Save_ThemeAndTransparencyPreserveLanguage()
+    public Task Save_ThemePreservesLanguage()
     {
         return UiTestRunner.RunAsync(async () =>
         {
@@ -898,19 +932,16 @@ public sealed class AppearanceSettingsUiTests
                 new AppearancePreferences(
                     AppearancePreferences.CurrentVersion,
                     AppearanceTheme.Light,
-                    40,
                     AppearancePreferences.SimplifiedChineseLanguage));
             var viewModel = new AppearanceSettingsViewModel(store);
             viewModel.BeginEdit();
             viewModel.SelectedTheme = "dark";
-            viewModel.Transparency = 72;
 
             await viewModel.SaveCommand.ExecuteAsync(null);
 
             Assert.IsFalse(viewModel.HasError);
             var saved = store.Load(AppearanceTheme.Light);
             Assert.AreEqual(AppearanceTheme.Dark, saved.Theme);
-            Assert.AreEqual(72, saved.Transparency);
             Assert.AreEqual(
                 AppearancePreferences.SimplifiedChineseLanguage,
                 saved.UiLanguage);
@@ -944,6 +975,7 @@ public sealed class AppearanceSettingsUiTests
             try
             {
                 window.Show();
+                view.FindControl<SettingsPage>("SettingsPageHost")!.Select(view.FindControl<SettingsSection>("SecuritySection")!);
                 Dispatcher.UIThread.RunJobs();
                 var field = view.FindControl<NumberField>(
                     "LogRetentionDaysField")!;
@@ -1018,7 +1050,6 @@ public sealed class AppearanceSettingsUiTests
                 new AppearancePreferences(
                     AppearancePreferences.CurrentVersion,
                     AppearanceTheme.Light,
-                    null,
                     AppearancePreferences.EnglishLanguage));
             var systemLanguageReads = 0;
             var viewModel = new AppearanceSettingsViewModel(
@@ -1073,7 +1104,6 @@ public sealed class AppearanceSettingsUiTests
                 new AppearancePreferences(
                     AppearancePreferences.CurrentVersion,
                     AppearanceTheme.Light,
-                    null,
                     AppearancePreferences.EnglishLanguage));
             var viewModel = new AppearanceSettingsViewModel(store);
             viewModel.BeginEdit();
@@ -1112,7 +1142,6 @@ public sealed class AppearanceSettingsUiTests
                 new AppearancePreferences(
                     AppearancePreferences.CurrentVersion,
                     AppearanceTheme.Light,
-                    null,
                     AppearancePreferences.SimplifiedChineseLanguage));
             var viewModel = new AppearanceSettingsViewModel(store);
             var systemLanguageRead = false;
@@ -1198,8 +1227,7 @@ public sealed class AppearanceSettingsUiTests
         var store = new AppearanceSettingsStore(AppearancePath);
         var original = new AppearancePreferences(
             AppearancePreferences.CurrentVersion,
-            AppearanceTheme.Light,
-            40);
+            AppearanceTheme.Light);
         await store.SaveAsync(original);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
@@ -1208,8 +1236,7 @@ public sealed class AppearanceSettingsUiTests
             () => store.SaveAsync(
                 new AppearancePreferences(
                     AppearancePreferences.CurrentVersion,
-                    AppearanceTheme.Dark,
-                    80),
+                    AppearanceTheme.Dark),
                 cancellation.Token));
 
         Assert.AreEqual(original, store.Load(AppearanceTheme.Light));
@@ -1231,12 +1258,11 @@ public sealed class AppearanceSettingsUiTests
             await store.SaveAsync(
                 new AppearancePreferences(
                     AppearancePreferences.CurrentVersion,
-                    AppearanceTheme.Light,
-                    40));
+                    AppearanceTheme.Light));
             var viewModel = new AppearanceSettingsViewModel(store);
             viewModel.BeginEdit();
             viewModel.SelectedTheme = "dark";
-            viewModel.Transparency = 90;
+            viewModel.DensityIndex = 1;
             using (var locked = new FileStream(
                        AppearancePath,
                        FileMode.Open,
@@ -1249,13 +1275,13 @@ public sealed class AppearanceSettingsUiTests
                     Strings.Get("SettingsSaveFailed"),
                     viewModel.ErrorMessage);
                 Assert.AreEqual("light", viewModel.SelectedTheme);
-                Assert.AreEqual(40d, viewModel.Transparency, 0.01);
+                Assert.AreEqual(0, viewModel.DensityIndex);
                 Assert.IsFalse(Palette.IsDark);
             }
 
             var saved = store.Load(AppearanceTheme.Light);
             Assert.AreEqual(AppearanceTheme.Light, saved.Theme);
-            Assert.AreEqual(40, saved.Transparency);
+            Assert.AreEqual(0, saved.DensityIndex);
             Assert.AreEqual(
                 0,
                 Directory.GetFiles(
@@ -1265,66 +1291,49 @@ public sealed class AppearanceSettingsUiTests
     }
 
     [TestMethod]
-    public Task SavedSettings_RestoreInNewViewModel()
+    public Task LegacyTransparency_IsIgnoredAndRemovedOnNextSave()
     {
         return UiTestRunner.RunAsync(async () =>
         {
             Strings.UseCulture(CultureInfo.GetCultureInfo("en"));
             Palette.Apply(dark: false);
-            await new AppearanceSettingsStore(AppearancePath).SaveAsync(
-                new AppearancePreferences(
-                    AppearancePreferences.CurrentVersion,
-                    AppearanceTheme.Dark,
-                    73));
-
-            var restored = new AppearanceSettingsViewModel(
-                new AppearanceSettingsStore(AppearancePath));
+            await File.WriteAllTextAsync(AppearancePath,
+                """{"version":1,"theme":"dark","transparency":95,"uiLanguage":"en"}""");
+            var restored = new AppearanceSettingsViewModel(new AppearanceSettingsStore(AppearancePath));
             restored.ApplySaved();
-
-            Assert.AreEqual("dark", restored.SelectedTheme);
-            Assert.AreEqual(73d, restored.Transparency, 0.01);
-            Assert.IsTrue(Palette.IsDark);
-            Assert.AreEqual(
-                (byte)Math.Round(255d * (1d - 73d * 0.0075)),
-                ResourceColor("WindowTint").A);
+            var window = new ArcWindow();
+            Palette.AttachWindow(window, workspace: true);
+            try
+            {
+                Assert.IsFalse(restored.HasError, restored.ErrorMessage);
+                Assert.IsTrue(Palette.IsDark);
+                Assert.AreEqual("en", restored.SelectedLanguage);
+                Assert.AreEqual(1d, window.Opacity);
+                Assert.AreEqual(WindowTransparencyLevel.None, window.TransparencyLevelHint.Single());
+                restored.SelectedTheme = "light";
+                await restored.SaveCommand.ExecuteAsync(null);
+                Assert.IsFalse(restored.HasError, restored.ErrorMessage);
+                Assert.AreEqual(1d, window.Opacity);
+                var json = await File.ReadAllTextAsync(AppearancePath);
+                Assert.IsFalse(json.Contains("transparency", StringComparison.OrdinalIgnoreCase));
+            }
+            finally
+            {
+                window.Close();
+            }
         });
     }
 
     [TestMethod]
-    public Task Palette_DefaultTransparencyKeepsThemeMaterials()
+    public Task Palette_DefaultsToOpaqueAndKeepsSurfacesSolid()
     {
         return UiTestRunner.RunAsync(() =>
         {
             Palette.Apply(dark: false);
-            var themeWindow = ResourceColor("WindowTint");
-            var themeSurface = ResourceColor("Surface");
-            Assert.AreEqual((byte)0x85, themeWindow.A);
-            Assert.AreEqual(64, Palette.DefaultWindowTransparency);
-            AssertGlassDefaults();
-
-            Palette.SetTransparency(0);
-            var opaqueWindow = ResourceColor("WindowTint");
-            Assert.AreEqual((byte)255, opaqueWindow.A);
-            Assert.AreEqual(themeWindow.R, opaqueWindow.R);
-            Assert.AreEqual(themeWindow.G, opaqueWindow.G);
-            Assert.AreEqual(themeWindow.B, opaqueWindow.B);
-            Assert.AreEqual(themeSurface, ResourceColor("Surface"));
-            AssertGlassDefaults();
-
-            Palette.SetTransparency(100);
-            Assert.AreEqual((byte)64, ResourceColor("WindowTint").A);
-            Assert.AreEqual(themeSurface, ResourceColor("Surface"));
-            AssertGlassDefaults();
-
-            Palette.SetTransparency(null);
-            Assert.AreEqual(themeWindow, ResourceColor("WindowTint"));
-            Assert.AreEqual(themeSurface, ResourceColor("Surface"));
-
+            Assert.AreEqual(byte.MaxValue, ResourceColor("Surface").A);
+            Assert.AreEqual(byte.MaxValue, ResourceColor("Canvas").A);
             Palette.Apply(dark: true);
-            Assert.AreEqual(
-                (byte)0x85,
-                ResourceColor("WindowTint").A);
-            AssertGlassDefaults();
+            Assert.AreEqual(byte.MaxValue, ResourceColor("Surface").A);
             return Task.CompletedTask;
         });
     }
@@ -1349,7 +1358,7 @@ public sealed class AppearanceSettingsUiTests
                     StringComparison.Ordinal));
 
             viewModel.SelectedTheme = "dark";
-            viewModel.Transparency = 25;
+            viewModel.CornerIndex = 2;
             await viewModel.SaveCommand.ExecuteAsync(null);
 
             Assert.IsFalse(viewModel.HasError);
@@ -1357,7 +1366,7 @@ public sealed class AppearanceSettingsUiTests
             var saved = new AppearanceSettingsStore(AppearancePath)
                 .Load(AppearanceTheme.Light);
             Assert.AreEqual(AppearanceTheme.Dark, saved.Theme);
-            Assert.AreEqual(25, saved.Transparency);
+            Assert.AreEqual(2, saved.CornerIndex);
         });
     }
 
@@ -1449,10 +1458,7 @@ public sealed class AppearanceSettingsUiTests
                           window.GetVisualDescendants()
                               .OfType<SettingsPage>()
                               .Any(control =>
-                                  control.Name == "SettingsPageHost") &&
-                          window.GetVisualDescendants()
-                              .OfType<TKCode.Arc.Slider>()
-                              .Any(control => control.Name == "TransparencySlider"),
+                              control.Name == "SettingsPageHost"),
                     "The appearance controls did not render.");
 
                 var settingsView = window.GetVisualDescendants()
@@ -1464,12 +1470,7 @@ public sealed class AppearanceSettingsUiTests
                 var settingsPage = FindNamed<SettingsPage>(
                     window,
                     "SettingsPageHost");
-                var glassPane = FindNamed<GlassCard>(
-                    window,
-                    "SettingsGlassPane");
-                var slider = FindNamed<TKCode.Arc.Slider>(
-                    window,
-                    "TransparencySlider");
+                Assert.IsNull(settingsView.FindControl<TKCode.Arc.Slider>("TransparencySlider"));
                 var languageChoices = FindNamed<RadioCards>(
                     window,
                     "LanguageChoices");
@@ -1479,7 +1480,7 @@ public sealed class AppearanceSettingsUiTests
                 Assert.IsTrue(HasText(window, "跟随系统"));
                 Assert.IsTrue(HasText(window, "简体中文"));
                 Assert.IsTrue(HasText(window, "主题颜色"));
-                Assert.IsTrue(HasText(window, "整体透明度"));
+                Assert.IsFalse(HasText(window, "整体透明度"));
                 Assert.AreEqual(
                     AppearancePreferences.SystemLanguage,
                     languageChoices.SelectedValue);
@@ -1489,37 +1490,27 @@ public sealed class AppearanceSettingsUiTests
                 Assert.IsTrue(themeChoices.MinColumnWidth >= 160d);
                 AssertLabelFits(themeChoices, "浅色");
                 AssertLabelFits(themeChoices, "深色");
-                Assert.AreEqual(
-                    Palette.DefaultWindowTransparency,
-                    appearance.Transparency,
-                    0.01);
-                Assert.AreEqual(
-                    appearance.Transparency,
-                    slider.Value,
-                    0.01);
+                Assert.AreEqual(1d, window.Opacity);
+                Assert.AreEqual(WindowTransparencyLevel.None, window.TransparencyLevelHint.Single());
                 Assert.AreEqual(
                     "appearance",
                     settingsPage.SelectedValue);
                 Assert.AreEqual(
                     new CornerRadius(),
-                    glassPane.CornerRadius);
-                Assert.AreEqual(
-                    new CornerRadius(),
                     settingsPage.CornerRadius);
-                AssertSettingsNavigationIsTransparent(settingsPage);
+                AssertSettingsNavigationIsSolid(settingsPage);
                 var navItems = settingsPage.GetVisualDescendants()
                     .OfType<SettingsPageNavItem>()
                     .ToArray();
-                Assert.AreEqual(2, navItems.Length);
+                Assert.AreEqual(8, navItems.Length);
                 Assert.IsTrue(navItems.All(item =>
                     item.IsEffectivelyVisible &&
                     item.Bounds.Width > 0.5));
 
-                appearance.Transparency = 88;
+                appearance.CornerIndex = 2;
                 workspace.ShowSettingsCommand.Execute(null);
-                Assert.AreEqual(88d, appearance.Transparency, 0.01);
-                appearance.Transparency =
-                    Palette.DefaultWindowTransparency;
+                Assert.AreEqual(2, appearance.CornerIndex);
+                appearance.CornerIndex = 1;
 
                 CaptureScreenshot(
                     window,
@@ -1550,7 +1541,7 @@ public sealed class AppearanceSettingsUiTests
                 Assert.IsTrue(themeChoices.IsEffectivelyVisible);
                 AssertLabelFits(themeChoices, "浅色");
                 AssertLabelFits(themeChoices, "深色");
-                Assert.IsTrue(slider.IsEffectivelyVisible);
+                Assert.AreEqual(1d, window.Opacity);
                 CaptureScreenshot(
                     window,
                     screenshotDirectory,
@@ -1587,20 +1578,20 @@ public sealed class AppearanceSettingsUiTests
                     MinimumWidth,
                     MinimumHeight);
 
-                appearance.Transparency = 73;
+                appearance.DensityIndex = 1;
                 await appearance.SaveCommand.ExecuteAsync(null);
                 Assert.IsFalse(appearance.HasError);
                 Assert.AreEqual(
-                    73,
+                    1,
                     new AppearanceSettingsStore(AppearancePath)
                         .Load(AppearanceTheme.Light)
-                        .Transparency);
+                        .DensityIndex);
 
-                appearance.Transparency = 91;
+                appearance.DensityIndex = 0;
                 workspace.ShowHostsCommand.Execute(null);
                 Dispatcher.UIThread.RunJobs();
                 Assert.IsFalse(workspace.IsSettingsVisible);
-                Assert.AreEqual(73, appearance.Transparency);
+                Assert.AreEqual(1, appearance.DensityIndex);
 
                 workspace.SelectedSession = session;
                 Dispatcher.UIThread.RunJobs();
@@ -1671,50 +1662,21 @@ public sealed class AppearanceSettingsUiTests
         return brush.Color;
     }
 
-    private static void AssertSettingsNavigationIsTransparent(SettingsPage page)
+    private static void AssertSettingsNavigationIsSolid(SettingsPage page)
     {
         var navigationKey = DesignTokens.SettingsPageTokens.Key(
             DesignTokens.SettingsPageTokenKind.NavBackground);
         Assert.AreEqual(
-            Colors.Transparent,
-            ((ISolidColorBrush)page.Resources[navigationKey]!).Color);
+            ((ISolidColorBrush)Application.Current!.Resources["Panel"]!).Color,
+            ((ISolidColorBrush)Application.Current.Resources[navigationKey]!).Color);
 
         var navigation = page.GetVisualDescendants()
             .OfType<Panel>()
             .Single(panel => panel.Name == "PART_NavHost");
         Assert.IsTrue(navigation.IsEffectivelyVisible);
-        Assert.IsTrue(navigation.Bounds.Width > 0.5);
-        foreach (var visual in navigation.GetVisualAncestors().Prepend(navigation)
-                     .TakeWhile(visual => !ReferenceEquals(visual, page)))
-        {
-            var background = visual switch
-            {
-                Border border => border.Background,
-                Panel panel => panel.Background,
-                TemplatedControl control => control.Background,
-                _ => null,
-            };
-            Assert.IsTrue(
-                background is null or { Opacity: 0 } or ISolidColorBrush { Color.A: 0 },
-                $"The settings navigation is covered by {visual.GetType().Name}.");
-        }
-    }
-
-    private static void AssertGlassDefaults()
-    {
-        var tint = (Color)Application.Current!.Resources[
-            TKCode.Arc.DesignTokens.GlassPaneTokens.Key(
-                TKCode.Arc.DesignTokens.GlassPaneTokenKind.Tint)]!;
-        var fallbackTint = (Color)Application.Current.Resources[
-            TKCode.Arc.DesignTokens.GlassPaneTokens.Key(
-                TKCode.Arc.DesignTokens.GlassPaneTokenKind.FallbackTint)]!;
-        Assert.IsTrue(tint.A > 0 && tint.A < byte.MaxValue);
-        Assert.IsTrue(fallbackTint.A > tint.A);
-        Assert.AreEqual(
-            26d,
-            Application.Current.Resources[
-                TKCode.Arc.DesignTokens.GlassPaneTokens.Key(
-                    TKCode.Arc.DesignTokens.GlassPaneTokenKind.BlurRadius)]);
+        var widthKey = DesignTokens.SettingsPageTokens.Key(DesignTokens.SettingsPageTokenKind.NavWidth);
+        Assert.AreEqual(216d, Application.Current.Resources[widthKey]);
+        Assert.AreEqual(191d, navigation.Bounds.Width, 1d);
     }
 
     private static string? TitleOf(Visual root)

@@ -14,9 +14,6 @@ public partial class SshMonitorView : UserControl
     {
         InitializeComponent();
         Resources[CardTokens.Key(CardTokenKind.ContentPadding)] = new Thickness(0, 12);
-        Resources[ProgressRingTokens.Key(ProgressRingTokenKind.DiameterLG)] = 52d;
-        Resources[ProgressRingTokens.Key(ProgressRingTokenKind.StrokeThicknessLG)] = 3.5d;
-        Resources[ProgressRingTokens.Key(ProgressRingTokenKind.ValueFontSizeLG)] = 12d;
         Resources[ProgressTokens.Key(ProgressTokenKind.TrackHeight)] = 4d;
         SizeChanged += (_, args) => MonitorContent.Margin = new Thickness(args.NewSize.Width < 220 ? 10 : 13, 0);
         Loaded += (_, _) =>
@@ -30,11 +27,9 @@ public partial class SshMonitorView : UserControl
     private void OnThemeChanged(object? sender, EventArgs args)
     {
         var palette = Application.Current!.Resources;
-        Resources[ArcDesignTokens.Key(ArcDesignTokenKind.Series2)] = palette["MonitorPurple"];
-        Resources[ArcDesignTokens.Key(ArcDesignTokenKind.ControlTrack)] = palette["HostWell"];
-        MemoryMeter.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.Accent)] = palette["MonitorPurple"];
-        SwapMeter.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.Accent)] = palette["Amber"];
-        foreach (var disk in this.GetVisualDescendants().OfType<Progress>())
+        Resources[ArcDesignTokens.Key(ArcDesignTokenKind.Series2)] = palette["Accent"];
+        Resources[ArcDesignTokens.Key(ArcDesignTokenKind.ControlTrack)] = palette["SurfaceSubtle"];
+        foreach (var disk in this.GetVisualDescendants().OfType<Progress>().Where(bar => !bar.Classes.Contains("resource")))
         {
             SetDiskColor(disk);
         }

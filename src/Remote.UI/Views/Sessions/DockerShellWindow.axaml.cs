@@ -38,7 +38,6 @@ public partial class DockerShellWindow : ArcWindow
         InitializeComponent();
         Palette.AttachWindow(this);
         DockerTitleIcon.Data = DockerWindow.TitleIconGeometry;
-        ShellTerminal.Layers.Add(new SshTerminalPaneView.TerminalGlass(ShellTerminal));
         ShellTerminal.KeyPressed += OnTerminalKeyPressed;
         ShellTerminal.TextEntered += (_, text) => _ = SendAsync(Encoding.UTF8.GetBytes(text));
         ShellTerminal.SizeChanged += (_, _) => QueueResize();

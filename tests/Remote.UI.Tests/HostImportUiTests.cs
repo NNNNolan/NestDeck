@@ -197,9 +197,8 @@ public sealed class HostImportUiTests
                 Assert.IsNotNull(surface);
                 Assert.IsNull(surface.BackdropEffect);
                 var hostPage = FindNamed<Grid>(window, "HostPageSurface");
-                var pageBlur = hostPage.Effect as BlurEffect;
-                Assert.IsNotNull(pageBlur);
-                Assert.AreEqual(22d, pageBlur.Radius);
+                Assert.IsNull(hostPage.Effect);
+                Assert.IsTrue(surface.Background is ISolidColorBrush { Color.A: 255 });
 
                 CaptureScreenshot(
                     window,
@@ -1340,11 +1339,9 @@ public sealed class HostImportUiTests
 
     private static async Task<TKCode.Arc.Dialog> OpenImportAsync(Window window)
     {
-        var tools = FindNamed<TKCode.Arc.DropdownMenu>(window, "HostToolsMenu");
-        tools.IsOpen = true;
-        await WaitUntilAsync(() => tools.Menu.IsOpen, "Host actions did not open.");
-        tools.Items.OfType<TKCode.Arc.MenuEntry>().Single(entry =>
-            entry.Header?.ToString() == Strings.Get("ImportHosts")).PerformClick();
+        var import = FindNamed<TKCode.Arc.Button>(window, "HostImportButton");
+        Assert.IsTrue(import.IsEffectivelyVisible && import.IsEffectivelyEnabled);
+        import.Command!.Execute(null);
         await WaitUntilAsync(
             () => FindNamedOrDefault<TKCode.Arc.Dialog>(
                 window,

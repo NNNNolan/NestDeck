@@ -9,14 +9,6 @@ namespace Remote.UI.ViewModels.Hosts;
 
 public sealed class HostCardViewModel : LocalizedObservableObject
 {
-    private static readonly IBrush Terminal = Gradient("#565963", "#222328");
-    private static readonly IBrush Desktop = Gradient("#4DB6FF", "#0B66E9");
-    private static readonly IBrush Database = Gradient("#968BFF", "#6050D6");
-    private static readonly IBrush Cloud = Gradient("#29CBCF", "#008AAB");
-    private static readonly IBrush Container = Gradient("#FAAC50", "#EF7028");
-    private static readonly IBrush Telnet = Gradient("#3FB8AF", "#117C78");
-    private static readonly IBrush Serial = Gradient("#E8A84C", "#9D6216");
-    private static readonly IBrush RemoteDesktop = Gradient("#948BFF", "#5D4DD7");
     private readonly HostLibraryViewModel _owner;
 
     public HostCardViewModel(HostProfile profile, HostLibraryViewModel owner)
@@ -24,7 +16,7 @@ public sealed class HostCardViewModel : LocalizedObservableObject
         Profile = profile;
         Endpoint = HostProfileRules.FormatEndpoint(profile);
         SearchFields = HostLibraryQuery.SearchFields(profile, Endpoint);
-        (ProtocolIcon, IconBackground) = GetSymbol(profile);
+        ProtocolIcon = GetSymbol(profile);
         _owner = owner;
         EditCommand = new RelayCommand(() => owner.Edit(this));
         ConnectCommand = new AsyncRelayCommand(ConnectAsync, () => CanConnect);
@@ -60,7 +52,21 @@ public sealed class HostCardViewModel : LocalizedObservableObject
 
     public Geometry ProtocolIcon { get; }
 
-    public IBrush IconBackground { get; }
+    public bool IsInspected => ReferenceEquals(_owner.InspectedHost, this);
+
+    public string ConnectionLabel => Strings.Get(IsConnected ? "SessionConnected" : "HostReady");
+
+    public string AuthenticationLabel => Strings.Get(
+        IsSsh && Profile.SshOptions.AuthenticationMethod == SshAuthenticationMethod.PrivateKey
+            ? "AuthenticationPrivateKey"
+            : Profile.CredentialStrategy == CredentialStrategy.StoredReference
+                ? "CredentialStoredReference"
+                : "CredentialAskEveryTime");
+
+    public string LastConnection => Profile.LastConnectedUtc?.ToLocalTime().ToString("g", Strings.Culture)
+        ?? Strings.Get("NoHostActivity");
+
+    internal void NotifyInspectedChanged() => OnPropertyChanged(nameof(IsInspected));
 
     public string ProtocolLabel => Profile.Protocol switch
     {
@@ -129,6 +135,8 @@ public sealed class HostCardViewModel : LocalizedObservableObject
 
     protected override void RefreshLocalizedProperties()
     {
+        OnPropertyChanged(nameof(AuthenticationLabel));
+        OnPropertyChanged(nameof(LastConnection));
         OnPropertyChanged(nameof(AccessibleName));
         OnPropertyChanged(nameof(PinnedLabel));
         NotifySessionChanged();
@@ -161,42 +169,37 @@ public sealed class HostCardViewModel : LocalizedObservableObject
 
     internal void NotifySessionChanged()
     {
+        OnPropertyChanged(nameof(ConnectionLabel));
         OnPropertyChanged(nameof(IsConnected));
         OnPropertyChanged(nameof(ConnectLabel));
         OnPropertyChanged(nameof(ConnectAccessibleName));
     }
 
-    private static (Geometry Icon, IBrush Background) GetSymbol(HostProfile host)
+    private static Geometry GetSymbol(HostProfile host)
     {
         switch (host.Protocol)
         {
             case ConnectionProtocol.Rdp:
-                return (ArcIcons.Monitor, Desktop);
+                return ArcIcons.Monitor;
             case ConnectionProtocol.Telnet:
-                return (ArcIcons.Wifi, Telnet);
+                return ArcIcons.Wifi;
             case ConnectionProtocol.Serial:
-                return (ArcIcons.Cpu, Serial);
+                return ArcIcons.Cpu;
             case ConnectionProtocol.Vnc:
-                return (ArcIcons.Image, RemoteDesktop);
+                return ArcIcons.Image;
         }
 
         bool HasTag(string tag) => host.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase);
         if (host.GroupPath.EndsWith("数据存储", StringComparison.Ordinal) || HasTag("NAS") || HasTag("PostgreSQL"))
         {
-            return (ArcIcons.Database, Database);
+            return ArcIcons.Database;
         }
 
         if (host.GroupPath == "边缘节点" || HasTag("CDN"))
         {
-            return (ArcIcons.Cloud, Cloud);
+            return ArcIcons.Cloud;
         }
 
-        return HasTag("K8s") ? (ArcIcons.Package, Container) : (ArcIcons.Terminal, Terminal);
+        return HasTag("K8s") ? ArcIcons.Package : ArcIcons.Terminal;
     }
-
-    private static LinearGradientBrush Gradient(string top, string bottom) => new()
-    {
-        EndPoint = new Avalonia.RelativePoint(0, 1, Avalonia.RelativeUnit.Relative),
-        GradientStops = [new GradientStop(Color.Parse(top), 0), new GradientStop(Color.Parse(bottom), 1)]
-    };
 }

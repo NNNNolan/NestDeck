@@ -7,13 +7,12 @@
              x:Class="Remote.UI.Views.Sessions.SshSessionView"
              x:DataType="vm:SshSessionTabViewModel"
              ClipToBounds="True">
-  <Grid RowDefinitions="*,22"
+  <Grid RowDefinitions="*,28"
         ColumnDefinitions="Auto,*">
   <Border x:Name="MonitorDockHost"
-          Grid.RowSpan="2"
-          Width="244"
+          Width="224"
           IsVisible="{Binding IsMonitorVisible}"
-          Background="{DynamicResource HostPanel}"
+          Background="{DynamicResource Panel}"
           BorderBrush="{DynamicResource Line}"
           BorderThickness="0,0,1,0">
     <views:SshMonitorView DataContext="{Binding Monitor}" />
@@ -37,7 +36,7 @@
       </arc:ScrollArea>
 
       <Border IsVisible="{Binding IsStatusVisible}"
-              Background="{DynamicResource WindowTint}">
+              Background="{DynamicResource Surface}">
         <StackPanel Width="390"
                     Spacing="12"
                     HorizontalAlignment="Center"
@@ -114,12 +113,12 @@
 
       <Border x:Name="SessionStatusRail"
               Grid.Row="1"
-              Grid.Column="1"
-              Height="22"
+              Grid.ColumnSpan="2"
+              Height="28"
               Padding="12,0"
               IsHitTestVisible="False"
-              Background="{DynamicResource TitleGlass}"
-              BorderBrush="{DynamicResource GlassEdge}"
+              Background="{DynamicResource TitleBar}"
+              BorderBrush="{DynamicResource Line}"
               BorderThickness="0,1,0,0">
         <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto"
               ColumnSpacing="7">

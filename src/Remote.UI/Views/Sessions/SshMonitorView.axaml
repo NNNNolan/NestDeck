@@ -8,18 +8,15 @@
              x:DataType="vm:SshMonitorViewModel" ClipToBounds="True">
   <UserControl.Resources>
     <DataTemplate x:Key="Meter" x:DataType="vm:SshMonitorMeterViewModel">
-      <StackPanel Spacing="2">
-        <Grid Height="52" Margin="0,0,0,2">
-          <arc:ProgressRing Value="{Binding Value}" Size="Large" Maximum="100" Thickness="3.5"
-                            IsValueVisible="True" IsVisible="{Binding IsValueVisible}"
-                            AutomationProperties.Name="{Binding Label}" HorizontalAlignment="Center" />
-          <TextBlock Text="{Binding Placeholder}" IsVisible="{Binding IsPlaceholderVisible}"
-                     TextWrapping="Wrap" TextAlignment="Center" Classes="muted" />
+      <StackPanel Spacing="4">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Text="{Binding Label}" />
+          <TextBlock Grid.Column="1" Text="{Binding Value, StringFormat='{}{0:0}%'}" FontWeight="SemiBold" IsVisible="{Binding IsValueVisible}" />
+          <TextBlock Grid.Column="1" Text="{Binding Placeholder}" Classes="muted" IsVisible="{Binding IsPlaceholderVisible}" />
         </Grid>
-        <TextBlock Text="{Binding Label}" HorizontalAlignment="Center" />
-        <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Center" Margin="2,0">
-          <TextBlock Text="{Binding Detail}" Classes="muted" FontSize="{DynamicResource UiFontSize11}" />
-        </Viewbox>
+        <arc:Progress Classes="resource" Value="{Binding Value}" Maximum="100" IsValueVisible="False"
+                      IsVisible="{Binding IsValueVisible}" AutomationProperties.Name="{Binding Label}" />
+        <TextBlock Text="{Binding Detail}" Classes="muted" FontSize="{DynamicResource UiFontSize10}" />
       </StackPanel>
     </DataTemplate>
   </UserControl.Resources>
@@ -59,7 +56,7 @@
       <StackPanel Spacing="3" Margin="0,14,0,11" ToolTip.Tip="{Binding SampleTimeLabel}">
         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
           <TextBlock Text="{Binding HostName}" Classes="title" FontSize="{DynamicResource UiFontSize14}" />
-          <Ellipse Grid.Column="1" Width="6" Height="6" Fill="{DynamicResource HostLive}" IsVisible="{Binding IsConnected}" />
+          <Ellipse Grid.Column="1" Width="6" Height="6" Fill="{DynamicResource Success}" IsVisible="{Binding IsConnected}" />
           <TextBlock Grid.Column="2" Text="{Binding ConnectionStateLabel}" />
         </Grid>
         <TextBlock Text="{Binding Endpoint}" Classes="mono muted" ToolTip.Tip="{Binding Endpoint}" />
@@ -74,11 +71,11 @@
       </StackPanel>
       <arc:Card>
         <StackPanel Spacing="8">
-          <UniformGrid Columns="3" Margin="0,0,0,5">
+          <StackPanel Spacing="10" Margin="0,0,0,5">
             <ContentControl Content="{Binding Cpu}" ContentTemplate="{StaticResource Meter}" />
             <ContentControl x:Name="MemoryMeter" Content="{Binding Memory}" ContentTemplate="{StaticResource Meter}" />
             <ContentControl x:Name="SwapMeter" Content="{Binding Swap}" ContentTemplate="{StaticResource Meter}" />
-          </UniformGrid>
+          </StackPanel>
           <Grid ColumnDefinitions="*,Auto">
             <TextBlock Classes="title" Text="{res:Loc Key=SessionMonitorCpuAndMemory}" />
             <TextBlock Grid.Column="1" Classes="muted" Text="{Binding TrendPeriod}" />
@@ -92,6 +89,51 @@
                              ValueBinding="{CompiledBinding MemoryPercent, DataType=models:SshMonitorCombinedTrendPoint}" />
           </arc:LineChart>
           <TextBlock Classes="muted" Text="{res:Loc Key=SessionMonitorNoTrend}" IsVisible="{Binding HasNoCpuTrend}" TextAlignment="Center" />
+        </StackPanel>
+      </arc:Card>
+      <arc:Card>
+        <StackPanel Spacing="6">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="title" Text="{res:Loc Key=SessionMonitorDisk}" />
+            <TextBlock Grid.Column="1" Classes="muted" Text="{res:Loc Key=SessionMonitorDiskUsage}" />
+          </Grid>
+          <ItemsControl ItemsSource="{Binding Disks}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="models:SshMonitorDiskRow">
+                <StackPanel Spacing="5" Margin="0,0,0,10">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                    <TextBlock Classes="mono" Text="{Binding MountPoint}" ToolTip.Tip="{Binding MountPoint}" />
+                    <TextBlock Grid.Column="1" Classes="mono muted" Text="{Binding UsageLabel}" />
+                  </Grid>
+                  <arc:Progress Value="{Binding UsedPercent}" Maximum="100" IsValueVisible="False" Loaded="OnDiskLoaded" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Text="{Binding DiskNotice}" Classes="muted" IsVisible="{Binding HasNoDisks}" />
+        </StackPanel>
+      </arc:Card>
+      <arc:Card>
+        <StackPanel Spacing="7">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="{res:Loc Key=SessionMonitorNetwork}" Classes="title" />
+            <TextBlock Grid.Column="1" Text="{Binding NetworkName}" Classes="mono muted" />
+          </Grid>
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="2">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowDown}" Size="12" Foreground="{DynamicResource Accent}" />
+            <TextBlock Grid.Column="1" Text="{Binding ReceivedRate}" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" />
+            <arc:ArcGlyph Grid.Column="2" Data="{x:Static arc:ArcIcons.ArrowUp}" Size="12" Foreground="{DynamicResource Accent}" />
+            <TextBlock Grid.Column="3" Text="{Binding TransmittedRate}" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" />
+          </Grid>
+          <arc:LineChart Label="{res:Loc Key=SessionMonitorNetwork}" Unit="B/s"
+                         IsVisible="{Binding HasNetworkTrend}" ItemsSource="{Binding NetworkTrend}"
+                         XBinding="{CompiledBinding TimeLabel, DataType=models:SshMonitorNetworkTrendPoint}">
+            <arc:ChartSeries Name="{res:Loc Key=SessionMonitorReceived}" Key="received" HasArea="True"
+                             ValueBinding="{CompiledBinding ReceivedBytesPerSecond, DataType=models:SshMonitorNetworkTrendPoint}" />
+            <arc:ChartSeries Name="{res:Loc Key=SessionMonitorTransmitted}" Key="transmitted" HasArea="False"
+                             ValueBinding="{CompiledBinding TransmittedBytesPerSecond, DataType=models:SshMonitorNetworkTrendPoint}" />
+          </arc:LineChart>
+          <TextBlock Text="{res:Loc Key=SessionMonitorNoTrend}" Classes="muted" IsVisible="{Binding HasNoNetworkTrend}" TextAlignment="Center" />
         </StackPanel>
       </arc:Card>
       <arc:Card>
@@ -117,51 +159,6 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
           <TextBlock Text="{Binding ProcessNotice}" Classes="muted" IsVisible="{Binding HasNoProcesses}" />
-        </StackPanel>
-      </arc:Card>
-      <arc:Card>
-        <StackPanel Spacing="7">
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Text="{res:Loc Key=SessionMonitorNetwork}" Classes="title" />
-            <TextBlock Grid.Column="1" Text="{Binding NetworkName}" Classes="mono muted" />
-          </Grid>
-          <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="2">
-            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowDown}" Size="12" Foreground="{DynamicResource HostLink}" />
-            <TextBlock Grid.Column="1" Text="{Binding ReceivedRate}" FontWeight="SemiBold" Foreground="{DynamicResource HostLink}" />
-            <arc:ArcGlyph Grid.Column="2" Data="{x:Static arc:ArcIcons.ArrowUp}" Size="12" Foreground="{DynamicResource MonitorPurple}" />
-            <TextBlock Grid.Column="3" Text="{Binding TransmittedRate}" FontWeight="SemiBold" Foreground="{DynamicResource MonitorPurple}" />
-          </Grid>
-          <arc:LineChart Label="{res:Loc Key=SessionMonitorNetwork}" Unit="B/s"
-                         IsVisible="{Binding HasNetworkTrend}" ItemsSource="{Binding NetworkTrend}"
-                         XBinding="{CompiledBinding TimeLabel, DataType=models:SshMonitorNetworkTrendPoint}">
-            <arc:ChartSeries Name="{res:Loc Key=SessionMonitorReceived}" Key="received" HasArea="True"
-                             ValueBinding="{CompiledBinding ReceivedBytesPerSecond, DataType=models:SshMonitorNetworkTrendPoint}" />
-            <arc:ChartSeries Name="{res:Loc Key=SessionMonitorTransmitted}" Key="transmitted" HasArea="False"
-                             ValueBinding="{CompiledBinding TransmittedBytesPerSecond, DataType=models:SshMonitorNetworkTrendPoint}" />
-          </arc:LineChart>
-          <TextBlock Text="{res:Loc Key=SessionMonitorNoTrend}" Classes="muted" IsVisible="{Binding HasNoNetworkTrend}" TextAlignment="Center" />
-        </StackPanel>
-      </arc:Card>
-      <arc:Card>
-        <StackPanel Spacing="6">
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Classes="title" Text="{res:Loc Key=SessionMonitorDisk}" />
-            <TextBlock Grid.Column="1" Classes="muted" Text="{res:Loc Key=SessionMonitorDiskUsage}" />
-          </Grid>
-          <ItemsControl ItemsSource="{Binding Disks}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="models:SshMonitorDiskRow">
-                <StackPanel Spacing="5" Margin="0,0,0,10">
-                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
-                    <TextBlock Classes="mono" Text="{Binding MountPoint}" ToolTip.Tip="{Binding MountPoint}" />
-                    <TextBlock Grid.Column="1" Classes="mono muted" Text="{Binding UsageLabel}" />
-                  </Grid>
-                  <arc:Progress Value="{Binding UsedPercent}" Maximum="100" IsValueVisible="False" Loaded="OnDiskLoaded" />
-                </StackPanel>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-          <TextBlock Text="{Binding DiskNotice}" Classes="muted" IsVisible="{Binding HasNoDisks}" />
         </StackPanel>
       </arc:Card>
     </StackPanel>

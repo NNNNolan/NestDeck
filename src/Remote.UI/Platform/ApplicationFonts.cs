@@ -5,7 +5,7 @@ namespace Remote.UI.Platform;
 internal static class ApplicationFonts
 {
     private static readonly string[] PreferredCjkFamilies =
-        ["DengXian", "等线", "Microsoft YaHei UI", "Microsoft YaHei", "微软雅黑"];
+        ["Microsoft YaHei UI", "DengXian", "等线", "Microsoft YaHei", "微软雅黑"];
 
     internal static FontManagerOptions CreateOptions() =>
         OperatingSystem.IsWindows()

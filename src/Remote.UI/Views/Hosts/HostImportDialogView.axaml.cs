@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Data;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -14,7 +13,6 @@ namespace Remote.UI.Views.Hosts;
 
 public partial class HostImportDialogView : UserControl
 {
-    private IDisposable? _pageBlur;
     private IDisposable? _surfaceBackground;
     private IDisposable? _surfaceBorder;
     private TopLevel? _window;
@@ -150,28 +148,16 @@ public partial class HostImportDialogView : UserControl
 
     private void OnHostImportOpened(object? sender, EventArgs e)
     {
-        RestorePageBlur();
         RestoreSurface();
 
         _window = TopLevel.GetTopLevel(this);
-        var page = _window?
-            .GetVisualDescendants()
-            .OfType<Control>()
-            .FirstOrDefault(control => control.Name == "HostPageSurface");
-        if (page is not null)
-        {
-            _pageBlur = page.SetValue(
-                Visual.EffectProperty,
-                new BlurEffect { Radius = 22 },
-                BindingPriority.StyleTrigger);
-        }
-
         var surface = HostImportDialog.Surface;
         if (surface is not null)
         {
+            surface.CornerRadius = new CornerRadius(14);
             _surfaceBackground = surface.Bind(
                 TemplatedControl.BackgroundProperty,
-                new DynamicResourceExtension("ImportGlass"));
+                new DynamicResourceExtension("Surface"));
             _surfaceBorder = surface.Bind(
                 TemplatedControl.BorderBrushProperty,
                 new DynamicResourceExtension("Line"));
@@ -217,14 +203,7 @@ public partial class HostImportDialogView : UserControl
             _window = null;
         }
 
-        RestorePageBlur();
         RestoreSurface();
-    }
-
-    private void RestorePageBlur()
-    {
-        _pageBlur?.Dispose();
-        _pageBlur = null;
     }
 
     private void RestoreSurface()

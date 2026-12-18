@@ -51,7 +51,13 @@
   <data name="AssistantArchivedNotice" xml:space="preserve"><value>This conversation is read-only</value></data>
   <data name="AssistantWelcome" xml:space="preserve"><value>What can I help you with?</value></data>
   <data name="AssistantMessagePlaceholder" xml:space="preserve"><value>Ask the AI assistant</value></data>
-  <data name="AssistantApprovalPending" xml:space="preserve"><value>Pending</value></data>
+  <data name="AssistantSessionPlaceholder" xml:space="preserve"><value>Ask about this session</value></data>
+  <data name="AssistantApprovalPending" xml:space="preserve"><value>Confirmation required to run</value></data>
+  <data name="AssistantHistoryCount" xml:space="preserve"><value>{0} {1}</value></data>
+  <data name="AssistantLoadAverage" xml:space="preserve"><value>1 min load</value></data>
+  <data name="AssistantProcessors" xml:space="preserve"><value>Logical CPUs</value></data>
+  <data name="AssistantCommandRequest" xml:space="preserve"><value>Run command request</value></data>
+  <data name="AssistantCurrent" xml:space="preserve"><value>Current</value></data>
   <data name="AssistantAttachImage" xml:space="preserve"><value>Attach an image</value></data>
   <data name="AssistantImagePrompt" xml:space="preserve"><value>Please analyze this image.</value></data>
   <data name="AssistantImageUnavailable" xml:space="preserve"><value>Select one readable PNG or JPEG image up to 4 MiB.</value></data>
@@ -244,7 +250,6 @@
 <data name="SettingsLogRetentionDays" xml:space="preserve"><value>Retention days</value></data>
 <data name="SettingsLogRetentionUnit" xml:space="preserve"><value>days</value></data>
 <data name="SettingsLogRetentionCleanupFailed" xml:space="preserve"><value>Logs older than the retention period could not be removed.</value></data>
-  <data name="SettingsTransparency" xml:space="preserve"><value>Overall transparency</value></data>
   <data name="SettingsUiFont" xml:space="preserve"><value>Interface font</value></data>
   <data name="SettingsUiFontSize" xml:space="preserve"><value>Interface font size</value></data>
   <data name="SettingsTerminalFont" xml:space="preserve"><value>Terminal monospace font</value></data>
@@ -252,8 +257,6 @@
   <data name="SettingsUiFontPreview" xml:space="preserve"><value>Remote desktop 远程桌面 0123456789</value></data>
   <data name="SettingsFontDefault" xml:space="preserve"><value>System default ({0})</value></data>
   <data name="SettingsFontMissing" xml:space="preserve"><value>{0} is unavailable. Using {1}.</value></data>
-  <data name="SettingsTransparencyUnavailable" xml:space="preserve"><value>Transparency unavailable</value></data>
-  <data name="SettingsTransparencyFallback" xml:space="preserve"><value>This system cannot composite a transparent window. The saved preference is kept and an opaque background is used.</value></data>
   <data name="SettingsStartup" xml:space="preserve"><value>Startup and appearance</value></data>
   <data name="SettingsShortcut" xml:space="preserve"><value>Quick launcher shortcut</value></data>
   <data name="SettingsShortcutReset" xml:space="preserve"><value>Restore default</value></data>
@@ -1009,7 +1012,7 @@
   <data name="SftpUploadSkipped" xml:space="preserve"><value>Skipped {0} items</value></data>
   <data name="SftpUploadSymbolicLinks" xml:space="preserve"><value>Skipped {0} symbolic links</value></data>
   <data name="SftpUploadUnsupported" xml:space="preserve"><value>Skipped {0} unsupported items</value></data>
-  <data name="EventLogTitle" xml:space="preserve"><value>Logs</value></data>
+  <data name="EventLogTitle" xml:space="preserve"><value>Activity log</value></data>
   <data name="EventLogTable" xml:space="preserve"><value>Event log</value></data>
   <data name="EventLogSearchLabel" xml:space="preserve"><value>Search logs</value></data>
   <data name="EventLogSearchPlaceholder" xml:space="preserve"><value>Search event, host or protocol</value></data>
@@ -1198,6 +1201,14 @@
   <data name="AiSshInlineCompletionUnavailable" xml:space="preserve"><value>AI completion unavailable</value></data>
   <data name="AiSshInlineCompletionRateLimited" xml:space="preserve"><value>AI completion rate limit reached</value></data>
   <data name="AiSshInlineCompletionAuthentication" xml:space="preserve"><value>AI completion authentication failed</value></data>
+  <data name="SshSuggestTitle" xml:space="preserve"><value>Command suggestions</value></data>
+  <data name="SshSuggestSelect" xml:space="preserve"><value>Select</value></data>
+  <data name="SshSuggestComplete" xml:space="preserve"><value>Complete</value></data>
+  <data name="AiInlineQuote" xml:space="preserve"><value>{0} lines quoted</value></data>
+  <data name="AiInlineFollow" xml:space="preserve"><value>Ask a follow-up</value></data>
+  <data name="AiInlineLogs" xml:space="preserve"><value>Related logs</value></data>
+  <data name="AiInlineDiagnose" xml:space="preserve"><value>Generate diagnostic command</value></data>
+  <data name="AiInlineTime" xml:space="preserve"><value>Find time window</value></data>
   <data name="AiSshInlineTaskGenerate" xml:space="preserve"><value>Generate command</value></data>
   <data name="AiSshInlineTaskPlaceholder" xml:space="preserve"><value>Describe what you want to do</value></data>
   <data name="AiSshInlineTaskSubmit" xml:space="preserve"><value>Generate</value></data>
@@ -1279,4 +1290,64 @@
   <data name="VncSendCtrlAltDelete" xml:space="preserve"><value>Send Ctrl+Alt+Del</value></data>
   <data name="VncShared" xml:space="preserve"><value>Allow shared session</value></data>
   <data name="VncTextClipboard" xml:space="preserve"><value>Text clipboard</value></data>
+  <data name="InspectorTitle" xml:space="preserve"><value>Selected host</value></data>
+  <data name="HostConnectionInfo" xml:space="preserve"><value>Connection</value></data>
+  <data name="HostActivity" xml:space="preserve"><value>Recent activity</value></data>
+  <data name="HostReady" xml:space="preserve"><value>Available</value></data>
+  <data name="HostState" xml:space="preserve"><value>Status</value></data>
+  <data name="CopyHostAddress" xml:space="preserve"><value>Copy address</value></data>
+  <data name="HostConnectionSummary" xml:space="preserve"><value>{0} connected    {1} pinned</value></data>
+  <data name="ImportAction" xml:space="preserve"><value>Import</value></data>
+  <data name="NoHostActivity" xml:space="preserve"><value>No recent connections</value></data>
+  <data name="HostLastConnection" xml:space="preserve"><value>Last connection</value></data>
+  <data name="HostCopyUnavailable" xml:space="preserve"><value>Clipboard unavailable</value></data>
+  <data name="WorkspaceReady" xml:space="preserve"><value>Workspace ready</value></data>
+  <data name="ToggleTheme" xml:space="preserve"><value>Toggle theme</value></data>
+  <data name="RdpShortcutFailed" xml:space="preserve"><value>Unable to send shortcut</value></data>
+  <data name="FileKindColumn" xml:space="preserve"><value>Type</value></data>
+  <data name="LogCategory" xml:space="preserve"><value>Category</value></data>
+  <data name="LogResult" xml:space="preserve"><value>Result</value></data>
+  <data name="LogFiles" xml:space="preserve"><value>Files</value></data>
+  <data name="LogSecurity" xml:space="preserve"><value>Security</value></data>
+  <data name="LogSystem" xml:space="preserve"><value>System</value></data>
+  <data name="LogDetail" xml:space="preserve"><value>Event details</value></data>
+  <data name="LogRaw" xml:space="preserve"><value>Raw record</value></data>
+  <data name="LogRelated" xml:space="preserve"><value>Same host</value></data>
+  <data name="LogCopy" xml:space="preserve"><value>Copy record</value></data>
+  <data name="LogOpen" xml:space="preserve"><value>Open session</value></data>
+  <data name="LogExport" xml:space="preserve"><value>Export</value></data>
+  <data name="LogExportError" xml:space="preserve"><value>Could not export log</value></data>
+  <data name="LogCount" xml:space="preserve"><value>{0} records</value></data>
+  <data name="SettingsFollowTheme" xml:space="preserve"><value>Follow system theme</value></data>
+  <data name="SettingsAccent" xml:space="preserve"><value>Accent</value></data>
+  <data name="SettingsCobalt" xml:space="preserve"><value>Cobalt</value></data>
+  <data name="SettingsCorner" xml:space="preserve"><value>Corner radius</value></data>
+  <data name="SettingsSmall" xml:space="preserve"><value>Small</value></data>
+  <data name="SettingsMedium" xml:space="preserve"><value>Medium</value></data>
+  <data name="SettingsLarge" xml:space="preserve"><value>Large</value></data>
+  <data name="SettingsDensity" xml:space="preserve"><value>Density</value></data>
+  <data name="SettingsStandard" xml:space="preserve"><value>Standard</value></data>
+  <data name="SettingsCompact" xml:space="preserve"><value>Compact</value></data>
+  <data name="SettingsDefaultProtocol" xml:space="preserve"><value>Default protocol</value></data>
+  <data name="SettingsTerminal" xml:space="preserve"><value>Terminal</value></data>
+  <data name="SettingsFiles" xml:space="preserve"><value>Files and transfers</value></data>
+  <data name="SettingsInitialDirectory" xml:space="preserve"><value>Initial local directory</value></data>
+  <data name="SettingsAbsolutePath" xml:space="preserve"><value>Absolute path</value></data>
+  <data name="SettingsKeys" xml:space="preserve"><value>Shortcuts</value></data>
+  <data name="SettingsCurrent" xml:space="preserve"><value>Current settings</value></data>
+  <data name="SettingsSource" xml:space="preserve"><value>Source</value></data>
+  <data name="SettingsChanges" xml:space="preserve"><value>Changes</value></data>
+  <data name="SettingsSave" xml:space="preserve"><value>Save settings</value></data>
+  <data name="SettingsRevert" xml:space="preserve"><value>Revert changes</value></data>
+  <data name="DockerResourceEmpty" xml:space="preserve"><value>No resources</value></data>
+  <data name="DockerVolumes" xml:space="preserve"><value>Volumes</value></data>
+  <data name="DockerNetworks" xml:space="preserve"><value>Networks</value></data>
+  <data name="DockerCpu" xml:space="preserve"><value>CPU usage</value></data>
+  <data name="DockerMemory" xml:space="preserve"><value>Memory</value></data>
+  <data name="DockerLimit" xml:space="preserve"><value>Limit</value></data>
+  <data name="WorkspaceTools" xml:space="preserve"><value>Tool windows</value></data>
+  <data name="WorkspaceCommon" xml:space="preserve"><value>Common tools</value></data>
+  <data name="DockerOpen" xml:space="preserve"><value>Open container window</value></data>
+  <data name="DockerConnect" xml:space="preserve"><value>Connect to an SSH host</value></data>
+  <data name="RemoteDesktopTool" xml:space="preserve"><value>RDP desktop</value></data>
 </root>

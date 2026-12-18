@@ -103,7 +103,8 @@ public sealed partial class SftpBrowserViewModel : LocalizedObservableObject, IA
 
     internal SftpFileOperations? FileOperations => _fileOperations;
 
-    internal string InitialLocalPath => _initialLocalPath;
+    internal string? InitialLocalDirectory { get; set; }
+    internal string InitialLocalPath => InitialLocalDirectory ?? _initialLocalPath;
 
     internal bool CanTransfer =>
         _transferQueue is { CanDownload: true } &&

@@ -438,7 +438,7 @@ public sealed class TransferWorkspaceUiTests
                     new Rect(new Point(0, 0), window.ClientSize),
                     "transfer popover");
                 Assert.IsTrue(
-                    transferList.Bounds.Width >= 398 - 0.5,
+                    transferList.Bounds.Width >= 292 - 0.5,
                     "The transfer list was clipped below its prototype width.");
 
                 var queuedId = firstSnapshot.Id;
@@ -1147,11 +1147,11 @@ public sealed class TransferWorkspaceUiTests
 
     private static void AssertSurfaceWidths(Control surface)
     {
-        Assert.AreEqual(438d, surface.MaxWidth);
-        Assert.AreEqual(430d, surface.MinWidth);
+        Assert.AreEqual(332d, surface.MaxWidth);
+        Assert.AreEqual(320d, surface.MinWidth);
         Assert.IsTrue(
-            surface.Bounds.Width >= 430 - 0.5 &&
-            surface.Bounds.Width <= 438 + 0.5,
+            surface.Bounds.Width >= 320 - 0.5 &&
+            surface.Bounds.Width <= 332 + 0.5,
             $"Unexpected transfer popover width {surface.Bounds.Width}.");
     }
 

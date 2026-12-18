@@ -394,7 +394,7 @@ public sealed class SshSessionUiTests
 
                 var initialWrites = channel.Writes.Count;
                 window.KeyTextInput("l");
-                var panel = view.FindControl<TKCode.Arc.GlassCard>("CompletionPanel")!;
+                var panel = view.FindControl<Avalonia.Controls.Border>("CompletionPanel")!;
                 Assert.IsTrue(panel.IsVisible);
                 Assert.IsTrue(panel.Margin.Top >= terminal.CursorRectangle.Bottom,
                     "The completion panel was not anchored to the terminal cursor.");
@@ -1380,8 +1380,8 @@ public sealed class SshSessionUiTests
                 var selectedSample = new Rect(selectedCell.X + 1, selectedCell.Y + 1, 1, 1);
                 var unselectedCell = terminal.CellBounds(12, 0, 1);
                 var unselectedSample = new Rect(unselectedCell.X + 1, unselectedCell.Y + 1, 1, 1);
-                var before = RenderTerminalAlpha(terminal, selectedSample);
-                Assert.AreEqual(0, before, "Unselected terminal cell should be transparent.");
+                var before = RenderedFrameSampler.Sample(terminal, selectedSample);
+            Assert.AreEqual(byte.MaxValue, before.Alpha);
 
                 var startPoint = terminal.TranslatePoint(
                     terminal.CellBounds(0, 0, 1).Center,
@@ -1396,10 +1396,10 @@ public sealed class SshSessionUiTests
 
                 Assert.AreEqual("first", pane.GetSelectedText());
                 Assert.IsTrue(terminal.IsFocused, "Dragging terminal text did not retain keyboard focus.");
-                var after = RenderTerminalAlpha(terminal, selectedSample);
-                Assert.IsTrue(after > before, "Selected terminal cell was not highlighted.");
-                var unselected = RenderTerminalAlpha(terminal, unselectedSample);
-                Assert.AreEqual(0, unselected, "Selection highlight leaked outside the selection.");
+                var after = RenderedFrameSampler.Sample(terminal, selectedSample);
+            Assert.AreNotEqual(before, after, "Selected terminal cell was not highlighted.");
+                var unselected = RenderedFrameSampler.Sample(terminal, unselectedSample);
+            Assert.AreEqual(before, unselected, "Selection highlight leaked outside the selection.");
 
                 var clipboard = TopLevel.GetTopLevel(window)!.Clipboard!;
                 var writesBeforeCopy = channel.Writes.Count;
@@ -2861,7 +2861,7 @@ public sealed class SshSessionUiTests
     });
 
     [TestMethod]
-    public async Task TerminalGlass_KeepsDefaultTransparentAndPreservesAnsiBackground()
+    public async Task Terminal_KeepsDefaultOpaqueAndPreservesAnsiBackground()
     {
         var host = await _service.CreateAsync(
             CreateHost("atlas-prod-01", "192.0.2.61") with { Username = "ops" });
@@ -2940,8 +2940,8 @@ public sealed class SshSessionUiTests
                 var padding = SampleCenter(bitmap, new Rect(0, 0, 8, 8));
                 var blank = SampleCenter(bitmap, blankBounds);
                 var background = SampleCenter(bitmap, backgroundBounds);
-                Assert.AreEqual(0, (int)padding.Alpha, "Terminal padding alpha");
-                Assert.AreEqual(0, (int)blank.Alpha, "Default terminal background alpha");
+                Assert.AreEqual(255, (int)padding.Alpha, "Terminal padding alpha");
+                Assert.AreEqual(255, (int)blank.Alpha, "Default terminal background alpha");
                 Assert.AreEqual(255, (int)background.Alpha, "ANSI background alpha");
                 AssertRgb(background, 18, 52, 86, "ANSI background");
             }
@@ -3631,11 +3631,6 @@ public sealed class SshSessionUiTests
             0,
             bitmap.Height - 1);
         return bitmap.GetPixel(x, y);
-    }
-
-    private static byte RenderTerminalAlpha(TerminalView terminal, Rect sample)
-    {
-        return RenderedFrameSampler.Sample(terminal, sample).Alpha;
     }
 
     private static async Task WaitForClipboardTextAsync(

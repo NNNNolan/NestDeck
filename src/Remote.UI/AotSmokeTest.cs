@@ -116,7 +116,7 @@ internal static class AotSmokeTest
         var appearance = new AppearanceSettingsStore(Path.Combine(directory, "appearance.json"));
         var preferences = AppearancePreferences.Default(AppearanceTheme.Dark) with
         {
-            Transparency = 70,
+            DensityIndex = 1,
             UiLanguage = AppearancePreferences.EnglishLanguage
         };
         await appearance.SaveAsync(preferences);

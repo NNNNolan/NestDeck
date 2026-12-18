@@ -90,6 +90,28 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
     [ObservableProperty]
     private int _protocolIndex;
 
+    [ObservableProperty]
+    private HostCardViewModel? _inspectedHost;
+
+    partial void OnInspectedHostChanged(HostCardViewModel? oldValue, HostCardViewModel? newValue)
+    {
+        oldValue?.NotifyInspectedChanged();
+        newValue?.NotifyInspectedChanged();
+    }
+
+    public IReadOnlyList<HostCardViewModel> QuickHosts => _recentHosts.Take(3).Select(host => _cards[host.Id]).ToArray();
+
+    public string ConnectionSummary => Strings.Format("HostConnectionSummary",
+        Hosts.Count(card => card.IsConnected), PinnedHosts.Count);
+
+    [RelayCommand]
+    private void ClearFilters()
+    {
+        SearchText = string.Empty;
+        ProtocolIndex = 0;
+        SelectedGroup = Scopes.FirstOrDefault();
+    }
+
     public bool IsTableView => ViewIndex == 1;
 
     public IReadOnlyList<HostCardViewModel>? TableHosts => IsTableView ? Hosts : null;
@@ -320,8 +342,11 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
 
     internal bool IsConnected(HostProfile host) => _isConnected?.Invoke(host) == true;
 
-    internal void NotifySessionChanged(Guid hostId) =>
+    internal void NotifySessionChanged(Guid hostId)
+    {
         _cards.GetValueOrDefault(hostId)?.NotifySessionChanged();
+        OnPropertyChanged(nameof(ConnectionSummary));
+    }
 
     [RelayCommand]
     private void ToggleSidebar() => IsSidebarOpen = !IsSidebarOpen;
@@ -495,6 +520,8 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         return RecoverAndReloadAsync(showBusy: true);
     }
 
+    internal int DefaultProtocolIndex { get; set; }
+
     [RelayCommand]
     private void NewHost()
     {
@@ -509,7 +536,10 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
             null,
             () => ReloadAsync(),
             OnEditorCleanupPending,
-            SelectedGroup?.Path ?? string.Empty);
+            SelectedGroup?.Path ?? string.Empty)
+        {
+            ProtocolIndex = DefaultProtocolIndex,
+        };
     }
 
     [RelayCommand]
@@ -1364,6 +1394,7 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
     {
         _allHosts = allHosts;
         _cards = allHosts.ToDictionary(host => host.Id, host => new HostCardViewModel(host, this));
+        OnPropertyChanged(nameof(QuickHosts));
         SetError(null);
         Scopes =
         [
@@ -1464,7 +1495,10 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         var pinnedCount = filtered.TakeWhile(card => card.IsPinned).Count();
         PinnedHosts = filtered[..pinnedCount];
         OtherHosts = filtered[pinnedCount..];
+        InspectedHost = filtered.FirstOrDefault(card => card.HostId == InspectedHost?.HostId)
+            ?? filtered.FirstOrDefault();
         Hosts = filtered;
+        OnPropertyChanged(nameof(ConnectionSummary));
         OnPropertyChanged(nameof(PinnedHosts));
         OnPropertyChanged(nameof(OtherHosts));
         OnPropertyChanged(nameof(HasBothSections));
@@ -1637,6 +1671,7 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
     protected override void RefreshLocalizedProperties()
     {
         OnPropertyChanged(nameof(HostCount));
+        OnPropertyChanged(nameof(ConnectionSummary));
         OnPropertyChanged(nameof(ErrorMessage));
         OnPropertyChanged(nameof(HasError));
         OnPropertyChanged(nameof(DeleteTitle));

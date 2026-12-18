@@ -34,7 +34,7 @@ public sealed class SftpPaneView : UserControl, IDisposable
     };
     private readonly Grid _navigation = new()
     {
-        ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+        ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
         VerticalAlignment = VerticalAlignment.Center,
     };
     private readonly Arc.Button _switch = new()
@@ -100,6 +100,7 @@ public sealed class SftpPaneView : UserControl, IDisposable
     private readonly Arc.Button _back;
     private readonly Arc.Button _forward;
     private readonly Arc.Button _up;
+    private readonly Arc.Button _refresh;
     private readonly Arc.DropdownMenu _drives;
     private readonly Arc.Button _driveButton;
     private readonly Arc.Button _add;
@@ -117,9 +118,8 @@ public sealed class SftpPaneView : UserControl, IDisposable
         _pane = pane ?? throw new ArgumentNullException(nameof(pane));
         _activation = new ViewActivationTracker(this);
         ClipToBounds = true;
-        _frame.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Panel"));
-        _frame.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Hairline"));
-        _frame.CornerRadius = new CornerRadius(9);
+        _frame.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Workspace"));
+        _frame.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Line"));
         _frame.ClipToBounds = true;
         Content = _frame;
 
@@ -129,6 +129,8 @@ public sealed class SftpPaneView : UserControl, IDisposable
         _back = IconButton(SftpText.Back, Arc.ArcIcons.ArrowLeft, () => _ = GoBackObservedAsync());
         _forward = IconButton(SftpText.Forward, Arc.ArcIcons.ArrowRight, () => _ = GoForwardObservedAsync());
         _up = IconButton(SftpText.Up, Arc.ArcIcons.ArrowUp, () => _ = GoUpObservedAsync());
+        _refresh = IconButton(SftpText.Refresh, Arc.ArcIcons.RefreshCw, () => _ = ReloadObservedAsync());
+        _refresh.Name = "RefreshButton";
         _driveButton = IconButton(SftpText.Drives, Arc.ArcIcons.Database);
         _drives = new Arc.DropdownMenu { Name = "DriveMenu", Label = SftpText.Drives, Trigger = _driveButton };
         _drives.Opened += (_, _) => RebuildDriveMenu();
@@ -166,10 +168,13 @@ public sealed class SftpPaneView : UserControl, IDisposable
         _navigation.Children.Add(navigationButtons);
         Grid.SetColumn(_path, 1);
         _navigation.Children.Add(_path);
-        _navigation.Margin = new Thickness(1, 0, 0, 0);
+        Grid.SetColumn(_refresh, 2);
+        _navigation.Children.Add(_refresh);
+        _navigation.Margin = new Thickness(1, 2, 0, 0);
 
         _header.Children.Add(_endpoints);
-        Grid.SetColumn(_navigation, 1);
+        Grid.SetRow(_navigation, 1);
+        Grid.SetColumnSpan(_navigation, 3);
         _header.Children.Add(_navigation);
         var actions = new StackPanel
         {
@@ -185,8 +190,8 @@ public sealed class SftpPaneView : UserControl, IDisposable
         {
             Child = _header,
             BorderThickness = new Thickness(0, 0, 0, 1),
-            Background = Brushes.Transparent,
         };
+        strip.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Panel"));
         strip.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Hairline"));
 
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
@@ -201,6 +206,9 @@ public sealed class SftpPaneView : UserControl, IDisposable
         Grid.SetRow(_picker, 1);
         root.Children.Add(_picker);
 
+        _table.CornerRadius = default;
+        _table.BorderThickness = default;
+        _table.FontSize = 11;
         _table.SetFiles(_pane.VisibleFiles);
         _table.Resources[TableToken.CompactBreakpoint] = 0d;
         _table.Resources[TableToken.HeaderHeight] = 31d;
@@ -367,7 +375,7 @@ public sealed class SftpPaneView : UserControl, IDisposable
     {
         _chromeIndex = index;
         _chromeCount = count;
-        _frame.BorderThickness = new Thickness(1);
+        _frame.BorderThickness = new Thickness(index % 2, index / 2, 0, 0);
         _add.IsVisible = count < 4;
         _close.IsVisible = count > 1;
         AutomationProperties.SetName(this, SftpText.Pane(index + 1));
@@ -488,11 +496,7 @@ public sealed class SftpPaneView : UserControl, IDisposable
 
     private void SizeToolbar(double width)
     {
-        var compact = width < 570;
-        Grid.SetRow(_navigation, compact ? 1 : 0);
-        Grid.SetColumn(_navigation, compact ? 0 : 1);
-        Grid.SetColumnSpan(_navigation, compact ? 3 : 1);
-        _filter.Width = width < 350 ? 94 : 118;
+        _filter.Width = width < 350 ? 94 : 134;
         _switch.MaxWidth = Math.Clamp(width - 178, 50, 154);
     }
 
@@ -596,6 +600,7 @@ public sealed class SftpPaneView : UserControl, IDisposable
         SetButtonLabel(_back, SftpText.Back);
         SetButtonLabel(_forward, SftpText.Forward);
         SetButtonLabel(_up, SftpText.Up);
+        SetButtonLabel(_refresh, SftpText.Refresh);
         SetButtonLabel(_driveButton, SftpText.Drives);
         _drives.Label = SftpText.Drives;
         SetButtonLabel(_add, SftpText.AddPane);
@@ -632,17 +637,17 @@ public sealed class SftpPaneView : UserControl, IDisposable
 
         if (_table.Columns.Count > 1)
         {
-            _table.Columns[1].Header = SftpText.Modified;
+            _table.Columns[1].Header = SftpText.Size;
         }
 
         if (_table.Columns.Count > 2)
         {
-            _table.Columns[2].Header = SftpText.Size;
+            _table.Columns[2].Header = _pane.UsesRemoteColumns ? SftpText.Permissions : Strings.Get("FileKindColumn");
         }
 
         if (_table.Columns.Count > 3)
         {
-            _table.Columns[3].Header = SftpText.Permissions;
+            _table.Columns[3].Header = SftpText.Modified;
         }
 
         if (_table.Columns.Count > 4)
@@ -657,6 +662,7 @@ public sealed class SftpPaneView : UserControl, IDisposable
         _back.IsEnabled = canNavigate && _pane.CanGoBack;
         _forward.IsEnabled = canNavigate && _pane.CanGoForward;
         _up.IsEnabled = canNavigate && _pane.CanGoUp;
+        _refresh.IsEnabled = canNavigate && _pane.ShowFileTable;
         _drives.IsVisible = OperatingSystem.IsWindows() && _pane.IsLocal;
         _drives.IsEnabled = canNavigate;
     }
@@ -724,15 +730,6 @@ public sealed class SftpPaneView : UserControl, IDisposable
         });
         _table.Columns.Add(name);
 
-        var modified = Arc.DataTableColumn.Create<SftpFileItemViewModel>(
-            SftpText.Modified,
-            file => file.ModifiedText,
-            "modified");
-        modified.SortValueSelector = value =>
-            ((SftpFileItemViewModel)value).Entry.LastWriteTimeUtc;
-        modified.Width = new GridLength(112);
-        _table.Columns.Add(modified);
-
         var size = Arc.DataTableColumn.Create<SftpFileItemViewModel>(
             SftpText.Size,
             file => file.SizeText,
@@ -741,17 +738,35 @@ public sealed class SftpPaneView : UserControl, IDisposable
         size.Width = new GridLength(65);
         _table.Columns.Add(size);
 
+        if (_pane.UsesRemoteColumns)
+        {
+            var permissions = Arc.DataTableColumn.Create<SftpFileItemViewModel>(
+                SftpText.Permissions,
+                file => file.Permissions,
+                "permissions");
+            permissions.Width = new GridLength(94);
+            _table.Columns.Add(permissions);
+        }
+        else
+        {
+            var kind = Arc.DataTableColumn.Create<SftpFileItemViewModel>(
+                Strings.Get("FileKindColumn"), file => file.KindText, "kind");
+            kind.Width = new GridLength(76);
+            _table.Columns.Add(kind);
+        }
+
+        var modified = Arc.DataTableColumn.Create<SftpFileItemViewModel>(
+            SftpText.Modified,
+            file => file.ModifiedText,
+            "modified");
+        modified.SortValueSelector = value =>
+            ((SftpFileItemViewModel)value).Entry.LastWriteTimeUtc;
+        modified.Width = new GridLength(112);
+        _table.Columns.Add(modified);
         if (!_pane.UsesRemoteColumns)
         {
             return;
         }
-
-        var permissions = Arc.DataTableColumn.Create<SftpFileItemViewModel>(
-            SftpText.Permissions,
-            file => file.Permissions,
-            "permissions");
-        permissions.Width = new GridLength(94);
-        _table.Columns.Add(permissions);
 
         var owner = Arc.DataTableColumn.Create<SftpFileItemViewModel>(
             SftpText.Owner,
@@ -1575,6 +1590,11 @@ public sealed class SftpPaneView : UserControl, IDisposable
             return;
         }
 
+        await ReloadObservedAsync();
+    }
+
+    private async Task ReloadObservedAsync()
+    {
         try
         {
             await _pane.ReloadAsync();

@@ -144,6 +144,16 @@ public sealed class EventLogUiTests
                 log.Rows.Single(row => row.Id == 1).Timestamp);
             Assert.IsFalse(log.HasLoadError);
 
+            log.FilterIndex = 2;
+            Assert.AreEqual(2L, log.VisibleRows.Single().Id);
+            Assert.AreEqual(2L, log.SelectedRow!.Id);
+            Assert.AreEqual(1L, log.RelatedRows.Single().Id);
+            log.FilterIndex = 3;
+            Assert.AreEqual(0, log.VisibleRows.Count);
+            Assert.IsNull(log.SelectedRow);
+            log.FilterIndex = 0;
+            Assert.AreEqual(3, log.VisibleRows.Count);
+
             await log.SetSearchTextAsync("SFTP");
             CollectionAssert.AreEquivalent(
                 new long[] { 2 },

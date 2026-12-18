@@ -129,7 +129,6 @@ public sealed class StartupSettingsTests
         var saved = new AppearancePreferences(
             AppearancePreferences.CurrentVersion,
             AppearanceTheme.Light,
-            null,
             QuickLauncherShortcut: "Ctrl+Alt+F8");
         await store.SaveAsync(saved);
 
@@ -521,8 +520,7 @@ public sealed class StartupSettingsTests
             var store = new AppearanceSettingsStore(AppearancePath);
             await store.SaveAsync(new AppearancePreferences(
                 AppearancePreferences.CurrentVersion,
-                AppearanceTheme.Light,
-                null));
+                AppearanceTheme.Light));
             var launch = new FakeLaunchAtLoginService();
             var hotkey = new FakeLauncherHotkeyService
             {
@@ -562,8 +560,7 @@ public sealed class StartupSettingsTests
             var store = new AppearanceSettingsStore(AppearancePath);
             await store.SaveAsync(new AppearancePreferences(
                 AppearancePreferences.CurrentVersion,
-                AppearanceTheme.Light,
-                null));
+                AppearanceTheme.Light));
             var launch = new FakeLaunchAtLoginService();
             var hotkey = new FakeLauncherHotkeyService();
             var viewModel = new AppearanceSettingsViewModel(
@@ -605,8 +602,7 @@ public sealed class StartupSettingsTests
             var store = new AppearanceSettingsStore(AppearancePath);
             await store.SaveAsync(new AppearancePreferences(
                 AppearancePreferences.CurrentVersion,
-                AppearanceTheme.Light,
-                null));
+                AppearanceTheme.Light));
             var hotkey = new FakeLauncherHotkeyService
             {
                 CommitSucceeds = false
@@ -644,8 +640,7 @@ public sealed class StartupSettingsTests
             var store = new FakeAppearanceSettingsStore(
                 new AppearancePreferences(
                     AppearancePreferences.CurrentVersion,
-                    AppearanceTheme.Light,
-                    null))
+                    AppearanceTheme.Light))
             {
                 FailOnSaveNumber = 2
             };
@@ -797,20 +792,25 @@ public sealed class StartupSettingsTests
                 window.Show();
                 Dispatcher.UIThread.RunJobs();
 
+                var page = view.FindControl<SettingsPage>("SettingsPageHost")!;
+                Assert.IsTrue(page.Select(view.FindControl<SettingsSection>("ShortcutsSection")!));
+                Dispatcher.UIThread.RunJobs();
                 var shortcut = FindNamed<Input>(
                     window,
                     "ShortcutInput");
                 var reset = FindNamed<TKCode.Arc.Button>(
                     window,
                     "ShortcutResetButton");
+                Assert.AreEqual("Alt+M", shortcut.Text);
+                Assert.IsTrue(reset.IsEffectivelyVisible);
+                Assert.IsTrue(HasText(window, "Quick launcher shortcut"));
+                Assert.IsTrue(page.Select(view.FindControl<SettingsSection>("ConnectionSection")!));
+                Dispatcher.UIThread.RunJobs();
                 var launch = FindNamed<Switch>(
                     window,
                     "LaunchAtLoginSwitch");
-                Assert.AreEqual("Alt+M", shortcut.Text);
-                Assert.IsTrue(reset.IsEffectivelyVisible);
                 Assert.IsTrue(launch.IsEffectivelyVisible);
                 Assert.IsTrue(HasText(window, "Startup and appearance"));
-                Assert.IsTrue(HasText(window, "Quick launcher shortcut"));
                 Assert.IsTrue(HasText(window, "Start when I sign in"));
             }
             finally

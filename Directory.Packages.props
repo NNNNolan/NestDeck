@@ -19,7 +19,6 @@
     <PackageVersion Include="TKCode.Arc" Version="1.3.3" />
     <PackageVersion Include="TKCode.Arc.Blocks.Ai" Version="1.3.3" />
     <PackageVersion Include="TKCode.Arc.Blocks" Version="1.3.3" />
-    <PackageVersion Include="TKCode.Arc.Special" Version="1.3.3" />
     <PackageVersion Include="TKCode.Arc.Terminal" Version="1.3.3" />
     <PackageVersion Include="TKCode.Arc.Editor.Controls" Version="1.3.3" />
     <PackageVersion Include="YamlDotNet" Version="16.3.0" />

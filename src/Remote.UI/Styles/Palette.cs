@@ -5,7 +5,6 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Remote.UI.Models.Settings;
-using Remote.UI.Platform;
 using TKCode.Arc;
 using DesignTokens = TKCode.Arc.DesignTokens;
 
@@ -15,61 +14,54 @@ public static class Palette
 {
     private static readonly (string Key, string Light, string Dark, string[] Tokens)[] Colors =
     [
-        ("Canvas", "#38F1F6FD", "#4D11141C", []),
-        ("Surface", "#94FFFFFF", "#B0242529", ["Surface"]),
-        ("Panel", "#57FFFFFF", "#66242529", ["SurfaceMuted"]),
-        ("Raised", "#EDFAFBFD", "#F2242529", ["SurfaceRaised"]),
-        ("ImportGlass", "#94FFFFFF", "#AB242529", []),
-        ("Ink", "#1D1D1F", "#F5F5F7", ["Foreground"]),
-        ("Muted", "#414C60", "#CAD0DD", ["TextMuted", "TextSecondary"]),
-        ("Line", "#16323943", "#1BFFFFFF", ["Border"]),
-        ("Hairline", "#10323943", "#11FFFFFF", ["BorderSubtle"]),
-        ("Accent", "#007AFF", "#0A84FF", ["Accent", "ControlOn", "Series1"]),
-        ("AccentStrong", "#0066D6", "#409CFF", ["AccentStrong"]),
-        ("AccentWash", "#16007AFF", "#1F0A84FF", ["AccentSubtle"]),
-        ("AccentInk", "#FFFFFF", "#FFFFFF", ["AccentForeground"]),
-        ("Success", "#248A3D", "#30D158", ["Success"]),
-        ("SuccessWash", "#1434C759", "#1F30D158", ["SuccessSubtle"]),
-        ("Blue", "#007AFF", "#64D2FF", ["Series2"]),
-        ("Folder", "#D18A16", "#E0A327", []),
-        ("FolderHighlight", "#FFD34E", "#FFD86B", []),
-        ("Amber", "#A86400", "#FF9F0A", ["Warning", "Series4"]),
-        ("AmberWash", "#17FF9500", "#1FFF9F0A", ["WarningSubtle"]),
-        ("Danger", "#D92D20", "#FF453A", ["Danger"]),
-        ("DangerWash", "#17FF3B30", "#21FF453A", ["DangerSubtle"]),
-        ("Lavender", "#AF52DE", "#BF5AF2", ["Series3"]),
-        ("RailGlass", "#3DFFFFFF", "#0FEBF1FF", []),
-        ("HostGlass", "#8AFFFFFF", "#1AEBF2FF", []),
-        ("HostPanel", "#40F7FBFF", "#3D151820", []),
-        ("HostPrimary", "#066ADB", "#0870DF", []),
-        ("HostActionWash", "#0F3C3C48", "#0FFFFFFF", []),
-        ("HostControl", "#CCFFFFFF", "#26EBF2FF", []),
-        ("HostLink", "#004CA6", "#94D4FF", []),
-        ("HostLive", "#29BF56", "#30D158", []),
-        ("HostSlider", "#FFFFFF", "#38EBF2FF", []),
-        ("HostWell", "#17464650", "#17FFFFFF", []),
-        ("HostRaised", "#B8FAFCFF", "#B821242E", []),
-        ("HostVeil", "#4D191E29", "#66000000", []),
-        ("FileGlass", "#94FFFFFF", "#AB18191D", []),
-        ("TitleGlass", "#3BFFFFFF", "#47131417", []),
-        ("MonitorPurple", "#5856D6", "#AC9AFF", []),
-        ("TerminalSurface", "#C4FFFFFF", "#C7090B10", []),
-        ("TerminalInk", "#1D1D1F", "#F5F5F7", []),
-        ("TerminalMuted", "#6E6E73", "#A1A1A6", []),
-        ("TerminalSelection", "#1C007AFF", "#290A84FF", []),
-        ("TerminalCursor", "#007AFF", "#0A84FF", []),
-        ("OpaqueFallback", "#F7F9FD", "#171A23", [])
+        ("Canvas", "#F4F4F5", "#111111", []),
+        ("TitleBar", "#FFFFFF", "#141414", []),
+        ("Rail", "#FCFCFC", "#141414", []),
+        ("Panel", "#FCFCFC", "#1E1E1E", ["SurfaceMuted"]),
+        ("Workspace", "#FFFFFF", "#191919", []),
+        ("Surface", "#FFFFFF", "#202020", ["Surface"]),
+        ("Raised", "#FFFFFF", "#202020", ["SurfaceRaised"]),
+        ("SurfaceSubtle", "#F8F8F8", "#242424", []),
+        ("Line", "#E9E9E9", "#2B2B2B", ["Border"]),
+        ("Hairline", "#EEEEEE", "#262626", ["BorderSubtle"]),
+        ("Ink", "#0B0B0B", "#F2F2F2", ["Foreground"]),
+        ("Muted", "#585858", "#B4B4B4", ["TextSecondary"]),
+        ("Subdued", "#7D7D7D", "#8C8C8C", ["TextMuted"]),
+        ("Accent", "#0562EF", "#6BA3FF", ["Accent", "ControlOn", "Series1"]),
+        ("AccentStrong", "#0054D7", "#87B5FF", ["AccentStrong"]),
+        ("AccentWash", "#E8F1FE", "#1D3151", ["AccentSubtle"]),
+        ("AccentBorder", "#B7D2FB", "#355E9B", []),
+        ("AccentInk", "#FFFFFF", "#111111", ["AccentForeground"]),
+        ("Success", "#1B7F4B", "#6ECF9B", ["Success"]),
+        ("SuccessWash", "#E3F0E7", "#1E2E23", ["SuccessSubtle"]),
+        ("Amber", "#976000", "#E2B25E", ["Warning", "Series4"]),
+        ("AmberWash", "#FFF3D8", "#322818", ["WarningSubtle"]),
+        ("Danger", "#C43227", "#FF8A80", ["Danger"]),
+        ("DangerWash", "#FDECEA", "#391D1B", ["DangerSubtle"]),
+        ("Blue", "#0562EF", "#6BA3FF", ["Series2"]),
+        ("Lavender", "#5856D6", "#AC9AFF", ["Series3"]),
+        ("Folder", "#0562EF", "#6BA3FF", []),
+        ("FolderHighlight", "#B7D2FB", "#355E9B", []),
+        ("HostVeil", "#61000000", "#85000000", []),
+        ("TerminalSurface", "#FAFAFA", "#111213", []),
+        ("TerminalInk", "#24272C", "#E7E8EA", []),
+        ("TerminalMuted", "#7D7D7D", "#8C8C8C", []),
+        ("TerminalSelection", "#240562EF", "#406BA3FF", []),
+        ("TerminalCursor", "#0562EF", "#6BA3FF", []),
+        ("OpaqueFallback", "#FFFFFF", "#202020", [])
     ];
-    private static readonly int[] FontSizes = [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 25, 26];
+    private static readonly int[] FontSizes = [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25, 26];
     private static readonly Lazy<(string Name, double Size)[]> ArcTypeSizes = new(ReadArcTypeSizes);
 
     public static event EventHandler? ThemeChanged;
 
     public static bool IsDark { get; private set; }
 
+    internal static int CornerIndex { get; private set; }
+    internal static int DensityIndex { get; private set; }
+
     public static void Apply(
         bool dark,
-        int? transparency = null,
         AppearancePreferences? preferences = null)
     {
         var app = Application.Current
@@ -83,9 +75,15 @@ public static class Palette
         var scale = (double)uiSize / AppearancePreferences.DefaultUiFontSize;
 
         IsDark = dark;
+        CornerIndex = preferences?.CornerIndex ?? 1;
+        DensityIndex = preferences?.DensityIndex ?? 0;
         ArcTheme.Apply(theme =>
         {
             theme.Appearance(dark ? ArcAppearance.Dark : ArcAppearance.Light);
+            theme.Token("RadiusControl", CornerIndex switch { 0 => "4", 2 => "10", _ => "7" });
+            theme.Token("RadiusPanel", CornerIndex switch { 0 => "6", 2 => "16", _ => "12" });
+            theme.Token("ControlSizeMD", DensityIndex == 1 ? "28" : "32");
+            theme.Token("ControlSizeSM", DensityIndex == 1 ? "24" : "28");
             theme.BodyFontFamily(uiFont);
             theme.DisplayFontFamily(uiFont);
             theme.MonoFontFamily(terminalFont);
@@ -105,6 +103,8 @@ public static class Palette
             }
         });
 
+        app.Resources[DesignTokens.SettingsPageTokens.Key(DesignTokens.SettingsPageTokenKind.NavBackground)] = app.Resources["Panel"];
+        app.Resources[DesignTokens.SettingsPageTokens.Key(DesignTokens.SettingsPageTokenKind.NavWidth)] = 216d;
         app.Resources["UiFontFamily"] = uiFont;
         app.Resources["HostNameSize"] = 13.5 * scale;
         app.Resources["HostBodySize"] = 12.5 * scale;
@@ -113,49 +113,26 @@ public static class Palette
         app.Resources["TerminalFontSize"] = (double)terminalSize;
         foreach (var size in FontSizes)
         {
-            app.Resources[FontSizeResource(size)] = size * scale;
+            var key = FontSizeResource(size);
+            if (!app.Resources.TryGetValue(key, out var current) || !Equals(current, size * scale))
+            {
+                app.Resources[key] = size * scale;
+            }
         }
 
-        GlassMaterial.Apply(app.Resources, dark);
-        SetTransparency(transparency);
         ThemeChanged?.Invoke(null, EventArgs.Empty);
     }
 
-    public const int DefaultWindowTransparency = 64;
-
     public static void AttachWindow(ArcWindow window, bool workspace = false)
     {
-        window.TransparencyLevelHint =
-        [
-            WindowTransparencyLevel.AcrylicBlur,
-            WindowTransparencyLevel.Blur,
-            WindowTransparencyLevel.Transparent
-        ];
-        window.Opened += OnWindowOpened;
+        window.TransparencyLevelHint = [WindowTransparencyLevel.None];
         TextOptions.SetTextRenderingMode(window, TextRenderingMode.Antialias);
-        window.Bind(TemplatedControl.BackgroundProperty, new DynamicResourceExtension(workspace ? "WorkspaceTint" : "WindowTint"));
+        window.Bind(TemplatedControl.BackgroundProperty, new DynamicResourceExtension(workspace ? "Canvas" : "Surface"));
         window.Bind(TemplatedControl.ForegroundProperty, new DynamicResourceExtension("Ink"));
         window.Bind(TemplatedControl.FontFamilyProperty, new DynamicResourceExtension("UiFontFamily"));
         window.Bind(TemplatedControl.FontSizeProperty, new DynamicResourceExtension(
             FontSizeResource(AppearancePreferences.DefaultUiFontSize)));
         window.Bind(TopLevel.TransparencyBackgroundFallbackProperty, new DynamicResourceExtension("OpaqueFallback"));
-    }
-
-    private static void OnWindowOpened(object? sender, EventArgs args)
-    {
-        if (sender is not ArcWindow window)
-        {
-            return;
-        }
-
-        var supported = OperatingSystem.IsWindows()
-            ? WindowsBackdrop.TryEnable(window)
-            : window.ActualTransparencyLevel != WindowTransparencyLevel.None;
-        if (!supported)
-        {
-            window.TransparencyLevelHint = [WindowTransparencyLevel.None];
-            window.Bind(TemplatedControl.BackgroundProperty, new DynamicResourceExtension("OpaqueFallback"));
-        }
     }
 
     internal static DynamicResourceExtension UiFontSize(int size) =>
@@ -171,17 +148,5 @@ public static class Palette
             .Where(kind => kind.ToString().StartsWith("Type", StringComparison.Ordinal))
             .Select(kind => (kind.ToString(), (double)defaults[DesignTokens.ArcDesignTokens.Key(kind)]))
             .ToArray();
-    }
-
-    public static void SetTransparency(int? transparency)
-    {
-        var resources = Application.Current!.Resources;
-        var baseColor = ((ISolidColorBrush)resources["OpaqueFallback"]!).Color;
-        var level = Math.Clamp(transparency ?? DefaultWindowTransparency, 0, 100);
-        var alpha = (byte)Math.Round(255d * (1d - level * 0.0075), MidpointRounding.AwayFromZero);
-        resources["WindowTint"] = new SolidColorBrush(
-            Color.FromArgb(alpha, baseColor.R, baseColor.G, baseColor.B));
-        ((DrawingBrush)resources["WorkspaceTint"]!).Opacity = alpha / 255d;
-        ((SolidColorBrush)resources["WorkspaceWash"]!).Opacity = Math.Max(0, 1 - level / (double)DefaultWindowTransparency);
     }
 }

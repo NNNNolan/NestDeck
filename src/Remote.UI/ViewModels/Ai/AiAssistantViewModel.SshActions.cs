@@ -31,8 +31,6 @@ public sealed partial class AiAssistantViewModel
 
     public event EventHandler<AiSshActionActivityChangedEventArgs>? SshActionActivityChanged;
 
-    internal event EventHandler? SshActionFollowUpCompleted;
-
     public AiSshActionCard? PendingSshAction =>
         _sshApprovals.Values.FirstOrDefault()?.Card;
 
@@ -749,6 +747,11 @@ public sealed partial class AiAssistantViewModel
                     : activityOutput + "\n" + Strings.Get("AssistantSshActionLogFailed");
             }
 
+            if (actionResultCanBeAnalyzed && actionResult == outcome.Summary)
+            {
+                approval.Activity.Metrics = outcome.Metrics;
+            }
+
             SetSshActionActivity(
                 approval.Activity,
                 activityStatus,
@@ -898,7 +901,6 @@ public sealed partial class AiAssistantViewModel
             TouchConversation(approval.Conversation);
             RefreshMessages();
             RefreshConversations();
-            SshActionFollowUpCompleted?.Invoke(this, EventArgs.Empty);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1486,6 +1488,8 @@ public sealed class AiSshActionActivity
     public string Summary { get; internal set; }
 
     public string? Output { get; internal set; }
+
+    internal AiServerMetrics? Metrics { get; set; }
 
     public bool CanUseResult { get; internal set; }
 

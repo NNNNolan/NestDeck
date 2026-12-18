@@ -6,18 +6,23 @@ using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Data;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Remote.Core.AI;
 using Remote.UI.Resources;
 using Remote.UI.ViewModels.Ai;
 using StreamMark.Avalonia.Extensions;
+using TKCode.Arc.DesignTokens;
 using Arc = TKCode.Arc;
 
 namespace Remote.UI.Views.Ai;
 
 public partial class AiAssistantView
 {
+    private static readonly AttachedProperty<string?> MessageTimeProperty =
+        AvaloniaProperty.RegisterAttached<AiAssistantView, AvaloniaObject, string?>("MessageTime");
+
     private Arc.AiComposer? _composer;
     private AiAssistantViewModel? _chatAssistant;
     private Guid _conversationId;
@@ -60,6 +65,7 @@ public partial class AiAssistantView
 
         if (_composer is not null)
         {
+            _composer.TemplateApplied -= OnComposerTemplateApplied;
             _composer.PropertyChanged -= OnComposerPropertyChanged;
             _composer.SizeChanged -= OnComposerSizeChanged;
         }
@@ -67,12 +73,44 @@ public partial class AiAssistantView
         _composer = e.NameScope.Find<Arc.AiComposer>(Arc.AiChat.ComposerPart);
         if (_composer is not null)
         {
+            _composer.MinLines = 2;
+            _composer.MaxLines = 4;
             _composer.MaxFileSize = AiImageAttachment.MaximumBytes;
             _composer.LongPasteCharacters = 0;
             _composer.LongPasteLines = 0;
+            _composer.TemplateApplied += OnComposerTemplateApplied;
             _composer.PropertyChanged += OnComposerPropertyChanged;
             _composer.SizeChanged += OnComposerSizeChanged;
             RefreshComposer();
+        }
+    }
+
+    private void OnMessageTimeLoaded(object? sender, RoutedEventArgs args)
+    {
+        if (sender is not TextBlock { Parent: StackPanel header } label ||
+            AdornerLayer.GetAdornedElement(header) is not Control part)
+        {
+            return;
+        }
+
+        var property = AvaloniaPropertyRegistry.Instance.FindRegistered(
+            part, part.Name == "PART_User" ? "Message" : "Reply");
+        if (property is not null && part.GetValue(property) is AvaloniaObject message)
+        {
+            label[!TextBlock.TextProperty] = message[!MessageTimeProperty];
+        }
+    }
+
+    private static void OnComposerTemplateApplied(object? sender, TemplateAppliedEventArgs args)
+    {
+        if (args.NameScope.Find<Control>(Arc.AiComposer.SendPart) is { } send)
+        {
+            send.Margin = new Thickness(8, 0, -38, 0);
+        }
+
+        if (args.NameScope.Find<TemplatedControl>(Arc.AiComposer.EditorPart) is { } editor)
+        {
+            editor.Padding = new Thickness(9, 8);
         }
     }
 
@@ -152,7 +190,15 @@ public partial class AiAssistantView
         }
 
         RefreshComposer(clearAttachments);
+        var showSuggestions = assistant is { CanEditDraft: true } && (assistant.IsEmpty || assistant.IsStandalone);
+        if (SuggestionBar.IsVisible != showSuggestions)
+        {
+            SuggestionBar.IsVisible = showSuggestions;
+            Chat.Resources[AiChatTokens.Key(AiChatTokenKind.DockTopPadding)] = showSuggestions ? 38d : 10d;
+        }
+        SessionIcon.Data = assistant?.ProtocolLabel == "RDP" ? Arc.ArcIcons.Monitor : Arc.ArcIcons.Terminal;
         var model = assistant?.ModelName ?? string.Empty;
+        ModelPill.IsVisible = !string.IsNullOrWhiteSpace(model);
         if (!string.Equals(Chat.SelectedModel?.Id ?? string.Empty, model, StringComparison.Ordinal))
         {
             Chat.Models.Clear();
@@ -174,6 +220,7 @@ public partial class AiAssistantView
                 assistant.Messages[pending.MessageCount] is { IsUser: true } user)
             {
                 pending.VisiblePrompt.Text = user.Text;
+                pending.VisiblePrompt.SetValue(MessageTimeProperty, user.LocalTime);
                 if (pending.MessageCount == 0)
                 {
                     pending.Conversation.Title = Strings.Get("AssistantTitle");
@@ -212,19 +259,16 @@ public partial class AiAssistantView
             if (message.IsUser)
             {
                 reply = new Arc.AiChatReply { Status = Arc.AiChatReplyStatus.Stopped };
-                var turn = new Arc.AiChatTurn(
-                    new Arc.AiChatUserMessage { Text = message.Text }, reply);
+                var prompt = new Arc.AiChatUserMessage { Text = message.Text };
+                prompt.SetValue(MessageTimeProperty, message.LocalTime);
+                var turn = new Arc.AiChatTurn(prompt, reply);
                 conversation.Turns.Add(turn);
                 _displayedTurns.Add(turn);
             }
             else if (reply is not null)
             {
-                reply.Text = message.Text;
                 reply.Status = Arc.AiChatReplyStatus.Done;
-                foreach (var activity in assistant.GetSshActions(message.Id))
-                {
-                    AddSshActionTool(reply, activity);
-                }
+                BindAnswer(reply, message, assistant);
 
                 reply = null;
             }
@@ -255,7 +299,7 @@ public partial class AiAssistantView
             Stopped = Strings.Get("AssistantStatusCancelled"),
             StoppedBeforeAnswering = Strings.Get("AssistantStatusCancelled"),
             ReplyFailed = Strings.Get("AssistantStatusFailed"),
-            Message = Strings.Get("AssistantMessagePlaceholder"),
+            Message = _assistant?.MessagePlaceholder ?? Strings.Get("AssistantMessagePlaceholder"),
         };
     }
 
@@ -309,15 +353,12 @@ public partial class AiAssistantView
         if (submission.VisiblePrompt.Text.Length != 0)
         {
             _displayedMessages = submission.Assistant.Messages.ToArray();
-            var messageId = submission.Assistant.Messages
+            var answer = submission.Assistant.Messages
                 .Skip(submission.MessageCount)
-                .LastOrDefault(static message => message.IsAssistant)?.Id;
-            if (messageId is { } id)
+                .LastOrDefault(static message => message.IsAssistant);
+            if (answer is not null)
             {
-                foreach (var activity in submission.Assistant.GetSshActions(id))
-                {
-                    AddSshActionTool(e.Reply, activity);
-                }
+                BindAnswer(e.Reply, answer, submission.Assistant);
             }
         }
         else
@@ -333,6 +374,23 @@ public partial class AiAssistantView
         Dispatcher.UIThread.Post(
             () => RefreshChat(rebuildTranscript: rebuild),
             DispatcherPriority.Input);
+    }
+
+    private void BindAnswer(
+        Arc.AiChatReply reply,
+        AiChatMessageViewModel message,
+        AiAssistantViewModel assistant)
+    {
+        reply.SetValue(MessageTimeProperty, message.LocalTime);
+        reply.Bind(Arc.AiChatReply.TextProperty, new Binding(nameof(AiChatMessageViewModel.Text))
+        {
+            Source = message,
+            Mode = BindingMode.OneWay,
+        });
+        foreach (var activity in assistant.GetSshActions(message.Id))
+        {
+            AddSshActionTool(reply, activity);
+        }
     }
 
     private void AddSshActionTool(Arc.AiChatReply reply, AiSshActionActivity activity)

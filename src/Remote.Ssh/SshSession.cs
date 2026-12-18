@@ -33,6 +33,10 @@ public enum SshFixedAction
     NetworkCounters,
     DiskUsage,
     ListContainers,
+    ContainerUsage,
+    ListDockerImages,
+    ListDockerVolumes,
+    ListDockerNetworks,
 }
 
 public sealed record SshCommandResult(int? ExitStatus, string StandardOutput, string StandardError, string? ExitSignal, bool Truncated);

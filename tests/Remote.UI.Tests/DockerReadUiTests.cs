@@ -56,6 +56,12 @@ public sealed class DockerReadUiTests
             {
                 list.Show();
                 await list.LoadAsync();
+                Assert.AreEqual(3.25, viewModel.SelectedContainer!.Usage!.CpuPercent);
+                Assert.AreEqual("128 MiB", viewModel.MemoryText);
+                viewModel.PageIndex = 2;
+                Assert.AreEqual("data", viewModel.Resources.Single().Name);
+                viewModel.PageIndex = 0;
+                Assert.AreEqual(0, viewModel.Resources.Count);
                 var enter = FindNamed<Arc.Button>(list, "DockerEnterButton");
                 viewModel.SelectedKeys = [DockerTerminalConnection.StoppedId];
                 Dispatcher.UIThread.RunJobs();
@@ -114,6 +120,14 @@ public sealed class DockerReadUiTests
 
         public ValueTask<SshCommandResult> RunFixedAsync(SshFixedAction action, CancellationToken cancellationToken)
         {
+            if (action == SshFixedAction.ListDockerVolumes)
+            {
+                return ValueTask.FromResult(new SshCommandResult(0, "data|local|local", string.Empty, null, false));
+            }
+            if (action == SshFixedAction.ContainerUsage)
+            {
+                return ValueTask.FromResult(new SshCommandResult(0, RunningId + "|3.25%|128MiB / 1GiB", string.Empty, null, false));
+            }
             Assert.AreEqual(SshFixedAction.ListContainers, action);
             const string lines =
                 "{\"Id\":\"" + RunningId + "\",\"Name\":\"web\",\"State\":\"running\",\"Image\":\"nginx\",\"Ports\":\"\"}\n" +

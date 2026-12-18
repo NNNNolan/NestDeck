@@ -10,10 +10,10 @@
                WindowStartupLocation="CenterOwner">
   <arc:ArcWindow.TitleBar>
     <arc:TitleBar x:Name="EditorTitleBar"
-                  Background="{DynamicResource TitleGlass}" />
+                  Background="{DynamicResource TitleBar}" />
   </arc:ArcWindow.TitleBar>
 
-  <Grid RowDefinitions="Auto,*,Auto" Background="{DynamicResource FileGlass}">
+  <Grid RowDefinitions="Auto,*,Auto" Background="{DynamicResource Surface}">
     <Grid ColumnDefinitions="*,Auto" Margin="14,8" ColumnSpacing="12">
       <TextBlock x:Name="FileNameText"
                  FontSize="{DynamicResource UiFontSize13}"

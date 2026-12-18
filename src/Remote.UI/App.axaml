@@ -13,9 +13,14 @@
       <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
       <Setter Property="FontSize" Value="{DynamicResource UiFontSize12}" />
     </Style>
-    <Style Selector="arc|Button:primary">
-      <Setter Property="Background" Value="{DynamicResource Accent}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    <Style Selector="arc|Dialog">
+      <Setter Property="BackdropBlur" Value="0" />
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="ScrimBrush" Value="{DynamicResource HostVeil}" />
+    </Style>
+    <Style Selector="arc|Button:primary, arc|Button:primary:pointerover, arc|Button:primary:pressed">
+      <Setter Property="Background" Value="{DynamicResource Ink}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Ink}" />
       <Setter Property="Foreground" Value="{DynamicResource AccentInk}" />
     </Style>
   </Application.Styles>

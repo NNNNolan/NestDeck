@@ -13,7 +13,6 @@ public enum AppearanceTheme
 public sealed record AppearancePreferences(
     int Version,
     AppearanceTheme Theme,
-    int? Transparency,
     string? UiLanguage = AppearancePreferences.SystemLanguage,
     string? QuickLauncherShortcut = null,
     string SshPromptTheme = AppearancePreferences.NativePromptTheme,
@@ -23,15 +22,20 @@ public sealed record AppearancePreferences(
     int TerminalFontSize = AppearancePreferences.DefaultTerminalFontSize,
     bool TranslatePublicDescriptions = false,
     string TranslationProvider = PublicDescriptionTranslationService.MyMemory,
-    int LogRetentionDays = AppearancePreferences.DefaultLogRetentionDays)
+    int LogRetentionDays = AppearancePreferences.DefaultLogRetentionDays,
+    bool FollowSystemTheme = false,
+    int CornerIndex = 1,
+    int DensityIndex = 0,
+    int DefaultProtocolIndex = 0,
+    string? InitialLocalDirectory = null)
 {
     public const int CurrentVersion = 1;
     public const string SystemLanguage = SupportedLanguages.SystemValue;
     public const string NativePromptTheme = "native";
     public const string SimplePromptTheme = "simple";
     public const string PowerlinePromptTheme = "powerline";
-    public const int DefaultUiFontSize = 14;
-    public const int DefaultTerminalFontSize = 15;
+    public const int DefaultUiFontSize = 13;
+    public const int DefaultTerminalFontSize = 13;
     public const int DefaultLogRetentionDays = EventLogRetention.DefaultDays;
     public const int MinimumLogRetentionDays = EventLogRetention.MinimumDays;
     public const int MaximumLogRetentionDays = EventLogRetention.MaximumDays;
@@ -47,7 +51,6 @@ public sealed record AppearancePreferences(
         return new AppearancePreferences(
             CurrentVersion,
             theme,
-            Transparency: null,
             UiLanguage: SystemLanguage);
     }
 
@@ -65,10 +68,15 @@ public sealed record AppearancePreferences(
                 $"Unknown appearance theme {Theme}.");
         }
 
-        if (Transparency is < 0 or > 100)
+        if (CornerIndex is < 0 or > 2 || DensityIndex is < 0 or > 1 || DefaultProtocolIndex is < 0 or > 4)
         {
-            throw new InvalidDataException(
-                "Appearance transparency must be between 0 and 100.");
+            throw new InvalidDataException("Invalid appearance or connection option.");
+        }
+
+        if (InitialLocalDirectory is not null &&
+            (!Path.IsPathFullyQualified(InitialLocalDirectory) || InitialLocalDirectory.Any(char.IsControl)))
+        {
+            throw new InvalidDataException("The initial local directory must be an absolute path.");
         }
 
         if (!EventLogRetention.IsValid(LogRetentionDays))

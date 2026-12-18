@@ -27,8 +27,6 @@ internal static class Program
 
     private static AppBuilder BuildAvaloniaApp(SingleInstance? instance, bool startHidden = false)
     {
-        // Keep Avalonia's GPU-first Windows pipeline. Forced software composition
-        // makes full-window glass redraws stall during resize and scrolling.
         return AppBuilder.Configure(() => new App { Instance = instance, StartHidden = startHidden })
             .With(ApplicationFonts.CreateOptions())
             .UsePlatformDetect()
@@ -38,7 +36,6 @@ internal static class Program
                 .UseArcMarkdown()
                 .UseArcBlocks(blocks => blocks.UseSettings())
                 .UseArcBlocksAi(ai => ai.UseAiChat())
-                .UseArcSpecial(special => special.UseGlass())
                 .WithTheme(theme => theme.MotionLevel(ArcMotionLevel.Full)));
     }
 }

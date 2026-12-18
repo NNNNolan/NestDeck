@@ -41,12 +41,12 @@ public sealed class RdpInputMappingTests
     }
 
     [TestMethod]
-    public void PointerMapping_HandlesUniformLetterboxing()
+    public void PointerMapping_FillsViewportWithIndependentAxisScales()
     {
         var viewport = new Size(1000, 600);
 
         Assert.IsTrue(RdpInputMapping.TryMapPointer(
-            new Point(200, 0),
+            new Point(0, 0),
             viewport,
             800,
             800,
@@ -66,7 +66,7 @@ public sealed class RdpInputMappingTests
         Assert.AreEqual(400, centerY);
 
         Assert.IsTrue(RdpInputMapping.TryMapPointer(
-            new Point(799.9, 599.9),
+            new Point(999.9, 599.9),
             viewport,
             800,
             800,
@@ -76,12 +76,33 @@ public sealed class RdpInputMappingTests
         Assert.AreEqual(799, bottomRightY);
 
         Assert.IsFalse(RdpInputMapping.TryMapPointer(
-            new Point(199.9, 300),
+            new Point(1000, 300),
             viewport,
             800,
             800,
             out _,
             out _));
+        Assert.IsFalse(RdpInputMapping.TryMapPointer(new Point(-1, 10), viewport, 800, 800, out _, out _));
+        Assert.IsFalse(RdpInputMapping.TryMapPointer(new Point(100, 600), viewport, 800, 800, out _, out _));
+    }
+
+    [TestMethod]
+    public void ShortcutMapping_ReleasesKeysInReverseOrder()
+    {
+        foreach (var (shortcut, modifier, key, flags) in new[]
+        {
+            (RdpShortcut.ControlEscape, 0x1D, 0x01, RdpKeyboardFlags.None),
+            (RdpShortcut.AltTab, 0x38, 0x0F, RdpKeyboardFlags.None),
+            (RdpShortcut.WindowsLock, 0x5B, 0x26, RdpKeyboardFlags.Extended),
+        })
+        {
+            var sequence = RdpInputMapping.CreateShortcut(shortcut);
+            Assert.AreEqual(4, sequence.Length);
+            AssertKeyboard(sequence[0], (ushort)modifier, flags);
+            AssertKeyboard(sequence[1], (ushort)key, RdpKeyboardFlags.None);
+            AssertKeyboard(sequence[2], (ushort)key, RdpKeyboardFlags.Release);
+            AssertKeyboard(sequence[3], (ushort)modifier, flags | RdpKeyboardFlags.Release);
+        }
     }
 
     [TestMethod]

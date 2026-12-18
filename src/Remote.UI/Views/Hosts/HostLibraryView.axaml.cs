@@ -2,7 +2,7 @@ using System.Collections.ObjectModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Data;
+using Avalonia.Input.Platform;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.MarkupExtensions;
@@ -34,7 +34,6 @@ internal sealed partial class HostCardRow : ObservableObject
     [ObservableProperty] private HostCardViewModel? _first;
     [ObservableProperty] private HostCardViewModel? _second;
     [ObservableProperty] private HostCardViewModel? _third;
-    [ObservableProperty] private HostCardViewModel? _fourth;
 
     public static void Update(ObservableCollection<HostCardRow> rows, IReadOnlyList<HostCardViewModel> cards, int columns)
     {
@@ -58,7 +57,6 @@ internal sealed partial class HostCardRow : ObservableObject
             row.First = cards[offset];
             row.Second = columns >= 2 && offset + 1 < cards.Count ? cards[offset + 1] : null;
             row.Third = columns >= 3 && offset + 2 < cards.Count ? cards[offset + 2] : null;
-            row.Fourth = columns >= 4 && offset + 3 < cards.Count ? cards[offset + 3] : null;
             if (index == rows.Count)
             {
                 rows.Add(row);
@@ -75,7 +73,6 @@ public partial class HostLibraryView : UserControl
     private readonly ObservableCollection<HostCardRow> _cardItems = [];
     private HostLibraryViewModel? _viewModel;
     private Combobox? _groupCombobox;
-    private IDisposable? _pageBlur;
     private IDisposable? _surfaceBackground;
     private IDisposable? _surfaceBorder;
     private string _groupSearchDraft = string.Empty;
@@ -207,9 +204,10 @@ public partial class HostLibraryView : UserControl
         GroupTree.ItemCollapsed += (_, args) => _collapsedGroups.Add(((HostGroupFilter)args.Item).Path);
         GroupTree.ItemExpanded += (_, args) => _collapsedGroups.Remove(((HostGroupFilter)args.Item).Path);
         HostPageSurface.SizeChanged += OnPageSizeChanged;
-        LibraryContent.SizeChanged += (_, change) =>
+        LibraryContent.SizeChanged += (_, change) => HostInspector.IsVisible = change.NewSize.Width >= 836;
+        HostCollection.SizeChanged += (_, change) =>
         {
-            var columns = change.NewSize.Width switch { < 500 => 1, < 755 => 2, < 1010 => 3, _ => 4 };
+            var columns = change.NewSize.Width switch { < 482 => 1, < 682 => 2, _ => 3 };
             if (_columns != columns)
             {
                 _columns = columns;
@@ -217,12 +215,11 @@ public partial class HostLibraryView : UserControl
             }
         };
         HostTable.Resources[TableTokens.Key(TableTokenKind.CompactBreakpoint)] = 490d;
-        HostTable.Resources[TableTokens.Key(TableTokenKind.HeaderHeight)] = 27d;
-        HostTable.Resources[TableTokens.Key(TableTokenKind.RowHeight)] = 32d;
+        HostTable.Resources[TableTokens.Key(TableTokenKind.HeaderHeight)] = 34d;
+        HostTable.Resources[TableTokens.Key(TableTokenKind.RowHeight)] = 42d;
+        HostCollection.AddHandler(PointerPressedEvent, OnHostPressed, RoutingStrategies.Tunnel);
         HostTable.Resources[TableTokens.Key(TableTokenKind.CellBlockPadding)] = 3d;
         HostTable.Resources[TableTokens.Key(TableTokenKind.CellInlinePadding)] = 11d;
-        HostPageSurface.Resources[GlassPaneTokens.Key(GlassPaneTokenKind.BlurRadius)] = 0d;
-        HostPageSurface.Resources[GlassPaneTokens.Key(GlassPaneTokenKind.Glaze)] = Brushes.Transparent;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         DataContextChanged += OnDataContextChanged;
@@ -239,13 +236,7 @@ public partial class HostLibraryView : UserControl
     private void OnThemeChanged(object? sender, EventArgs args)
     {
         var palette = Application.Current!.Resources;
-        var surface = HostPageSurface.Resources;
-        surface[GlassPaneTokens.Key(GlassPaneTokenKind.Tint)] = palette["HostGlass"];
-        surface[GlassPaneTokens.Key(GlassPaneTokenKind.FallbackTint)] = palette["HostGlass"];
-        surface[GlassPaneTokens.Key(GlassPaneTokenKind.EdgeLight)] = Color.Parse(Palette.IsDark ? "#26FFFFFF" : "#EEFFFFFF");
-        surface[GlassPaneTokens.Key(GlassPaneTokenKind.EdgeShade)] = Color.Parse(Palette.IsDark ? "#14FFFFFF" : "#99FFFFFF");
-        HostTable.Resources[TableTokens.Key(TableTokenKind.StripeBackground)] = new SolidColorBrush(Color.Parse(Palette.IsDark ? "#09FFFFFF" : "#083C3C48"));
-        HostSearch.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.Surface)] = palette["HostActionWash"];
+        HostSearch.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.Surface)] = palette["SurfaceSubtle"];
         HostSearch.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.BorderStrong)] = palette["Line"];
     }
 
@@ -287,7 +278,6 @@ public partial class HostLibraryView : UserControl
         _loaded = false;
         Palette.ThemeChanged -= OnThemeChanged;
         OnHostGroupComboboxUnloaded(_groupCombobox, new RoutedEventArgs());
-        RestorePageBlur();
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
@@ -415,6 +405,39 @@ public partial class HostLibraryView : UserControl
         }
     }
 
+    private void OnHostPressed(object? sender, PointerPressedEventArgs args)
+    {
+        if (_viewModel is not { IsSelectionMode: false } library ||
+            !args.GetCurrentPoint(HostCollection).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        if (TableHit.Find<HostCardViewModel>(args.Source, HostCollection) is { } card)
+        {
+            library.InspectedHost = card;
+        }
+    }
+
+    private async void OnCopyAddress(object? sender, RoutedEventArgs args)
+    {
+        if (sender is not Control { DataContext: HostCardViewModel card } || _viewModel is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard
+                ?? throw new InvalidOperationException(Strings.Get("HostCopyUnavailable"));
+            await clipboard.SetTextAsync(card.Profile.Address);
+        }
+        catch (Exception exception)
+        {
+            _viewModel.ReportOperationError(exception);
+        }
+    }
+
     private void OnHostLibraryPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (_visualCachesReleased)
@@ -426,6 +449,10 @@ public partial class HostLibraryView : UserControl
         {
             UpdateRows();
             HostTable.ItemsSource = _viewModel?.TableHosts;
+        }
+        if (e.PropertyName is nameof(HostLibraryViewModel.InspectedHost) or nameof(HostLibraryViewModel.IsTableView) or nameof(HostLibraryViewModel.Hosts))
+        {
+            HostTable.SelectedItems = _viewModel is { IsTableView: true, InspectedHost: { } selected } ? new[] { selected } : null;
         }
         else if (e.PropertyName == nameof(HostLibraryViewModel.Editor))
         {
@@ -751,12 +778,6 @@ public partial class HostLibraryView : UserControl
     private async void OnHostEditorOpened(object? sender, EventArgs e)
     {
         RestoreEditorSurface();
-        RestorePageBlur();
-        _pageBlur = HostPageSurface.SetValue(
-            Visual.EffectProperty,
-            new BlurEffect { Radius = 6 },
-            BindingPriority.StyleTrigger);
-
         var passwordLoad = _viewModel?.Editor?.LoadStoredLoginPasswordAsync();
         var surface = HostEditorDialog.Surface;
         if (surface is null)
@@ -769,20 +790,18 @@ public partial class HostLibraryView : UserControl
             return;
         }
 
-        var useGlass = TopLevel.GetTopLevel(this)?.ActualTransparencyLevel != WindowTransparencyLevel.None;
         var palette = Application.Current!.Resources;
-        SetCompactSizing(surface.Resources, 17);
-        surface.CornerRadius = new CornerRadius(17);
-        surface.BackdropEffect = useGlass ? new BlurEffect { Radius = 32 } : null;
+        SetCompactSizing(surface.Resources, 14);
+        surface.CornerRadius = new CornerRadius(14);
         surface.Resources[FieldTokens.Key(FieldTokenKind.LabelLineHeight)] = 16d;
         surface.Resources[FieldTokens.Key(FieldTokenKind.LabelLineHeightSM)] = 16d;
         surface.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.Space2)] = 4d;
         surface.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.TypeSM)] = palette["HostEndpointSize"];
         surface.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.BorderStrong)] = palette["Line"];
-        surface.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.Surface)] = palette["HostActionWash"];
+        surface.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.Surface)] = palette["SurfaceSubtle"];
         surface.Resources[DialogSurfaceTokens.Key(DialogSurfaceTokenKind.CloseButtonBackground)] = Brushes.Transparent;
         surface.Resources[DialogSurfaceTokens.Key(DialogSurfaceTokenKind.CloseButtonSize)] = 24d;
-        surface.Resources[DialogSurfaceTokens.Key(DialogSurfaceTokenKind.PanelWidthMD)] = 506d;
+        surface.Resources[DialogSurfaceTokens.Key(DialogSurfaceTokenKind.PanelWidthMD)] = 680d;
         surface.Resources[DialogSurfaceTokens.Key(
             DialogSurfaceTokenKind.HeaderPadding)] = new Thickness(20, 10);
         surface.Resources[DialogSurfaceTokens.Key(
@@ -794,7 +813,7 @@ public partial class HostLibraryView : UserControl
 
         _surfaceBackground = surface.Bind(
             TemplatedControl.BackgroundProperty,
-            new DynamicResourceExtension(useGlass ? "HostRaised" : "OpaqueFallback"));
+            new DynamicResourceExtension("Surface"));
         _surfaceBorder = surface.Bind(
             TemplatedControl.BorderBrushProperty,
             new DynamicResourceExtension("Line"));
@@ -852,14 +871,7 @@ public partial class HostLibraryView : UserControl
     private void OnHostEditorClosed(object? sender, OverlayClosedEventArgs e)
     {
         RestoreEditorSurface();
-        RestorePageBlur();
         ResetGroupDraft();
-    }
-
-    private void RestorePageBlur()
-    {
-        _pageBlur?.Dispose();
-        _pageBlur = null;
     }
 
     private void RestoreEditorSurface()

@@ -16,6 +16,21 @@ public sealed class SshSessionRuntimeDockerTests
         "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
 
     [TestMethod]
+    public void DockerOverview_ValidatesStatisticsAndProjectsResources()
+    {
+        var usage = SshDockerOverview.Parse(DockerOverviewKind.Usage,
+            Success($"{RunningContainerId}|8.25%|256KiB / 1.5GiB\n"));
+        Assert.AreEqual(SshDockerListStatus.Available, usage.Status);
+        Assert.AreEqual(new DockerUsage(8.25, 0.25, 1536), usage.Usage[RunningContainerId]);
+        var malformed = SshDockerOverview.Parse(DockerOverviewKind.Usage,
+            Success($"{RunningContainerId}|NaN%|0B / 0B\n"));
+        Assert.AreEqual(SshDockerListStatus.MalformedOutput, malformed.Status);
+        Assert.AreEqual(0, malformed.Usage.Count);
+        var volumes = SshDockerOverview.Parse(DockerOverviewKind.Volumes, Success("data|local|local\n"));
+        Assert.AreEqual(new DockerResource("data", "local", "local"), volumes.Resources.Single());
+    }
+
+    [TestMethod]
     public async Task ListDockerContainersAsync_ParsesProjectedRowsOnCurrentConnection()
     {
         var actions = new List<SshFixedAction>();

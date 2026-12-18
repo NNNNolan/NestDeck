@@ -4,6 +4,14 @@ using Remote.Rdp;
 
 namespace Remote.UI.Models.Sessions;
 
+internal enum RdpShortcut
+{
+    ControlAltDelete,
+    ControlEscape,
+    AltTab,
+    WindowsLock
+}
+
 internal static class RdpInputMapping
 {
     private const ushort ExtendedScanCodeBit = 0x100;
@@ -212,19 +220,28 @@ internal static class RdpInputMapping
         return true;
     }
 
-    public static RdpInputEvent[] CreateSecureAttentionSequence()
+    public static RdpInputEvent[] CreateSecureAttentionSequence() => CreateShortcut(RdpShortcut.ControlAltDelete);
+
+    public static RdpInputEvent[] CreateShortcut(RdpShortcut shortcut)
     {
-        return
-        [
-            RdpInputEvent.Keyboard(0x1D, RdpKeyboardFlags.None),
-            RdpInputEvent.Keyboard(0x38, RdpKeyboardFlags.None),
-            RdpInputEvent.Keyboard(0x53, RdpKeyboardFlags.Extended),
-            RdpInputEvent.Keyboard(
-                0x53,
-                RdpKeyboardFlags.Extended | RdpKeyboardFlags.Release),
-            RdpInputEvent.Keyboard(0x38, RdpKeyboardFlags.Release),
-            RdpInputEvent.Keyboard(0x1D, RdpKeyboardFlags.Release),
-        ];
+        ReadOnlySpan<PhysicalKey> keys = shortcut switch
+        {
+            RdpShortcut.ControlAltDelete => [PhysicalKey.ControlLeft, PhysicalKey.AltLeft, PhysicalKey.Delete],
+            RdpShortcut.ControlEscape => [PhysicalKey.ControlLeft, PhysicalKey.Escape],
+            RdpShortcut.AltTab => [PhysicalKey.AltLeft, PhysicalKey.Tab],
+            RdpShortcut.WindowsLock => [PhysicalKey.MetaLeft, PhysicalKey.L],
+            _ => throw new ArgumentOutOfRangeException(nameof(shortcut))
+        };
+        var sequence = new RdpInputEvent[keys.Length * 2];
+        for (var index = 0; index < keys.Length; index++)
+        {
+            if (!TryMapKeyboard(keys[index], false, out sequence[index]) ||
+                !TryMapKeyboard(keys[index], true, out sequence[^(index + 1)]))
+            {
+                throw new InvalidOperationException($"Unmapped shortcut key {keys[index]}");
+            }
+        }
+        return sequence;
     }
 
     public static bool TryMapPointer(
@@ -237,42 +254,16 @@ internal static class RdpInputMapping
     {
         x = 0;
         y = 0;
-        if (viewport.Width <= 0 ||
-            viewport.Height <= 0 ||
-            frameWidth <= 0 ||
-            frameHeight <= 0)
+        if (!double.IsFinite(viewport.Width) || !double.IsFinite(viewport.Height) ||
+            !double.IsFinite(point.X) || !double.IsFinite(point.Y) ||
+            point.X < 0 || point.X >= viewport.Width || point.Y < 0 || point.Y >= viewport.Height ||
+            frameWidth <= 0 || frameHeight <= 0)
         {
             return false;
         }
 
-        var scale = Math.Min(
-            viewport.Width / frameWidth,
-            viewport.Height / frameHeight);
-        if (scale <= 0)
-        {
-            return false;
-        }
-
-        var renderedWidth = frameWidth * scale;
-        var renderedHeight = frameHeight * scale;
-        var left = (viewport.Width - renderedWidth) / 2;
-        var top = (viewport.Height - renderedHeight) / 2;
-        if (point.X < left ||
-            point.X >= left + renderedWidth ||
-            point.Y < top ||
-            point.Y >= top + renderedHeight)
-        {
-            return false;
-        }
-
-        x = Math.Clamp(
-            (int)Math.Floor((point.X - left) / scale),
-            0,
-            frameWidth - 1);
-        y = Math.Clamp(
-            (int)Math.Floor((point.Y - top) / scale),
-            0,
-            frameHeight - 1);
+        x = Math.Min((int)(point.X / viewport.Width * frameWidth), frameWidth - 1);
+        y = Math.Min((int)(point.Y / viewport.Height * frameHeight), frameHeight - 1);
         return true;
     }
 

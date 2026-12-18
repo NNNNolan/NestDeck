@@ -18,12 +18,7 @@
     </Style>
   </UserControl.Styles>
 
-  <Grid>
-    <arc:GlassCard x:Name="SettingsGlassPane"
-                   IsHitTestVisible="False"
-                   HorizontalAlignment="Stretch"
-                   VerticalAlignment="Stretch"
-                   CornerRadius="0" />
+  <Grid ColumnDefinitions="*,Auto" RowDefinitions="*,Auto" Background="{DynamicResource Workspace}">
     <arc:SettingsPage x:Name="SettingsPageHost"
                       Background="Transparent"
                       CornerRadius="0"
@@ -33,268 +28,359 @@
                       SelectionChanged="OnSettingsPageSelectionChanged">
       <arc:SettingsSection x:Name="AppearanceSection"
                            Header="{res:Loc Key=SettingsAppearanceTab}"
-                           Icon="{x:Static arc:ArcIcons.Settings}"
+                           Icon="{x:Static arc:ArcIcons.Sun}"
                            Value="appearance"
                            IsDirty="{Binding HasChanges}">
         <StackPanel Spacing="14"
                     Margin="0,0,0,20"
                     MaxWidth="720">
-            <arc:SettingsGroup Header="{res:Loc Key=SettingsStartup}">
-              <arc:SettingsRow Header="{res:Loc Key=SettingsShortcut}"
-                               Description="{Binding ShortcutScopeText}">
-                <StackPanel Spacing="6"
-                            Width="300">
-                  <Grid ColumnDefinitions="*,Auto"
-                        ColumnSpacing="8">
-                    <arc:Input x:Name="ShortcutInput"
-                               Label="{res:Loc Key=SettingsShortcut}"
-                               Text="{Binding ShortcutDraft}"
-                               IsReadOnly="True"
+          <arc:SettingsGroup Header="{res:Loc Key=SettingsWindowTheme}">
+            <arc:RadioCards x:Name="ThemeChoices"
+                            SelectedValue="{Binding SelectedTheme, Mode=TwoWay}"
+                            IsEnabled="{Binding !FollowSystemTheme}"
+                            MinColumnWidth="260"
+                            AutomationProperties.Name="{res:Loc Key=SettingsWindowTheme}">
+            <arc:RadioCardOption Value="light">
+              <arc:RadioCardOption.Label>
+                <StackPanel Spacing="6">
+                  <Border Background="#FCFCFC" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="7" Height="100" MinWidth="156">
+                    <Grid ColumnDefinitions="22,*,3*" RowDefinitions="12,*">
+                      <Border Grid.ColumnSpan="3" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" />
+                      <Border Grid.Row="1" Grid.Column="1" BorderBrush="{DynamicResource Line}" BorderThickness="1,0" />
+                      <StackPanel Grid.Row="1" Grid.Column="2" Spacing="7" Margin="9">
+                        <Border Height="6" CornerRadius="3" Background="#111111" Width="48" HorizontalAlignment="Left" />
+                        <Border Height="20" CornerRadius="4" Background="#F2F2F2" />
+                        <Border Height="15" CornerRadius="4" Background="#F2F2F2" Margin="0,0,20,0" />
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                  <TextBlock Text="{res:Loc Key=SettingsThemeLight}" />
+                </StackPanel>
+              </arc:RadioCardOption.Label>
+            </arc:RadioCardOption>
+            <arc:RadioCardOption Value="dark">
+              <arc:RadioCardOption.Label>
+                <StackPanel Spacing="6">
+                  <Border Background="#191919" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="7" Height="100" MinWidth="156">
+                    <Grid ColumnDefinitions="22,*,3*" RowDefinitions="12,*">
+                      <Border Grid.ColumnSpan="3" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" />
+                      <Border Grid.Row="1" Grid.Column="1" BorderBrush="{DynamicResource Line}" BorderThickness="1,0" />
+                      <StackPanel Grid.Row="1" Grid.Column="2" Spacing="7" Margin="9">
+                        <Border Height="6" CornerRadius="3" Background="#F2F2F2" Width="48" HorizontalAlignment="Left" />
+                        <Border Height="20" CornerRadius="4" Background="#282828" />
+                        <Border Height="15" CornerRadius="4" Background="#282828" Margin="0,0,20,0" />
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                  <TextBlock Text="{res:Loc Key=SettingsThemeDark}" />
+                </StackPanel>
+              </arc:RadioCardOption.Label>
+            </arc:RadioCardOption>
+            </arc:RadioCards>
+          </arc:SettingsGroup>
+          <arc:SettingsGroup>
+            <arc:SettingsRow Header="{res:Loc Key=SettingsFollowTheme}">
+              <arc:Switch IsChecked="{Binding FollowSystemTheme, Mode=TwoWay}" IsEnabled="{Binding IsNotSaving}" />
+            </arc:SettingsRow>
+            <arc:SettingsRow Header="{res:Loc Key=SettingsAccent}">
+              <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+                <Ellipse Fill="{DynamicResource Accent}" Width="13" Height="13" />
+                <TextBlock Text="{res:Loc Key=SettingsCobalt}" />
+                <TextBlock Text="#0562EF" Foreground="{DynamicResource Subdued}" FontFamily="{DynamicResource TerminalFontFamily}" />
+              </StackPanel>
+            </arc:SettingsRow>
+            <arc:SettingsRow Header="{res:Loc Key=SettingsCorner}">
+              <arc:SegmentedControl SelectedIndex="{Binding CornerIndex, Mode=TwoWay}" IsEnabled="{Binding IsNotSaving}">
+                <arc:SegmentedItem Content="{res:Loc Key=SettingsSmall}" />
+                <arc:SegmentedItem Content="{res:Loc Key=SettingsMedium}" />
+                <arc:SegmentedItem Content="{res:Loc Key=SettingsLarge}" />
+              </arc:SegmentedControl>
+            </arc:SettingsRow>
+            <arc:SettingsRow Header="{res:Loc Key=SettingsDensity}">
+              <arc:SegmentedControl SelectedIndex="{Binding DensityIndex, Mode=TwoWay}" IsEnabled="{Binding IsNotSaving}">
+                <arc:SegmentedItem Content="{res:Loc Key=SettingsStandard}" />
+                <arc:SegmentedItem Content="{res:Loc Key=SettingsCompact}" />
+              </arc:SegmentedControl>
+            </arc:SettingsRow>
+            <arc:SettingsRow Header="{res:Loc Key=SettingsLanguage}">
+              <arc:RadioCards x:Name="LanguageChoices"
+                              SelectedValue="{Binding SelectedLanguage, Mode=TwoWay}"
+                              IsEnabled="{Binding IsNotSaving}"
+                              MinColumnWidth="120"
+                              AutomationProperties.Name="{res:Loc Key=SettingsLanguage}" />
+            </arc:SettingsRow>
+          </arc:SettingsGroup>
+          <arc:SettingsGroup Header="{res:Loc Key=SettingsUiFont}">
+            <arc:SettingsRow Header="{res:Loc Key=SettingsUiFont}">
+              <StackPanel Spacing="6"
+                          Width="300">
+                <arc:Select x:Name="UiFontSelect"
+                            ItemsSource="{Binding UiFontChoices}"
+                            SelectedItem="{Binding SelectedUiFont, Mode=TwoWay}"
+                            MaxDropDownHeight="300"
+                            IsEnabled="{Binding IsNotSaving}"
+                            AutomationProperties.Name="{res:Loc Key=SettingsUiFont}" />
+                <arc:Slider x:Name="UiFontSizeSlider"
+                            Label="{res:Loc Key=SettingsUiFontSize}"
+                            Minimum="{x:Static settings:AppearancePreferences.MinimumFontSize}"
+                            Maximum="{x:Static settings:AppearancePreferences.MaximumFontSize}"
+                            SmallChange="1"
+                            LargeChange="2"
+                            IsValueVisible="True"
+                            Value="{Binding UiFontSize, Mode=TwoWay}"
+                            IsEnabled="{Binding IsNotSaving}"
+                            AutomationProperties.Name="{res:Loc Key=SettingsUiFontSize}" />
+                <TextBlock x:Name="UiFontPreview"
+                           Text="{res:Loc Key=SettingsUiFontPreview}"
+                           FontFamily="{Binding SelectedUiFont.Family}"
+                           FontSize="{Binding UiFontSize}"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource Ink}" />
+                <TextBlock Text="{Binding SelectedUiFont.MissingText}"
+                           IsVisible="{Binding SelectedUiFont.IsMissing}"
+                           Classes="settings-status error" />
+              </StackPanel>
+            </arc:SettingsRow>
+          </arc:SettingsGroup>
+        </StackPanel>
+      </arc:SettingsSection>
+
+      <arc:SettingsSection x:Name="ConnectionSection"
+                           Header="{res:Loc Key=EventCategoryConnection}"
+                           Icon="{x:Static arc:ArcIcons.Server}"
+                           Value="connection"
+                           IsDirty="{Binding HasChanges}">
+        <StackPanel Spacing="14"
+                    Margin="0,0,0,20"
+                    MaxWidth="720">
+          <arc:SettingsGroup Header="{res:Loc Key=EventCategoryConnection}">
+            <arc:SettingsRow Header="{res:Loc Key=SettingsDefaultProtocol}">
+              <arc:SegmentedControl SelectedIndex="{Binding DefaultProtocolIndex, Mode=TwoWay}" IsEnabled="{Binding IsNotSaving}">
+                <arc:SegmentedItem Content="SSH" />
+                <arc:SegmentedItem Content="RDP" />
+                <arc:SegmentedItem Content="Telnet" />
+                <arc:SegmentedItem Content="Serial" />
+                <arc:SegmentedItem Content="VNC" />
+              </arc:SegmentedControl>
+            </arc:SettingsRow>
+          </arc:SettingsGroup>
+          <arc:SettingsGroup Header="{res:Loc Key=SettingsStartup}">
+            <arc:SettingsRow Header="{res:Loc Key=SettingsLaunchAtLogin}">
+              <StackPanel Spacing="4"
+                          Width="300">
+                <arc:Switch x:Name="LaunchAtLoginSwitch"
+                            IsChecked="{Binding IsLaunchAtLoginChecked, Mode=TwoWay}"
+                            IsEnabled="{Binding IsNotSaving}"
+                            AutomationProperties.Name="{res:Loc Key=SettingsLaunchAtLogin}" />
+                <TextBlock Text="{Binding LaunchAtLoginStatusText}"
+                           Classes="settings-status"
+                           Classes.error="{Binding HasLaunchAtLoginError}" />
+              </StackPanel>
+            </arc:SettingsRow>
+          </arc:SettingsGroup>
+        </StackPanel>
+      </arc:SettingsSection>
+
+      <arc:SettingsSection x:Name="TerminalSection"
+                           Header="{res:Loc Key=SettingsTerminal}"
+                           Icon="{x:Static arc:ArcIcons.Terminal}"
+                           Value="terminal"
+                           IsDirty="{Binding HasChanges}">
+        <StackPanel Spacing="14"
+                    Margin="0,0,0,20"
+                    MaxWidth="720">
+          <arc:SettingsGroup Header="{res:Loc Key=SettingsTerminalFont}">
+            <arc:SettingsRow Header="{res:Loc Key=SettingsTerminalFont}">
+              <StackPanel Spacing="6"
+                          Width="300">
+                <arc:Select x:Name="TerminalFontSelect"
+                            ItemsSource="{Binding TerminalFontChoices}"
+                            SelectedItem="{Binding SelectedTerminalFont, Mode=TwoWay}"
+                            MaxDropDownHeight="300"
+                            IsEnabled="{Binding IsNotSaving}"
+                            AutomationProperties.Name="{res:Loc Key=SettingsTerminalFont}" />
+                <arc:Slider x:Name="TerminalFontSizeSlider"
+                            Label="{res:Loc Key=SettingsTerminalFontSize}"
+                            Minimum="{x:Static settings:AppearancePreferences.MinimumFontSize}"
+                            Maximum="{x:Static settings:AppearancePreferences.MaximumFontSize}"
+                            SmallChange="1"
+                            LargeChange="2"
+                            IsValueVisible="True"
+                            Value="{Binding TerminalFontSize, Mode=TwoWay}"
+                            IsEnabled="{Binding IsNotSaving}"
+                            AutomationProperties.Name="{res:Loc Key=SettingsTerminalFontSize}" />
+                <TextBlock x:Name="TerminalFontPreview"
+                           Text="$ echo 中文  Aa 0O 1l │ ─"
+                           FontFamily="{Binding SelectedTerminalFont.Family}"
+                           FontSize="{Binding TerminalFontSize}"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource Ink}" />
+                <TextBlock Text="{Binding SelectedTerminalFont.MissingText}"
+                           IsVisible="{Binding SelectedTerminalFont.IsMissing}"
+                           Classes="settings-status error" />
+              </StackPanel>
+            </arc:SettingsRow>
+          </arc:SettingsGroup>
+          <arc:SettingsGroup Header="{res:Loc Key=SettingsSshPromptTheme}">
+            <arc:SettingsRow Header="{res:Loc Key=SettingsSshPromptTheme}">
+              <StackPanel Spacing="8"
+                          Width="320">
+                <arc:Select x:Name="SshPromptThemeSelect"
+                            ItemsSource="{Binding PromptThemeChoices}"
+                            SelectedItem="{Binding SelectedSshPromptTheme, Mode=TwoWay}"
+                            MaxDropDownHeight="300"
+                            Width="300"
+                            IsEnabled="{Binding IsNotSaving}"
+                            AutomationProperties.Name="{res:Loc Key=SettingsSshPromptTheme}" />
+                <TextBlock x:Name="SshPromptTextPreview"
+                           IsVisible="{Binding !IsPowerlinePromptSelected}"
+                           Text="{Binding SshPromptPreview}"
+                           FontSize="{Binding TerminalFontSize}"
+                           FontFamily="{Binding SelectedTerminalFont.Family}"
+                           Foreground="{DynamicResource Muted}"
+                           TextWrapping="Wrap" />
+                <TextBlock x:Name="SshPromptPowerlinePreview"
+                           IsVisible="{Binding IsPowerlinePromptSelected}"
+                           FontSize="{Binding TerminalFontSize}"
+                           FontFamily="{Binding SelectedTerminalFont.Family}"
+                           TextWrapping="Wrap">
+                  <Run Text=" dev-box " Foreground="White" Background="#176D64" />
+                  <Run Text="&#xE0B0;" Foreground="#176D64" Background="#355568" />
+                  <Run Text=" /work/demo " Foreground="White" Background="#355568" />
+                  <Run Text="&#xE0B0;" Foreground="#355568" Background="#9C384D" />
+                  <Run Text=" 1 " Foreground="White" Background="#9C384D" />
+                  <Run Text="&#xE0B0;" Foreground="#9C384D" />
+                </TextBlock>
+                <TextBlock Text="{res:Loc Key=SettingsSshPromptPowerlineFontHint}"
+                           IsVisible="{Binding ShowPowerlineFontHint}"
+                           Classes="settings-status error" />
+              </StackPanel>
+            </arc:SettingsRow>
+
+            <arc:SettingsRow Header="{res:Loc Key=SettingsSshPromptDownload}">
+              <StackPanel Spacing="6"
+                          Width="320">
+                <Grid ColumnDefinitions="*,Auto"
+                      ColumnSpacing="8">
+                  <arc:Input x:Name="PromptThemeDownloadName"
+                             Text="{Binding PromptThemeDownloadName, Mode=TwoWay}"
+                             Placeholder="{res:Loc Key=SettingsSshPromptDownloadPlaceholder}"
+                             IsEnabled="{Binding !IsDownloadingPromptTheme}"
+                             AutomationProperties.Name="{res:Loc Key=SettingsSshPromptDownload}" />
+                  <arc:Button x:Name="PromptThemeDownloadButton"
+                              Grid.Column="1"
+                              Variant="Secondary"
+                              Size="Small"
+                              VerticalAlignment="Bottom"
+                              Content="{res:Loc Key=SettingsSshPromptDownloadAction}"
+                              Command="{Binding DownloadPromptThemeCommand}" />
+                </Grid>
+                <TextBlock Text="{Binding PromptThemeDownloadStatus}"
+                           IsVisible="{Binding HasPromptThemeDownloadStatus}"
+                           Classes="settings-status"
+                           Classes.error="{Binding IsPromptThemeDownloadError}" />
+              </StackPanel>
+            </arc:SettingsRow>
+          </arc:SettingsGroup>
+        </StackPanel>
+      </arc:SettingsSection>
+
+      <arc:SettingsSection x:Name="FilesSection"
+                           Header="{res:Loc Key=SettingsFiles}"
+                           Icon="{x:Static arc:ArcIcons.Folder}"
+                           Value="files"
+                           IsDirty="{Binding HasChanges}">
+        <StackPanel Spacing="14"
+                    Margin="0,0,0,20"
+                    MaxWidth="720">
+          <arc:SettingsGroup Header="{res:Loc Key=SettingsFiles}">
+            <arc:SettingsRow Header="{res:Loc Key=SettingsInitialDirectory}">
+              <arc:Input Width="300" Text="{Binding InitialLocalDirectory, Mode=TwoWay}" IsEnabled="{Binding IsNotSaving}"
+                         Placeholder="{res:Loc Key=SettingsAbsolutePath}" />
+            </arc:SettingsRow>
+          </arc:SettingsGroup>
+        </StackPanel>
+      </arc:SettingsSection>
+
+      <arc:SettingsSection x:Name="SecuritySection"
+                           Header="{res:Loc Key=LogSecurity}"
+                           Icon="{x:Static arc:ArcIcons.ShieldCheck}"
+                           Value="security"
+                           IsDirty="{Binding HasChanges}">
+        <StackPanel Spacing="14"
+                    Margin="0,0,0,20"
+                    MaxWidth="720">
+          <arc:SettingsGroup Header="{res:Loc Key=SettingsLogRetention}">
+            <arc:SettingsRow Header="{res:Loc Key=SettingsLogRetentionDays}">
+              <arc:NumberField x:Name="LogRetentionDaysField"
+                               Width="180"
+                               Minimum="{Binding MinimumLogRetentionDays}"
+                               Maximum="{Binding MaximumLogRetentionDays}"
+                               Step="1"
+                               MinimumFractionDigits="0"
+                               MaximumFractionDigits="0"
+                               Value="{Binding LogRetentionDays, Mode=TwoWay}"
+                               Suffix="{res:Loc Key=SettingsLogRetentionUnit}"
                                IsEnabled="{Binding IsNotSaving}"
-                               GotFocus="OnShortcutInputGotFocus"
-                               LostFocus="OnShortcutInputLostFocus"
-                               AutomationProperties.Name="{res:Loc Key=SettingsShortcut}" />
-                    <arc:Button x:Name="ShortcutResetButton"
-                                Grid.Column="1"
-                                Variant="Secondary"
-                                Size="Small"
-                                VerticalAlignment="Bottom"
-                                Content="{res:Loc Key=SettingsShortcutReset}"
-                                Command="{Binding RestoreDefaultShortcutCommand}" />
-                  </Grid>
-                  <TextBlock Text="{Binding ShortcutStatusText}"
-                             Classes="settings-status"
-                             Classes.error="{Binding HasShortcutError}" />
-                </StackPanel>
-              </arc:SettingsRow>
-
-              <arc:SettingsRow Header="{res:Loc Key=SettingsLaunchAtLogin}">
-                <StackPanel Spacing="4"
-                            Width="300">
-                  <arc:Switch x:Name="LaunchAtLoginSwitch"
-                              IsChecked="{Binding IsLaunchAtLoginChecked, Mode=TwoWay}"
+                               AutomationProperties.Name="{res:Loc Key=SettingsLogRetentionDays}" />
+            </arc:SettingsRow>
+          </arc:SettingsGroup>
+          <arc:SettingsGroup Header="{res:Loc Key=SettingsTranslation}">
+            <arc:SettingsRow Header="{res:Loc Key=SettingsTranslatePublicDescriptions}">
+              <arc:Switch x:Name="TranslatePublicDescriptionsSwitch"
+                          IsChecked="{Binding TranslatePublicDescriptionsDraft, Mode=TwoWay}"
+                          IsEnabled="{Binding IsNotSaving}" />
+            </arc:SettingsRow>
+            <arc:SettingsRow Header="{res:Loc Key=SettingsTranslationProvider}">
+              <arc:RadioCards SelectedValue="{Binding TranslationProviderDraft, Mode=TwoWay}"
                               IsEnabled="{Binding IsNotSaving}"
-                              AutomationProperties.Name="{res:Loc Key=SettingsLaunchAtLogin}" />
-                  <TextBlock Text="{Binding LaunchAtLoginStatusText}"
-                             Classes="settings-status"
-                             Classes.error="{Binding HasLaunchAtLoginError}" />
-                </StackPanel>
-              </arc:SettingsRow>
-            </arc:SettingsGroup>
+                              MinColumnWidth="115"
+                              AutomationProperties.Name="{res:Loc Key=SettingsTranslationProvider}">
+                <arc:RadioCardOption Value="mymemory" Label="MyMemory" />
+                <arc:RadioCardOption Value="ai" Label="{res:Loc Key=SettingsTranslationCurrentAi}" />
+              </arc:RadioCards>
+            </arc:SettingsRow>
+          </arc:SettingsGroup>
+        </StackPanel>
+      </arc:SettingsSection>
 
-            <arc:SettingsGroup Header="{res:Loc Key=SettingsWindowTheme}">
-              <arc:SettingsRow Header="{res:Loc Key=SettingsWindowTheme}">
-                <arc:RadioCards x:Name="ThemeChoices"
-                                SelectedValue="{Binding SelectedTheme, Mode=TwoWay}"
-                                IsEnabled="{Binding IsNotSaving}"
-                                MinColumnWidth="160"
-                                AutomationProperties.Name="{res:Loc Key=SettingsWindowTheme}">
-                  <arc:RadioCardOption Value="light"
-                                       Label="{res:Loc Key=SettingsThemeLight}"
-                                       Icon="{x:Static arc:ArcIcons.Sun}" />
-                  <arc:RadioCardOption Value="dark"
-                                       Label="{res:Loc Key=SettingsThemeDark}"
-                                       Icon="{x:Static arc:ArcIcons.Moon}" />
-                </arc:RadioCards>
-              </arc:SettingsRow>
-              <arc:SettingsRow Header="{res:Loc Key=SettingsTransparency}">
-                <StackPanel Width="300">
-                  <arc:Slider x:Name="TransparencySlider"
-                              IsVisible="{Binding IsTransparencySupported}"
-                              Minimum="0"
-                              Maximum="100"
-                              SmallChange="1"
-                              LargeChange="10"
-                              IsValueVisible="True"
-                              Value="{Binding Transparency, Mode=TwoWay}"
-                              IsEnabled="{Binding IsNotSaving}"
-                              AutomationProperties.Name="{res:Loc Key=SettingsTransparency}" />
-                  <arc:Alert x:Name="TransparencyFallbackNotice"
-                             Tone="Warning"
-                             Title="{res:Loc Key=SettingsTransparencyUnavailable}"
-                             Content="{res:Loc Key=SettingsTransparencyFallback}"
-                             IsDismissible="False"
-                             IsOpen="{Binding HasTransparencyFallback}" />
-                </StackPanel>
-              </arc:SettingsRow>
-            </arc:SettingsGroup>
-
-            <arc:SettingsGroup Header="{res:Loc Key=SettingsUiFont}">
-              <arc:SettingsRow Header="{res:Loc Key=SettingsUiFont}">
-                <StackPanel Spacing="6"
-                            Width="300">
-                  <arc:Select x:Name="UiFontSelect"
-                              ItemsSource="{Binding UiFontChoices}"
-                              SelectedItem="{Binding SelectedUiFont, Mode=TwoWay}"
-                              MaxDropDownHeight="300"
-                              IsEnabled="{Binding IsNotSaving}"
-                              AutomationProperties.Name="{res:Loc Key=SettingsUiFont}" />
-                  <arc:Slider x:Name="UiFontSizeSlider"
-                              Label="{res:Loc Key=SettingsUiFontSize}"
-                              Minimum="{x:Static settings:AppearancePreferences.MinimumFontSize}"
-                              Maximum="{x:Static settings:AppearancePreferences.MaximumFontSize}"
-                              SmallChange="1"
-                              LargeChange="2"
-                              IsValueVisible="True"
-                              Value="{Binding UiFontSize, Mode=TwoWay}"
-                              IsEnabled="{Binding IsNotSaving}"
-                              AutomationProperties.Name="{res:Loc Key=SettingsUiFontSize}" />
-                  <TextBlock x:Name="UiFontPreview"
-                             Text="{res:Loc Key=SettingsUiFontPreview}"
-                             FontFamily="{Binding SelectedUiFont.Family}"
-                             FontSize="{Binding UiFontSize}"
-                             TextWrapping="Wrap"
-                             Foreground="{DynamicResource Ink}" />
-                  <TextBlock Text="{Binding SelectedUiFont.MissingText}"
-                             IsVisible="{Binding SelectedUiFont.IsMissing}"
-                             Classes="settings-status error" />
-                </StackPanel>
-              </arc:SettingsRow>
-
-              <arc:SettingsRow Header="{res:Loc Key=SettingsTerminalFont}">
-                <StackPanel Spacing="6"
-                            Width="300">
-                  <arc:Select x:Name="TerminalFontSelect"
-                              ItemsSource="{Binding TerminalFontChoices}"
-                              SelectedItem="{Binding SelectedTerminalFont, Mode=TwoWay}"
-                              MaxDropDownHeight="300"
-                              IsEnabled="{Binding IsNotSaving}"
-                              AutomationProperties.Name="{res:Loc Key=SettingsTerminalFont}" />
-                  <arc:Slider x:Name="TerminalFontSizeSlider"
-                              Label="{res:Loc Key=SettingsTerminalFontSize}"
-                              Minimum="{x:Static settings:AppearancePreferences.MinimumFontSize}"
-                              Maximum="{x:Static settings:AppearancePreferences.MaximumFontSize}"
-                              SmallChange="1"
-                              LargeChange="2"
-                              IsValueVisible="True"
-                              Value="{Binding TerminalFontSize, Mode=TwoWay}"
-                              IsEnabled="{Binding IsNotSaving}"
-                              AutomationProperties.Name="{res:Loc Key=SettingsTerminalFontSize}" />
-                  <TextBlock x:Name="TerminalFontPreview"
-                             Text="$ echo 中文  Aa 0O 1l │ ─"
-                             FontFamily="{Binding SelectedTerminalFont.Family}"
-                             FontSize="{Binding TerminalFontSize}"
-                             TextWrapping="Wrap"
-                             Foreground="{DynamicResource Ink}" />
-                  <TextBlock Text="{Binding SelectedTerminalFont.MissingText}"
-                             IsVisible="{Binding SelectedTerminalFont.IsMissing}"
-                             Classes="settings-status error" />
-                </StackPanel>
-              </arc:SettingsRow>
-            </arc:SettingsGroup>
-
-            <arc:SettingsGroup Header="{res:Loc Key=SettingsLanguage}">
-              <arc:SettingsRow Header="{res:Loc Key=SettingsLanguage}">
-                <arc:RadioCards x:Name="LanguageChoices"
-                                SelectedValue="{Binding SelectedLanguage, Mode=TwoWay}"
-                                IsEnabled="{Binding IsNotSaving}"
-                                MinColumnWidth="120"
-                                AutomationProperties.Name="{res:Loc Key=SettingsLanguage}" />
-              </arc:SettingsRow>
-            </arc:SettingsGroup>
-
-            <arc:SettingsGroup Header="{res:Loc Key=SettingsLogRetention}">
-              <arc:SettingsRow Header="{res:Loc Key=SettingsLogRetentionDays}">
-                <arc:NumberField x:Name="LogRetentionDaysField"
-                                 Width="180"
-                                 Minimum="{Binding MinimumLogRetentionDays}"
-                                 Maximum="{Binding MaximumLogRetentionDays}"
-                                 Step="1"
-                                 MinimumFractionDigits="0"
-                                 MaximumFractionDigits="0"
-                                 Value="{Binding LogRetentionDays, Mode=TwoWay}"
-                                 Suffix="{res:Loc Key=SettingsLogRetentionUnit}"
-                                 IsEnabled="{Binding IsNotSaving}"
-                                 AutomationProperties.Name="{res:Loc Key=SettingsLogRetentionDays}" />
-              </arc:SettingsRow>
-            </arc:SettingsGroup>
-
-            <arc:SettingsGroup Header="{res:Loc Key=SettingsSshPromptTheme}">
-              <arc:SettingsRow Header="{res:Loc Key=SettingsSshPromptTheme}">
-                <StackPanel Spacing="8"
-                            Width="320">
-                  <arc:Select x:Name="SshPromptThemeSelect"
-                              ItemsSource="{Binding PromptThemeChoices}"
-                              SelectedItem="{Binding SelectedSshPromptTheme, Mode=TwoWay}"
-                              MaxDropDownHeight="300"
-                              Width="300"
-                              IsEnabled="{Binding IsNotSaving}"
-                              AutomationProperties.Name="{res:Loc Key=SettingsSshPromptTheme}" />
-                  <TextBlock x:Name="SshPromptTextPreview"
-                             IsVisible="{Binding !IsPowerlinePromptSelected}"
-                             Text="{Binding SshPromptPreview}"
-                             FontSize="{Binding TerminalFontSize}"
-                             FontFamily="{Binding SelectedTerminalFont.Family}"
-                             Foreground="{DynamicResource Muted}"
-                             TextWrapping="Wrap" />
-                  <TextBlock x:Name="SshPromptPowerlinePreview"
-                             IsVisible="{Binding IsPowerlinePromptSelected}"
-                             FontSize="{Binding TerminalFontSize}"
-                             FontFamily="{Binding SelectedTerminalFont.Family}"
-                             TextWrapping="Wrap">
-                    <Run Text=" dev-box " Foreground="White" Background="#176D64" />
-                    <Run Text="&#xE0B0;" Foreground="#176D64" Background="#355568" />
-                    <Run Text=" /work/demo " Foreground="White" Background="#355568" />
-                    <Run Text="&#xE0B0;" Foreground="#355568" Background="#9C384D" />
-                    <Run Text=" 1 " Foreground="White" Background="#9C384D" />
-                    <Run Text="&#xE0B0;" Foreground="#9C384D" />
-                  </TextBlock>
-                  <TextBlock Text="{res:Loc Key=SettingsSshPromptPowerlineFontHint}"
-                             IsVisible="{Binding ShowPowerlineFontHint}"
-                             Classes="settings-status error" />
-                </StackPanel>
-              </arc:SettingsRow>
-
-              <arc:SettingsRow Header="{res:Loc Key=SettingsSshPromptDownload}">
-                <StackPanel Spacing="6"
-                            Width="320">
-                  <Grid ColumnDefinitions="*,Auto"
-                        ColumnSpacing="8">
-                    <arc:Input x:Name="PromptThemeDownloadName"
-                               Text="{Binding PromptThemeDownloadName, Mode=TwoWay}"
-                               Placeholder="{res:Loc Key=SettingsSshPromptDownloadPlaceholder}"
-                               IsEnabled="{Binding !IsDownloadingPromptTheme}"
-                               AutomationProperties.Name="{res:Loc Key=SettingsSshPromptDownload}" />
-                    <arc:Button x:Name="PromptThemeDownloadButton"
-                                Grid.Column="1"
-                                Variant="Secondary"
-                                Size="Small"
-                                VerticalAlignment="Bottom"
-                                Content="{res:Loc Key=SettingsSshPromptDownloadAction}"
-                                Command="{Binding DownloadPromptThemeCommand}" />
-                  </Grid>
-                  <TextBlock Text="{Binding PromptThemeDownloadStatus}"
-                             IsVisible="{Binding HasPromptThemeDownloadStatus}"
-                             Classes="settings-status"
-                             Classes.error="{Binding IsPromptThemeDownloadError}" />
-                </StackPanel>
-              </arc:SettingsRow>
-            </arc:SettingsGroup>
-
-            <arc:SettingsGroup Header="{res:Loc Key=SettingsTranslation}">
-              <arc:SettingsRow Header="{res:Loc Key=SettingsTranslatePublicDescriptions}">
-                <arc:Switch x:Name="TranslatePublicDescriptionsSwitch"
-                            IsChecked="{Binding TranslatePublicDescriptionsDraft, Mode=TwoWay}"
-                            IsEnabled="{Binding IsNotSaving}" />
-              </arc:SettingsRow>
-              <arc:SettingsRow Header="{res:Loc Key=SettingsTranslationProvider}">
-                <arc:RadioCards SelectedValue="{Binding TranslationProviderDraft, Mode=TwoWay}"
-                                IsEnabled="{Binding IsNotSaving}"
-                                MinColumnWidth="115"
-                                AutomationProperties.Name="{res:Loc Key=SettingsTranslationProvider}">
-                  <arc:RadioCardOption Value="mymemory" Label="MyMemory" />
-                  <arc:RadioCardOption Value="ai" Label="{res:Loc Key=SettingsTranslationCurrentAi}" />
-                </arc:RadioCards>
-              </arc:SettingsRow>
-            </arc:SettingsGroup>
-
-            <arc:Alert x:Name="SettingsError"
-                       Tone="Danger"
-                       Title="{res:Loc Key=SettingsErrorTitle}"
-                       Content="{Binding ErrorMessage}"
-                       IsDismissible="False"
-                       IsOpen="{Binding HasError}" />
-
+      <arc:SettingsSection x:Name="ShortcutsSection"
+                           Header="{res:Loc Key=SettingsKeys}"
+                           Icon="{x:Static arc:ArcIcons.Keyboard}"
+                           Value="shortcuts"
+                           IsDirty="{Binding HasChanges}">
+        <StackPanel Spacing="14"
+                    Margin="0,0,0,20"
+                    MaxWidth="720">
+          <arc:SettingsGroup Header="{res:Loc Key=SettingsKeys}">
+            <arc:SettingsRow Header="{res:Loc Key=SettingsShortcut}"
+                             Description="{Binding ShortcutScopeText}">
+              <StackPanel Spacing="6"
+                          Width="300">
+                <Grid ColumnDefinitions="*,Auto"
+                      ColumnSpacing="8">
+                  <arc:Input x:Name="ShortcutInput"
+                             Label="{res:Loc Key=SettingsShortcut}"
+                             Text="{Binding ShortcutDraft}"
+                             IsReadOnly="True"
+                             IsEnabled="{Binding IsNotSaving}"
+                             GotFocus="OnShortcutInputGotFocus"
+                             LostFocus="OnShortcutInputLostFocus"
+                             AutomationProperties.Name="{res:Loc Key=SettingsShortcut}" />
+                  <arc:Button x:Name="ShortcutResetButton"
+                              Grid.Column="1"
+                              Variant="Secondary"
+                              Size="Small"
+                              VerticalAlignment="Bottom"
+                              Content="{res:Loc Key=SettingsShortcutReset}"
+                              Command="{Binding RestoreDefaultShortcutCommand}" />
+                </Grid>
+                <TextBlock Text="{Binding ShortcutStatusText}"
+                           Classes="settings-status"
+                           Classes.error="{Binding HasShortcutError}" />
+              </StackPanel>
+            </arc:SettingsRow>
+          </arc:SettingsGroup>
         </StackPanel>
       </arc:SettingsSection>
 
@@ -655,5 +741,47 @@
         </StackPanel>
       </arc:SettingsSection>
     </arc:SettingsPage>
+    <Border x:Name="SettingsSummary" Grid.Column="1" Width="294" Padding="14,18" IsVisible="False"
+            Background="{DynamicResource Panel}" BorderThickness="1,0,0,0" BorderBrush="{DynamicResource Line}">
+      <StackPanel Spacing="12">
+        <Border Padding="14" CornerRadius="10" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+          <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="14">
+            <TextBlock Text="{res:Loc Key=SettingsCurrent}" FontWeight="SemiBold" />
+            <TextBlock Grid.Row="1" Text="{res:Loc Key=SettingsWindowTheme}" Classes="settings-status" />
+            <StackPanel Grid.Row="1" Grid.Column="1" HorizontalAlignment="Right">
+              <TextBlock Text="{res:Loc Key=SettingsLanguageSystem}" IsVisible="{Binding FollowSystemTheme}" />
+              <Grid IsVisible="{Binding !FollowSystemTheme}">
+                <TextBlock Text="{res:Loc Key=SettingsThemeLight}" IsVisible="{Binding !IsDarkTheme}" />
+                <TextBlock Text="{res:Loc Key=SettingsThemeDark}" IsVisible="{Binding IsDarkTheme}" />
+              </Grid>
+            </StackPanel>
+            <TextBlock Grid.Row="2" Text="{res:Loc Key=SettingsAccent}" Classes="settings-status" />
+            <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+              <Ellipse Fill="{DynamicResource Accent}" Width="13" Height="13" />
+              <TextBlock Text="{res:Loc Key=SettingsCobalt}" />
+              <TextBlock Text="#0562EF" Foreground="{DynamicResource Subdued}" FontFamily="{DynamicResource TerminalFontFamily}" />
+            </StackPanel>
+            <TextBlock Grid.Row="3" Text="{res:Loc Key=SettingsLanguage}" Classes="settings-status" />
+            <TextBlock Grid.Row="3" Grid.Column="1" HorizontalAlignment="Right" Text="{Binding LanguageName}" />
+            <TextBlock Grid.Row="3" Grid.Column="1" HorizontalAlignment="Right" IsVisible="{Binding IsSystemLanguage}" Text="{res:Loc Key=SettingsLanguageSystem}" />
+            <TextBlock Grid.Row="4" Text="{res:Loc Key=SettingsSource}" Classes="settings-status" />
+            <TextBlock Grid.Row="4" Grid.Column="1" HorizontalAlignment="Right" Text="appearance.json" FontFamily="{DynamicResource TerminalFontFamily}" />
+          </Grid>
+        </Border>
+        <Border Padding="14" CornerRadius="10" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+          <StackPanel Spacing="8">
+            <TextBlock Text="{res:Loc Key=SettingsChanges}" FontWeight="SemiBold" />
+            <arc:Button HorizontalAlignment="Stretch" Variant="Primary" Content="{res:Loc Key=SettingsSave}" Command="{Binding SaveCommand}" />
+            <arc:Button HorizontalAlignment="Stretch" Variant="Secondary" Content="{res:Loc Key=SettingsRevert}" Command="{Binding CancelCommand}" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </Border>
+    <arc:Alert x:Name="SettingsError" Grid.Row="1" Grid.ColumnSpan="2"
+               Tone="Danger"
+               Title="{res:Loc Key=SettingsErrorTitle}"
+               Content="{Binding ErrorMessage}"
+               IsDismissible="False"
+               IsOpen="{Binding HasError}" />
   </Grid>
 </UserControl>

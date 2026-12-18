@@ -3,6 +3,8 @@ using System.Security;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Avalonia;
+using Avalonia.Platform;
 using Avalonia.Input;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -37,7 +39,6 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
     private LocalizedMessage? _shortcutError;
     private LocalizedMessage? _launchAtLoginError;
     private bool _updatingFields;
-    private bool _usesDefaultTransparency;
     private bool _shortcutCaptureActive;
     private bool _updatingLaunchAtLogin;
     private bool _launchAtLoginChecked;
@@ -280,6 +281,9 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
 
     public string LauncherShortcutText => SavedShortcut.Text;
 
+    internal AppearancePreferences SavedPreferences => _saved;
+    internal bool IsCapturingShortcut => _shortcutCaptureActive;
+
     internal string SavedSshPromptTheme => _saved.SshPromptTheme;
 
     internal OhMyPoshThemeStore? PromptThemes => _promptThemes;
@@ -401,19 +405,56 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
     private static partial Regex AnsiControlSequence();
 
     [ObservableProperty]
-    private string _selectedTheme = LightValue;
+    private bool _followSystemTheme;
 
     [ObservableProperty]
-    private double _transparency;
+    private int _cornerIndex;
+
+    [ObservableProperty]
+    private int _densityIndex;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasChanges))]
-    private string _selectedLanguage =
-        AppearancePreferences.SystemLanguage;
+    private int _defaultProtocolIndex;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasTransparencyFallback))]
-    private bool _isTransparencySupported = true;
+    [NotifyPropertyChangedFor(nameof(HasChanges))]
+    private string _initialLocalDirectory = string.Empty;
+
+    public string? LanguageName => SupportedLanguages.Find(SelectedLanguage)?.NativeName;
+
+    public bool IsSystemLanguage => SelectedLanguage == SupportedLanguages.SystemValue;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDarkTheme))]
+    private string _selectedTheme = LightValue;
+
+    public bool IsDarkTheme => SelectedTheme == DarkValue;
+
+    internal void ToggleTheme()
+    {
+        var next = Palette.IsDark ? LightValue : DarkValue;
+        FollowSystemTheme = false;
+        SelectedTheme = next;
+    }
+
+    internal void RefreshSystemTheme()
+    {
+        if (FollowSystemTheme)
+        {
+            Preview();
+        }
+    }
+
+    private static bool SystemDark =>
+        Application.Current?.PlatformSettings?.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasChanges))]
+    [NotifyPropertyChangedFor(nameof(LanguageName))]
+    [NotifyPropertyChangedFor(nameof(IsSystemLanguage))]
+    private string _selectedLanguage =
+        AppearancePreferences.SystemLanguage;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsNotSaving))]
@@ -429,8 +470,6 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
         (_logRetentionErrorKey is null ? null : Strings.Get(_logRetentionErrorKey));
 
     public bool HasError => ErrorMessage is not null;
-
-    public bool HasTransparencyFallback => !IsTransparencySupported;
 
     public bool IsNotSaving => !IsSaving;
 
@@ -526,7 +565,7 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
 
     public void ApplySaved()
     {
-        Palette.Apply(IsDark(_saved.Theme), _saved.Transparency, _saved);
+        Palette.Apply(_saved.FollowSystemTheme ? SystemDark : IsDark(_saved.Theme), _saved);
     }
 
     internal void ApplyStartupLanguage()
@@ -630,7 +669,6 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
             _shortcutError = null;
             NotifyErrorChanged();
             NotifyShortcutChanged();
-            RestoreTransparencyDisplay();
             ApplySaved();
             ApplySavedLanguage(languageCulture);
             OnPropertyChanged(nameof(HasChanges));
@@ -840,31 +878,11 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
         NotifyShortcutChanged();
     }
 
-    public void SetTransparencySupported(bool supported)
-    {
-        IsTransparencySupported = supported;
-    }
+    partial void OnFollowSystemThemeChanged(bool value) => Preview();
+    partial void OnCornerIndexChanged(int value) => Preview();
+    partial void OnDensityIndexChanged(int value) => Preview();
 
-    partial void OnSelectedThemeChanged(string value)
-    {
-        if (_updatingFields)
-        {
-            return;
-        }
-
-        Preview();
-    }
-
-    partial void OnTransparencyChanged(double value)
-    {
-        if (_updatingFields)
-        {
-            return;
-        }
-
-        _usesDefaultTransparency = false;
-        Preview();
-    }
+    partial void OnSelectedThemeChanged(string value) => Preview();
 
     partial void OnIsSavingChanged(bool value)
     {
@@ -885,16 +903,9 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
 
     private AppearancePreferences CreatePreferences()
     {
-        var transparency = _usesDefaultTransparency
-            ? (int?)null
-            : (int)Math.Clamp(
-                Math.Round(Transparency, MidpointRounding.AwayFromZero),
-                0,
-                100);
         return new AppearancePreferences(
             AppearancePreferences.CurrentVersion,
             ParseTheme(SelectedTheme),
-            transparency,
             SelectedLanguage,
             StoredShortcut,
             SelectedSshPromptTheme,
@@ -904,26 +915,29 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
             (int)Math.Round(TerminalFontSize, MidpointRounding.AwayFromZero),
             TranslatePublicDescriptionsDraft,
             TranslationProviderDraft,
-            (int)Math.Round(LogRetentionDays, MidpointRounding.AwayFromZero));
+            (int)Math.Round(LogRetentionDays, MidpointRounding.AwayFromZero),
+            FollowSystemTheme,
+            CornerIndex,
+            DensityIndex,
+            DefaultProtocolIndex,
+            string.IsNullOrWhiteSpace(InitialLocalDirectory) ? null : InitialLocalDirectory.Trim());
     }
 
     private void Preview()
     {
-        OnPropertyChanged(nameof(HasChanges));
-        var dark = IsDark(ParseTheme(SelectedTheme));
-        int? transparency = _usesDefaultTransparency
-            ? null
-            : (int)Math.Clamp(
-                Math.Round(Transparency, MidpointRounding.AwayFromZero),
-                0,
-                100);
-        if (Palette.IsDark == dark)
+        if (_updatingFields)
         {
-            Palette.SetTransparency(transparency);
             return;
         }
 
-        Palette.Apply(dark, transparency, _saved);
+        OnPropertyChanged(nameof(HasChanges));
+        var dark = FollowSystemTheme ? SystemDark : IsDark(ParseTheme(SelectedTheme));
+        if (Palette.IsDark == dark && Palette.CornerIndex == CornerIndex && Palette.DensityIndex == DensityIndex)
+        {
+            return;
+        }
+
+        Palette.Apply(dark, _saved with { CornerIndex = CornerIndex, DensityIndex = DensityIndex });
     }
 
     private void RestoreFieldsFromSaved()
@@ -931,6 +945,11 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
         _updatingFields = true;
         try
         {
+            FollowSystemTheme = _saved.FollowSystemTheme;
+            CornerIndex = _saved.CornerIndex;
+            DensityIndex = _saved.DensityIndex;
+            DefaultProtocolIndex = _saved.DefaultProtocolIndex;
+            InitialLocalDirectory = _saved.InitialLocalDirectory ?? string.Empty;
             SelectedTheme = IsDark(_saved.Theme)
                 ? DarkValue
                 : LightValue;
@@ -941,8 +960,6 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
             LogRetentionDays = _saved.LogRetentionDays;
             ShortcutDraft = SavedShortcut.Text;
             RestoreFontFields();
-            _usesDefaultTransparency = _saved.Transparency is null;
-            RestoreTransparencyDisplay();
         }
         finally
         {
@@ -996,19 +1013,6 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
         SelectedTerminalFont = new(_saved.TerminalFontFamily, fonts.Resolve(_saved.TerminalFontFamily, terminal: true));
         UiFontSize = _saved.UiFontSize;
         TerminalFontSize = _saved.TerminalFontSize;
-    }
-
-    private void RestoreTransparencyDisplay()
-    {
-        _updatingFields = true;
-        try
-        {
-            Transparency = _saved.Transparency ?? Palette.DefaultWindowTransparency;
-        }
-        finally
-        {
-            _updatingFields = false;
-        }
     }
 
     private void ClearSaveError()

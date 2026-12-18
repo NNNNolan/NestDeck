@@ -25,6 +25,14 @@ internal static class SshFixedCommands
             "LC_ALL=C docker ps --all --no-trunc --format " +
             "'{\"Id\":{{json .ID}},\"Name\":{{json .Names}},\"State\":{{json .State}}," +
             "\"Image\":{{json .Image}},\"Ports\":{{json .Ports}}}'",
+        SshFixedAction.ContainerUsage =>
+            "LC_ALL=C docker stats --no-stream --no-trunc --format '{{.ID}}|{{.CPUPerc}}|{{.MemUsage}}'",
+        SshFixedAction.ListDockerImages =>
+            "LC_ALL=C docker image ls --format '{{.Repository}}:{{.Tag}}|{{.ID}}|{{.Size}}'",
+        SshFixedAction.ListDockerVolumes =>
+            "LC_ALL=C docker volume ls --format '{{.Name}}|{{.Driver}}|{{.Scope}}'",
+        SshFixedAction.ListDockerNetworks =>
+            "LC_ALL=C docker network ls --format '{{.Name}}|{{.Driver}}|{{.Scope}}'",
         _ => throw new ArgumentOutOfRangeException(nameof(action)),
     };
 

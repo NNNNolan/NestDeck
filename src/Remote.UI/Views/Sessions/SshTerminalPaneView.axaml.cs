@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -9,7 +8,6 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Remote.Ssh.Completion;
@@ -44,10 +42,6 @@ public partial class SshTerminalPaneView : UserControl
     public SshTerminalPaneView()
     {
         InitializeComponent();
-        var glassBlurKey = Arc.DesignTokens.GlassPaneTokens.Key(
-            Arc.DesignTokens.GlassPaneTokenKind.BlurRadius);
-        Resources[glassBlurKey] = 16d;
-        InlineTaskPopover.Resources[glassBlurKey] = 16d;
         AttachedToVisualTree += OnAttachedToVisualTree;
         DetachedFromVisualTree += OnDetachedFromVisualTree;
         DataContextChanged += OnDataContextChanged;
@@ -74,7 +68,6 @@ public partial class SshTerminalPaneView : UserControl
         Terminal.LostFocus += OnTerminalLostFocus;
         Terminal.SizeChanged += OnTerminalSizeChanged;
         Terminal.PropertyChanged += OnTerminalPropertyChanged;
-        Terminal.Layers.Add(new TerminalGlass(Terminal));
         Terminal.Layers.Add(new TerminalSelectionLayer());
         Terminal.Layers.Add(new InlineCompletionLayer(this));
         InlineTaskPopover.Closed += (_, args) =>
@@ -406,6 +399,13 @@ public partial class SshTerminalPaneView : UserControl
             return;
         }
 
+        if (input.Action != KeyAction.Press && _localKeys.Contains(input.Key) &&
+            input.Key is TerminalKey.Enter or TerminalKey.NumpadEnter or TerminalKey.Tab)
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (!string.IsNullOrEmpty(Terminal.Preedit))
         {
             return;
@@ -547,8 +547,9 @@ public partial class SshTerminalPaneView : UserControl
                 return true;
             case TerminalKey.ArrowLeft:
                 return ReturnCompletionLevel(pane);
-            case TerminalKey.Tab when _selectedCompletion >= 0:
-                AcceptCompletion(pane, _completions[_selectedCompletion]);
+            case TerminalKey.Enter or TerminalKey.NumpadEnter when _selectedCompletion >= 0:
+            case TerminalKey.Tab:
+                AcceptCompletion(pane, _completions[Math.Max(0, _selectedCompletion)]);
                 return true;
             case TerminalKey.Escape:
                 pane.DismissPrediction();
@@ -584,9 +585,8 @@ public partial class SshTerminalPaneView : UserControl
         ClearCompletionPopup(keepParents: true);
         CompletionBranchLabel.Text = label;
         CompletionBackButton.IsVisible = _completionParents.Count != 0;
-        AddCompletions(pane, candidates);
         _selectedCompletion = selected;
-        UpdateCompletionSelection();
+        AddCompletions(pane, candidates);
     }
 
     private bool CanShowCompletions(SshTerminalPaneViewModel pane) =>
@@ -613,18 +613,15 @@ public partial class SshTerminalPaneView : UserControl
             return;
         }
 
-        const double gap = 4;
-        const double edge = 8;
+        const double gap = 8;
+        var edge = Terminal.Padding;
         var availableWidth = Math.Max(0, viewport.Width - edge * 2);
         var availableBelow = Math.Max(0, viewport.Height - cursor.Bottom - gap - edge);
         var availableAbove = Math.Max(0, cursor.Top - gap - edge);
-        CompletionPanel.MaxWidth = Math.Min(360, availableWidth);
+        CompletionPanel.Width = Math.Min(540, availableWidth);
+        CompletionKeys.IsVisible = CompletionPanel.Width >= 260;
         CompletionPanel.MaxHeight = Math.Min(240, Math.Max(availableBelow, availableAbove));
-        var rowWidth = Math.Max(
-            0,
-            CompletionPanel.MaxWidth -
-            CompletionPanel.Padding.Left -
-            CompletionPanel.Padding.Right);
+        var rowWidth = Math.Max(0, CompletionPanel.Width - 2);
         foreach (var row in CompletionRows.Children.OfType<Arc.Button>())
         {
             row.Width = rowWidth;
@@ -632,22 +629,14 @@ public partial class SshTerminalPaneView : UserControl
             {
                 content.Width = Math.Max(
                     0,
-                    rowWidth - row.Padding.Left - row.Padding.Right);
+                    rowWidth - row.Padding.Left - row.Padding.Right - row.BorderThickness.Left);
             }
         }
 
-        CompletionPanel.Measure(new Size(CompletionPanel.MaxWidth, CompletionPanel.MaxHeight));
-        var size = CompletionPanel.DesiredSize;
-        if (size.Width <= 0 || size.Height <= 0)
-        {
-            return;
-        }
-
-        var maxX = Math.Max(edge, viewport.Width - edge - size.Width);
-        var maxY = Math.Max(edge, viewport.Height - edge - size.Height);
-        var x = Math.Clamp(cursor.Right + gap, edge, maxX);
-        var y = availableBelow >= size.Height ? cursor.Bottom + gap : cursor.Top - gap - size.Height;
-        CompletionPanel.Margin = new Thickness(x, Math.Clamp(y, edge, maxY), 0, 0);
+        CompletionPanel.Measure(Size.Infinity);
+        var height = CompletionPanel.DesiredSize.Height - CompletionPanel.Margin.Top;
+        var top = availableBelow >= height ? cursor.Bottom + gap : cursor.Top - gap - height;
+        CompletionPanel.Margin = new Thickness(edge, Math.Max(edge, top), 0, 0);
     }
 
     private void ShowCompletions(SshTerminalPaneViewModel pane, bool explicitlyRequested = false)
@@ -719,40 +708,28 @@ public partial class SshTerminalPaneView : UserControl
                 Focusable = false,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                MinHeight = 37,
-                Padding = new Thickness(8, 0),
             };
             row.Classes.Add("completion-row");
             var description = new TextBlock
             {
                 Text = GetInlineDescription(completion),
-                FontSize = (double)(Application.Current?.Resources["UiFontSize11"] ?? 11d),
+                FontSize = 10,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
             };
             description.Bind(
                 TextBlock.ForegroundProperty,
-                new DynamicResourceExtension("TerminalMuted"));
+                new DynamicResourceExtension("Subdued"));
             var content = new Grid
             {
-                ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+                ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
                 ColumnSpacing = 8,
             };
-            content.Children.Add(new Arc.ArcGlyph
-            {
-                Data = Arc.ArcIcons.Terminal,
-                Size = 14,
-                Opacity = 0.72,
-                VerticalAlignment = VerticalAlignment.Center,
-            });
-            var labels = new Grid
-            {
-                ColumnDefinitions = new ColumnDefinitions("Auto,*"),
-                ColumnSpacing = 10,
-            };
+            var labels = new StackPanel { Spacing = 1 };
             var label = new TextBlock
             {
                 Text = completion.DisplayText,
+                FontSize = 10,
                 FontWeight = FontWeight.SemiBold,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -762,12 +739,16 @@ public partial class SshTerminalPaneView : UserControl
                 new DynamicResourceExtension("TerminalFontFamily"));
             label.Bind(
                 TextBlock.ForegroundProperty,
-                new DynamicResourceExtension("TerminalInk"));
+                new DynamicResourceExtension("Ink"));
             labels.Children.Add(label);
-            Grid.SetColumn(description, 1);
             labels.Children.Add(description);
-            Grid.SetColumn(labels, 1);
             content.Children.Add(labels);
+            var key = new TextBlock { FontWeight = FontWeight.SemiBold };
+            key.Classes.Add("accept");
+            var accept = new Border { Child = key, VerticalAlignment = VerticalAlignment.Center };
+            accept.Classes.Add("completion-key");
+            Grid.SetColumn(accept, 1);
+            content.Children.Add(accept);
             if (pane.GetCompletionChildren(completion, out _).Count != 0)
             {
                 var arrow = new Arc.ArcGlyph
@@ -796,12 +777,11 @@ public partial class SshTerminalPaneView : UserControl
             CompletionRows.Children.Add(row);
         }
 
-        CompletionCount.Text = _completions.Count.ToString(
-            CultureInfo.InvariantCulture);
+        CompletionBranchLabel.Text ??= Strings.Get("SshSuggestTitle");
         CompletionPanel.IsVisible = _completions.Count > 0;
         if (CompletionPanel.IsVisible)
         {
-            PositionCompletionPanel();
+            UpdateCompletionSelection();
         }
     }
 
@@ -826,10 +806,11 @@ public partial class SshTerminalPaneView : UserControl
         for (var index = 0; index < CompletionRows.Children.Count; index++)
         {
             var row = (Arc.Button)CompletionRows.Children[index];
-            row.Classes.Set("active", index == _selectedCompletion);
+            row.Classes.Set("active", index == Math.Max(0, _selectedCompletion));
+            row.Classes.Set("preview", _selectedCompletion < 0 && index == 0);
         }
 
-        CompletionRows.Children[_selectedCompletion].BringIntoView();
+        CompletionRows.Children[Math.Max(0, _selectedCompletion)].BringIntoView();
         PositionCompletionPanel();
     }
 
@@ -848,7 +829,6 @@ public partial class SshTerminalPaneView : UserControl
 
         CompletionBackButton.IsVisible = false;
         CompletionBranchLabel.Text = null;
-        CompletionCount.Text = null;
         CompletionScrollViewer.Offset = default;
         CancelCompletionTranslations();
         var request = _pathCompletion;
@@ -1190,146 +1170,6 @@ public partial class SshTerminalPaneView : UserControl
             ResetTerminalSelection(releaseCapture: true);
             _localKeys.Clear();
             _ = _pane.Session.SendFocusAsync(_pane, focused: false);
-        }
-    }
-
-    internal sealed class TerminalGlass(TerminalView terminal) : ITerminalRenderLayer
-    {
-        public TerminalLayerPlacement Placement => TerminalLayerPlacement.BelowText;
-        private static readonly RenderTargetBitmap Pixel = CreatePixel();
-
-        private static RenderTargetBitmap CreatePixel()
-        {
-            var pixel = new RenderTargetBitmap(new PixelSize(1, 1));
-            using var draw = pixel.CreateDrawingContext();
-            draw.FillRectangle(Brushes.White, new Rect(0, 0, 1, 1));
-            return pixel;
-        }
-
-        public void Render(DrawingContext draw, TerminalRenderContext context)
-        {
-            using (draw.PushRenderOptions(new RenderOptions { BitmapBlendingMode = BitmapBlendingMode.DestinationOut }))
-            {
-                ClearDefault(draw, context);
-            }
-        }
-
-        private void ClearDefault(DrawingContext draw, TerminalRenderContext context)
-        {
-            var bounds = new Rect(terminal.Bounds.Size);
-            var rows = context.Frame.Rows;
-            var columns = context.Frame.Columns;
-            if (rows.Length == 0 || columns == 0)
-            {
-                Clear(draw, bounds, 0, 0, bounds.Width, bounds.Height);
-                return;
-            }
-
-            var grid = context.CellBounds(0, 0, columns);
-            var lastRow = context.CellBounds(0, rows.Length - 1, columns);
-            Clear(draw, bounds, 0, 0, bounds.Width, grid.Top);
-            Clear(draw, bounds, 0, lastRow.Bottom, bounds.Width, bounds.Height);
-            Clear(draw, bounds, 0, grid.Top, grid.Left, lastRow.Bottom);
-            Clear(draw, bounds, grid.Right, grid.Top, bounds.Width, lastRow.Bottom);
-
-            var fullRowStart = -1;
-            for (var row = 0; row < rows.Length; row++)
-            {
-                var cells = rows[row].Cells;
-                if (HasOnlyDefaultBackground(rows[row], cells))
-                {
-                    if (fullRowStart < 0)
-                    {
-                        fullRowStart = row;
-                    }
-                    continue;
-                }
-
-                if (fullRowStart >= 0)
-                {
-                    ClearRows(draw, bounds, context, fullRowStart, row - 1, columns);
-                    fullRowStart = -1;
-                }
-
-                var start = -1;
-                for (var column = 0; column < cells.Length; column++)
-                {
-                    var isDefault = IsDefaultBackground(rows[row], cells[column]);
-                    if (isDefault && start < 0)
-                    {
-                        start = column;
-                    }
-                    else if (!isDefault && start >= 0)
-                    {
-                        var boundsOfRun = context.CellBounds(start, row, column - start);
-                        Clear(draw, bounds, boundsOfRun.Left, boundsOfRun.Top, boundsOfRun.Right, boundsOfRun.Bottom);
-                        start = -1;
-                    }
-                }
-
-                if (start >= 0)
-                {
-                    var boundsOfRun = context.CellBounds(start, row, cells.Length - start);
-                    Clear(draw, bounds, boundsOfRun.Left, boundsOfRun.Top, boundsOfRun.Right, boundsOfRun.Bottom);
-                }
-            }
-
-            if (fullRowStart >= 0)
-            {
-                ClearRows(draw, bounds, context, fullRowStart, rows.Length - 1, columns);
-            }
-        }
-
-        private static bool HasOnlyDefaultBackground(RowSnapshot row, ulong[] cells)
-        {
-            foreach (var cell in cells)
-            {
-                if (!IsDefaultBackground(row, cell))
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
-        private static bool IsDefaultBackground(RowSnapshot row, ulong cell)
-        {
-            var style = row.Styles[TCell.StyleIndex(cell)];
-            return !style.Flags.HasFlag(StyleFlags.Inverse) && style.Background.IsDefault;
-        }
-
-        private static void ClearRows(
-            DrawingContext draw,
-            Rect bounds,
-            TerminalRenderContext context,
-            int firstRow,
-            int lastRow,
-            int columns)
-        {
-            var top = context.CellBounds(0, firstRow, columns);
-            var bottom = context.CellBounds(0, lastRow, columns);
-            Clear(draw, bounds, top.Left, top.Top, bottom.Right, bottom.Bottom);
-        }
-
-        private static void Clear(
-            DrawingContext draw,
-            Rect bounds,
-            double left,
-            double top,
-            double right,
-            double bottom)
-        {
-            left = Math.Clamp(left, 0, bounds.Width);
-            top = Math.Clamp(top, 0, bounds.Height);
-            right = Math.Clamp(right, 0, bounds.Width);
-            bottom = Math.Clamp(bottom, 0, bounds.Height);
-            if (right <= left || bottom <= top)
-            {
-                return;
-            }
-
-            draw.DrawImage(Pixel, new Rect(left, top, right - left, bottom - top));
         }
     }
 }

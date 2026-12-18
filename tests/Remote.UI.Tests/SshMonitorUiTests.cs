@@ -1003,7 +1003,27 @@ public sealed class SshMonitorUiTests
                     var chat = FindNamed<Arc.AiChat>(window, "Chat");
 
                     Strings.UseCulture(CultureInfo.GetCultureInfo("zh-Hans"));
-                    chat.Send("查看服务器状态", []);
+                    var sessionMenuButton = FindNamed<Arc.Button>(window, "SessionMenuButton");
+                    await WaitUntilAsync(() => TryGetHittableButtonPoint(window, sessionMenuButton, out _),
+                        "The connected session menu was not ready.");
+                    ClickButton(window, sessionMenuButton);
+                    var menu = FindNamed<Arc.Popover>(window, "SessionMenu");
+                    await WaitUntilAsync(() => menu.IsOpen && menu.Surface is not null, "The session menu did not open.");
+                    var suggestion = menu.Surface!.GetVisualDescendants().OfType<Arc.Button>()
+                        .Single(button => Equals(button.Content, workspace.Assistant.Suggestions[0].Text));
+                    await WaitUntilAsync(() => TryGetHittableButtonPoint(window, suggestion, out _),
+                        "The suggestion could not be selected.");
+                    ClickButton(window, suggestion);
+                    Assert.IsFalse(menu.IsOpen);
+                    Assert.AreEqual(workspace.Assistant.Suggestions[0].Text, workspace.Assistant.Draft);
+                    var composer = FindNamed<Arc.AiComposer>(chat, Arc.AiChat.ComposerPart);
+                    composer.Text = "查看服务器状态";
+                    Dispatcher.UIThread.RunJobs();
+                    var send = FindNamed<Control>(composer, Arc.AiComposer.SendPart);
+                    var input = FindNamed<Border>(composer, Arc.AiComposer.SurfacePart);
+                    Assert.AreEqual(54, input.Bounds.Height, 1);
+                    Assert.AreEqual(7, send.TranslatePoint(default, composer)!.Value.X - input.Bounds.Right, 1);
+                    ClickButton(window, send);
                     await WaitUntilAsync(
                         () => !chat.IsBusy &&
                               workspace.Assistant.HasPendingSshAction,
@@ -1026,21 +1046,30 @@ public sealed class SshMonitorUiTests
                         "The action status did not render in the native reply.");
                     await WaitUntilAsync(
                         () => chat.GetVisualDescendants()
-                            .OfType<Arc.GlassCard>()
+                            .OfType<Arc.Card>()
                             .Any(card =>
                                 card.IsEffectivelyVisible &&
                                 card.GetVisualDescendants()
                                     .OfType<Arc.Button>()
                                     .Any()),
                         "The pending approval detail did not expand automatically.");
-                    var bubble = FindNamed<Border>(chat, "PART_Bubble");
+                    var userCard = FindNamed<Control>(chat, "PART_User").GetVisualChildren().OfType<Border>().Single();
                     Assert.AreEqual("已思考 3 秒", chat.Labels.ThoughtFor(3));
-                    Assert.AreEqual(new Thickness(12, 7), bubble.Padding);
-                    Assert.AreEqual(Application.Current!.Resources["HostPrimary"], bubble.Background);
+                    Assert.IsTrue(FindNamed<Border>(window, "SessionContext").IsEffectivelyVisible);
+                    Assert.IsTrue(HasText(window, workspace.Assistant.ModelName));
+                    Assert.AreEqual(Strings.Get("AssistantSessionPlaceholder"), chat.PlaceholderText);
+                    Assert.IsFalse(FindNamed<ItemsControl>(window, "SuggestionBar").IsEffectivelyVisible);
                     SaveWindowSnapshot(window, GetSnapshotDirectory(), "ssh-assistant-approval-light");
+                    var times = window.GetVisualDescendants().OfType<TextBlock>()
+                        .Where(label => label.Classes.Contains("message-time") && label.IsEffectivelyVisible)
+                        .Select(label => label.Text)
+                        .ToArray();
+                    CollectionAssert.AreEquivalent(workspace.Assistant.Messages.Select(message => message.LocalTime).ToArray(), times);
+                    Assert.AreEqual(new CornerRadius(10), userCard.CornerRadius);
+                    Assert.AreEqual(Application.Current!.Resources["Surface"], userCard.Background);
                     Palette.Apply(dark: true);
                     Dispatcher.UIThread.RunJobs();
-                    Assert.AreEqual(Application.Current.Resources["HostPrimary"], bubble.Background);
+                    Assert.AreEqual(Application.Current.Resources["Surface"], userCard.Background);
                     SaveWindowSnapshot(window, GetSnapshotDirectory(), "ssh-assistant-approval-dark");
                     Palette.Apply(dark: false);
                     var toolHeader = chat.GetVisualDescendants()
@@ -1056,7 +1085,7 @@ public sealed class SshMonitorUiTests
                     ClickButton(window, toolHeader);
                     await WaitUntilAsync(
                         () => !chat.GetVisualDescendants()
-                            .OfType<Arc.GlassCard>()
+                            .OfType<Arc.Card>()
                             .Any(card =>
                                 card.IsEffectivelyVisible &&
                                 card.GetVisualDescendants()
@@ -1066,7 +1095,7 @@ public sealed class SshMonitorUiTests
                     ClickButton(window, toolHeader);
                     await WaitUntilAsync(
                         () => chat.GetVisualDescendants()
-                            .OfType<Arc.GlassCard>()
+                            .OfType<Arc.Card>()
                             .Any(card =>
                                 card.IsEffectivelyVisible &&
                                 card.GetVisualDescendants()
@@ -1074,7 +1103,7 @@ public sealed class SshMonitorUiTests
                                     .Any()),
                         "The approval detail did not expand from the native tool header.");
                     var approvalCard = chat.GetVisualDescendants()
-                        .OfType<Arc.GlassCard>()
+                        .OfType<Arc.Card>()
                         .Single(card =>
                             card.IsEffectivelyVisible &&
                             card.GetVisualDescendants()
@@ -1101,6 +1130,7 @@ public sealed class SshMonitorUiTests
                                 button.Content as string,
                                 Strings.Get("AssistantSshApproveOnce"),
                                 StringComparison.Ordinal));
+                    Assert.IsNull(((AiSshActionToolItem)tool).Metrics);
                     transport.TextAnswer = "NATIVE_AUTO_ANALYSIS";
                     ClickButton(window, approveOnce);
                     await WaitUntilAsync(
@@ -1112,6 +1142,7 @@ public sealed class SshMonitorUiTests
                         Strings.Get("AssistantSshActionSucceeded"),
                         tool.Summary);
                     Assert.IsNotNull(tool.Output);
+                    Assert.AreEqual(new AiServerMetrics(1.25, 1, 75), ((AiSshActionToolItem)tool).Metrics);
                     await WaitUntilAsync(
                         () => transport.TextRequestCount == 1,
                         "The approved action result was not sent for automatic analysis.");
@@ -1135,6 +1166,9 @@ public sealed class SshMonitorUiTests
                             chat,
                             "NATIVE_AUTO_ANALYSIS"),
                         "The automatic analysis did not render in the original reply.");
+                    Assert.AreSame(reply, chat.CurrentConversation!.Turns.Single().SelectedVersion!.Reply);
+                    await WaitUntilAsync(() => HasText(chat, "75%"), "The approved memory usage did not render.");
+                    SaveWindowSnapshot(window, GetSnapshotDirectory(), "ssh-assistant-metrics-light");
                     Assert.IsFalse(((AiSshActionToolItem)tool).CanUseResult);
                     Assert.IsFalse(workspace.Assistant.CanUseSshActionResult);
                     Assert.AreEqual(string.Empty, workspace.Assistant.Draft);
@@ -1253,10 +1287,10 @@ public sealed class SshMonitorUiTests
                 }
                 finally
                 {
-                    UseTestTheme();
                     window.Close();
                     Dispatcher.UIThread.RunJobs();
                     await workspace.DisposeAsync();
+                    UseTestTheme();
                 }
             });
         }
@@ -1928,9 +1962,10 @@ public sealed class SshMonitorUiTests
                         snapshotDirectory,
                         "ssh-monitor-trends-1440-light");
                     Assert.IsTrue(TerminalTextRendered(window, session, ScreenshotTerminalPrompt));
-                    var rings = window.GetVisualDescendants().OfType<Arc.ProgressRing>().Where(ring => ring.IsEffectivelyVisible).ToArray();
-                    Assert.AreEqual(3, rings.Length);
-                    Assert.IsTrue(rings.All(ring => Math.Abs(ring.Bounds.Width - 52) < 1 && ring.Thickness == 3.5));
+                var meters = window.GetVisualDescendants().OfType<Arc.Progress>()
+                    .Where(bar => bar.IsEffectivelyVisible && bar.Classes.Contains("resource")).ToArray();
+                Assert.AreEqual(3, meters.Length);
+                Assert.IsTrue(meters.All(bar => bar.Bounds.Width > 150 && bar.Maximum == 100));
 
                     window.Width = 900;
                     window.Height = 600;
@@ -2838,7 +2873,7 @@ public sealed class SshMonitorUiTests
 
                     AssertLayout(
                         sessionView,
-                        expectedMonitorWidth: 244,
+                        expectedMonitorWidth: 224,
                         expectedFileDockHeight: 216);
 
                     var button = FindNamed<Button>(
@@ -2860,11 +2895,11 @@ public sealed class SshMonitorUiTests
                                 FindNamed<Border>(
                                     window,
                                     "MonitorDockHost").Bounds.Width -
-                                210) <= 0.5,
+                                204) <= 0.5,
                         "The monitor did not reach the narrow layout.");
                     AssertLayout(
                         sessionView,
-                        expectedMonitorWidth: 210,
+                        expectedMonitorWidth: 204,
                         expectedFileDockHeight: 200);
 
                     await WaitUntilAsync(
@@ -2950,14 +2985,14 @@ public sealed class SshMonitorUiTests
         Assert.AreEqual(expectedMonitorWidth, monitor.Width, 1);
         Assert.AreEqual(expectedMonitorWidth, scroll.X, 1);
         Assert.AreEqual(expectedMonitorWidth, files.X, 1);
-        Assert.AreEqual(root.Height, monitor.Height, 1);
+        Assert.AreEqual(status.Top, monitor.Height, 1);
         Assert.AreEqual(expectedFileDockHeight, files.Height, 1);
         Assert.AreEqual(root.Width - expectedMonitorWidth, files.Width, 1);
         Assert.AreEqual(status.Top, files.Bottom, 1);
         Assert.AreEqual(root.Width - monitor.Width, scroll.Width, 1);
-        Assert.AreEqual(22d, status.Height, 1);
-        Assert.AreEqual(monitor.Right, status.Left, 1);
-        Assert.AreEqual(root.Width - monitor.Width, status.Width, 1);
+        Assert.AreEqual(28d, status.Height, 1);
+        Assert.AreEqual(0d, status.Left, 1);
+        Assert.AreEqual(root.Width, status.Width, 1);
         Assert.AreEqual(root.Height, status.Bottom, 1);
     }
 
@@ -2989,12 +3024,12 @@ public sealed class SshMonitorUiTests
                 $"The control '{name}' was not found.");
     }
 
-    private static void ClickButton(Window window, Button button)
+    private static void ClickButton(Window window, Control button)
     {
         Dispatcher.UIThread.RunJobs();
         Assert.IsTrue(
             TryGetHittableButtonPoint(window, button, out var point),
-            "The native monitor button is not hittable.");
+            $"The {button.Name ?? button.GetType().Name} button is not hittable.");
         window.MouseDown(
             point,
             MouseButton.Left,
@@ -3008,7 +3043,7 @@ public sealed class SshMonitorUiTests
 
     private static bool TryGetHittableButtonPoint(
         Window window,
-        Button button,
+        Control button,
         out Point point)
     {
         point = default;
@@ -3628,6 +3663,10 @@ public sealed class SshMonitorUiTests
         public ValueTask<SshCommandResult> RunFixedAsync(SshFixedAction action, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
+            if (action == SshFixedAction.ContainerUsage)
+            {
+                return ValueTask.FromResult(Success(string.Empty));
+            }
             Assert.AreEqual(SshFixedAction.ListContainers, action);
             ListCount++;
             return ValueTask.FromResult(Success(containers));

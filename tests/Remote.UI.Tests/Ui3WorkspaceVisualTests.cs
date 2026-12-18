@@ -133,6 +133,8 @@ public sealed class Ui3WorkspaceVisualTests
                     $"The workspace did not reach {width}x{height}.");
                 await workspace.ConnectHostAsync(host);
                 AssertShell(window);
+                Assert.IsNull(window.FindControl<Control>("NavRdpButton"));
+                Assert.IsNull(window.FindControl<Control>("NavDockerButton"));
 
                 var content = FindNamed<Grid>(
                     window,
@@ -162,10 +164,10 @@ public sealed class Ui3WorkspaceVisualTests
                     var viewport = window.GetVisualDescendants()
                         .OfType<RdpViewportView>()
                         .Single(view => view.IsEffectivelyVisible);
-                    Assert.IsTrue(
-                        viewport.Bounds.Width >= content.Bounds.Width - 4 &&
-                        viewport.Bounds.Height >= content.Bounds.Height - 28,
-                        "The RDP viewport did not fill the workspace.");
+                    Assert.AreEqual(content.Bounds.Width, viewport.Bounds.Width, 1);
+                    Assert.AreEqual(content.Bounds.Height - 28, viewport.Bounds.Height, 1);
+                    Assert.AreEqual(default(Thickness), viewport.Margin);
+                    Assert.AreEqual(Avalonia.Media.Stretch.Fill, FindNamed<Image>(viewport, "FrameImage").Stretch);
                     Assert.IsTrue(
                         FindNamed<StackPanel>(window, "RdpTitleTools")
                             .IsEffectivelyVisible);
@@ -313,15 +315,15 @@ public sealed class Ui3WorkspaceVisualTests
         var titleBar = FindNamed<Control>(
             window,
             "WorkspaceTitleBar");
-        Assert.AreEqual(38d, titleBar.Bounds.Height, 0.5);
+        Assert.AreEqual(46d, titleBar.Bounds.Height, 0.5);
         Assert.AreEqual(
-            46d,
+            56d,
             FindNamed<Border>(window, "NavigationRail")
                 .Bounds.Width,
             0.5);
         var content = FindNamed<Grid>(window, "WorkspaceContent");
         Assert.AreEqual(
-            window.ClientSize.Width - 46,
+            window.ClientSize.Width - 56,
             content.Bounds.Width,
             1);
         Assert.AreEqual(
@@ -641,40 +643,13 @@ public sealed class Ui3WorkspaceVisualTests
             frame.CopyPixels(framebuffer);
         }
 
-        using var desktop = LoadTestDesktopBitmap();
-        using var composite = new SKBitmap(new SKImageInfo(
-            frame.PixelSize.Width,
-            frame.PixelSize.Height,
-            SKColorType.Bgra8888,
-            SKAlphaType.Opaque));
-        using (var canvas = new SKCanvas(composite))
-        using (var desktopBlur = SKImageFilter.CreateBlur(24f, 24f))
-        using (var desktopPaint = new SKPaint
-        {
-            IsAntialias = true,
-            IsDither = true,
-            FilterQuality = SKFilterQuality.High,
-            ImageFilter = desktopBlur,
-        })
-        using (var windowPaint = new SKPaint
-        {
-            IsAntialias = true,
-            IsDither = true,
-            FilterQuality = SKFilterQuality.High,
-        })
-        {
-            canvas.DrawBitmap(
-                desktop,
-                new SKRect(0, 0, composite.Width, composite.Height),
-                desktopPaint);
-            canvas.DrawBitmap(windowBitmap, 0, 0, windowPaint);
-        }
+        Assert.AreEqual(byte.MaxValue, windowBitmap.GetPixel(windowBitmap.Width / 2, windowBitmap.Height / 2).Alpha);
 
         var path = Path.Combine(directory, fileName);
         using (var output = File.Create(path))
         {
             Assert.IsTrue(
-                composite.Encode(output, SKEncodedImageFormat.Png, 100),
+                windowBitmap.Encode(output, SKEncodedImageFormat.Png, 100),
                 $"{fileName} could not be encoded.");
         }
 
