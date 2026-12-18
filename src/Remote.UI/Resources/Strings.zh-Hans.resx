@@ -258,6 +258,9 @@
   <data name="SettingsFontDefault" xml:space="preserve"><value>系统默认（{0}）</value></data>
   <data name="SettingsFontMissing" xml:space="preserve"><value>字体 {0} 不可用，当前使用 {1}。</value></data>
   <data name="SettingsStartup" xml:space="preserve"><value>启动与外观</value></data>
+  <data name="SettingsWindowPosition" xml:space="preserve"><value>主界面显示位置</value></data>
+  <data name="SettingsFollowPointer" xml:space="preserve"><value>跟随鼠标</value></data>
+  <data name="SettingsRememberPosition" xml:space="preserve"><value>位置记忆</value></data>
   <data name="SettingsShortcut" xml:space="preserve"><value>快速启动搜索快捷键</value></data>
   <data name="SettingsShortcutReset" xml:space="preserve"><value>恢复默认</value></data>
   <data name="SettingsShortcutScopeGlobal" xml:space="preserve"><value>Remote 运行期间可跨应用使用。</value></data>

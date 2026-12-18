@@ -123,6 +123,7 @@ public sealed class AppearanceSettingsUiTests
         Assert.AreEqual(AppearancePreferences.DefaultTerminalFontSize, preferences.TerminalFontSize);
         Assert.AreEqual(AppearancePreferences.DefaultLogRetentionDays, preferences.LogRetentionDays);
         Assert.AreEqual(7, preferences.LogRetentionDays);
+        Assert.IsFalse(preferences.RememberWindowPosition);
     }
 
     [TestMethod]
@@ -137,6 +138,7 @@ public sealed class AppearanceSettingsUiTests
             appearance.CornerIndex = 2;
             appearance.FollowSystemTheme = true;
             appearance.DefaultProtocolIndex = 1;
+            appearance.WindowPositionIndex = 1;
             appearance.InitialLocalDirectory = Path.GetTempPath();
             Assert.IsTrue(appearance.HasChanges);
             await appearance.SaveCommand.ExecuteAsync(null);
@@ -146,6 +148,8 @@ public sealed class AppearanceSettingsUiTests
             Assert.AreEqual(2, saved.CornerIndex);
             Assert.IsTrue(saved.FollowSystemTheme);
             Assert.AreEqual(1, saved.DefaultProtocolIndex);
+            Assert.IsTrue(saved.RememberWindowPosition);
+            appearance.WindowPositionIndex = 0;
             Assert.AreEqual(Path.GetTempPath(), saved.InitialLocalDirectory);
             appearance.DensityIndex = 0;
             appearance.CornerIndex = 0;
@@ -153,6 +157,7 @@ public sealed class AppearanceSettingsUiTests
             appearance.CancelCommand.Execute(null);
             Assert.AreEqual(1, appearance.DensityIndex);
             Assert.AreEqual(2, appearance.CornerIndex);
+            Assert.AreEqual(1, appearance.WindowPositionIndex);
             Assert.AreEqual(Path.GetTempPath(), appearance.InitialLocalDirectory);
             Assert.IsFalse(appearance.HasChanges);
             Palette.Apply(dark: false);

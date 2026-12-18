@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -1778,6 +1777,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         _viewModel.QuickLauncher.Query = string.Empty;
         if (_quickLauncher is { } existing)
         {
+            PlaceLauncher(existing);
             existing.Activate();
             existing.FocusSearch();
             return;
@@ -1789,30 +1789,74 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         launcher.AddHandler(KeyDownEvent, OnWorkspaceKeyDown, RoutingStrategies.Tunnel);
         launcher.HostCommitted += OnQuickLauncherHostCommitted;
         launcher.Closed += OnQuickLauncherClosed;
-        if (IsVisible && WindowState != WindowState.Minimized)
-        {
-            launcher.PlaceIn(new PixelRect(Position, PixelSize.FromSize(ClientSize, RenderScaling)), RenderScaling);
-        }
-        else if (GetLauncherScreen() is { } screen)
-        {
-            launcher.PlaceIn(screen.WorkingArea, screen.Scaling);
-        }
-
+        PlaceLauncher(launcher);
         launcher.Show();
         launcher.Activate();
     }
 
-    private Screen? GetLauncherScreen()
+    private void PlaceLauncher(QuickLauncherWindow launcher)
     {
-        if (OperatingSystem.IsWindows() &&
-            GetCursorPos(out var cursor) &&
-            Screens.ScreenFromPoint(cursor) is { } pointerScreen)
+        if (GetPointerScreen() is { } screen)
         {
-            return pointerScreen;
+            launcher.PlaceIn(screen.WorkingArea, DesktopScale(screen));
+        }
+    }
+
+    private Screen? GetPointerScreen()
+    {
+        if (Screens.All.Count > 1 && DesktopPointer.GetPosition() is { } cursor &&
+            Screens.ScreenFromPoint(cursor) is { } target)
+        {
+            return target;
         }
 
         return Screens.ScreenFromWindow(this) ?? Screens.Primary;
     }
+
+    private static double DesktopScale(Screen screen) => OperatingSystem.IsMacOS() ? 1 : screen.Scaling;
+
+    internal void PlaceMainWindow(PixelPoint? lastPosition = null)
+    {
+        if (_viewModel.Appearance?.SavedPreferences.RememberWindowPosition == true)
+        {
+            if (lastPosition is not { } saved)
+            {
+                return;
+            }
+
+            var titleBar = new PixelRect(saved, new PixelSize(Math.Max(1, (int)Width), 32));
+            if (Screens.All.Any(screen => screen.WorkingArea.Intersect(titleBar).Width >= 64))
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Position = saved;
+                return;
+            }
+        }
+
+        if (GetPointerScreen() is not { } target)
+        {
+            return;
+        }
+
+        var area = target.WorkingArea;
+        var scale = DesktopScale(target);
+        var size = ClientSize.Width > 0 && ClientSize.Height > 0 ? ClientSize : new Size(Width, Height);
+        if (size.Width * scale > area.Width)
+        {
+            Width = Math.Max(MinWidth, area.Width / scale);
+        }
+        if (size.Height * scale > area.Height)
+        {
+            Height = Math.Max(MinHeight, area.Height / scale);
+        }
+
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Position = CenterOnScreen(area, PixelSize.FromSize(size, scale));
+    }
+
+    internal static PixelPoint CenterOnScreen(PixelRect area, PixelSize size) =>
+        new(area.X + Math.Max(0, area.Width - size.Width) / 2,
+            area.Y + Math.Max(0, area.Height - size.Height) / 2);
 
     private async void OnQuickLauncherHostCommitted(Guid hostId)
     {
@@ -1839,6 +1883,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
 
         if (!IsVisible)
         {
+            PlaceMainWindow();
             Show();
         }
 
@@ -1879,7 +1924,4 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         UpdateToolScrim();
         launcher.Close();
     }
-
-    [DllImport("user32.dll")]
-    private static extern bool GetCursorPos(out PixelPoint point);
 }

@@ -31,6 +31,57 @@ public sealed class TrayIconUiTests
     private const double MaximumHorizontalChromeWidth = 64;
     private CultureInfo _originalCulture = null!;
 
+    [TestMethod]
+    public void CenterOnScreen_UsesScaledPixelsAndNegativeMonitorOrigin()
+    {
+        var area = new PixelRect(-2560, -144, 2560, 1400);
+        var size = PixelSize.FromSize(new Size(1200, 800), 1.5);
+        Assert.AreEqual(new PixelPoint(-2180, -44), WorkspaceWindow.CenterOnScreen(area, size));
+        Assert.AreEqual(area.Position, WorkspaceWindow.CenterOnScreen(area, new PixelSize(3000, 1600)));
+    }
+
+    [TestMethod]
+    public async Task RestoreFromTray_UsesLastHiddenPositionOrCentersOnPointerScreen()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("The tray icon lifecycle is only available on Windows.");
+        }
+
+        await RunWorkspaceAsync(async window =>
+        {
+            window.Width = 900;
+            window.Height = 600;
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            using var service = new TrayIconService(window, () => true);
+            service.Start();
+            await service.Initialized;
+            var appearance = ((WorkspaceViewModel)window.DataContext!).Appearance!;
+            appearance.BeginEdit();
+            appearance.WindowPositionIndex = 1;
+            await appearance.SaveCommand.ExecuteAsync(null);
+            Assert.IsFalse(appearance.HasError, appearance.ErrorMessage);
+            var screen = window.Screens.Primary!;
+            var area = screen.WorkingArea;
+            var original = new PixelPoint(area.X + 35, area.Y + 42);
+            window.Position = original;
+            Assert.IsTrue(service.TryHideMainWindow());
+            window.Position = area.Position;
+            Assert.IsTrue(service.RestoreMainWindow());
+            Assert.AreEqual(original, window.Position);
+
+            appearance.BeginEdit();
+            appearance.WindowPositionIndex = 0;
+            await appearance.SaveCommand.ExecuteAsync(null);
+            Assert.IsFalse(appearance.HasError, appearance.ErrorMessage);
+            Assert.IsTrue(service.TryHideMainWindow());
+            Assert.IsTrue(service.RestoreMainWindow());
+            Assert.AreEqual(WorkspaceWindow.CenterOnScreen(area, PixelSize.FromSize(window.ClientSize, screen.Scaling)),
+                window.Position);
+        });
+    }
+
     [TestInitialize]
     public void Initialize()
     {

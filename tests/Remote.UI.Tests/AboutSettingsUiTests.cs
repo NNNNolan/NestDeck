@@ -53,9 +53,9 @@ public sealed class AboutSettingsUiTests
             Palette.Apply(dark: false);
             var opened = new List<Uri>();
             using var handler = new StubHttpMessageHandler(
-                "https://github.com/NNNNolan/Remote/releases/tag/v1.0.1");
+                "https://github.com/NNNNolan/Remote/releases/tag/v1.0.2");
             using var updates = new ApplicationUpdateViewModel(
-                new ApplicationUpdateService(handler, "1.0.0"),
+                new ApplicationUpdateService(handler, "1.0.1"),
                 opened.Add);
             var appearance = new AppearanceSettingsViewModel(
                 new AppearanceSettingsStore(
@@ -103,7 +103,7 @@ public sealed class AboutSettingsUiTests
                 Assert.IsFalse(saveButton.IsEffectivelyVisible);
                 Assert.IsTrue(appearance.HasChanges);
                 Assert.AreEqual(
-                    "1.0.0",
+                    "1.0.1",
                     FindNamed<SelectableTextBlock>(
                         window,
                         "AboutVersionText").Text);
@@ -137,13 +137,13 @@ public sealed class AboutSettingsUiTests
                 await updates.CheckForUpdatesCommand.ExecuteAsync(null);
                 Dispatcher.UIThread.RunJobs();
 
-                Assert.AreEqual("发现新版本 1.0.1", status.Text);
+                Assert.AreEqual("发现新版本 1.0.2", status.Text);
                 var releaseUrl = FindNamed<SelectableTextBlock>(
                     window,
                     "AboutReleaseUrlText");
                 Assert.IsTrue(releaseUrl.IsVisible);
                 Assert.AreEqual(
-                    "https://github.com/NNNNolan/Remote/releases/tag/v1.0.1",
+                    "https://github.com/NNNNolan/Remote/releases/tag/v1.0.2",
                     releaseUrl.Text);
                 Assert.IsTrue(releaseButton.IsVisible);
                 releaseButton.Command!.Execute(null);
@@ -155,7 +155,7 @@ public sealed class AboutSettingsUiTests
                 CollectionAssert.AreEqual(
                     new[]
                     {
-                        "https://github.com/NNNNolan/Remote/releases/tag/v1.0.1",
+                        "https://github.com/NNNNolan/Remote/releases/tag/v1.0.2",
                         "https://github.com/NNNNolan/Remote",
                     },
                     opened.Select(uri => uri.AbsoluteUri).ToArray());

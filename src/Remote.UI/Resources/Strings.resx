@@ -258,6 +258,9 @@
   <data name="SettingsFontDefault" xml:space="preserve"><value>System default ({0})</value></data>
   <data name="SettingsFontMissing" xml:space="preserve"><value>{0} is unavailable. Using {1}.</value></data>
   <data name="SettingsStartup" xml:space="preserve"><value>Startup and appearance</value></data>
+  <data name="SettingsWindowPosition" xml:space="preserve"><value>Main window position</value></data>
+  <data name="SettingsFollowPointer" xml:space="preserve"><value>Follow cursor</value></data>
+  <data name="SettingsRememberPosition" xml:space="preserve"><value>Remember position</value></data>
   <data name="SettingsShortcut" xml:space="preserve"><value>Quick launcher shortcut</value></data>
   <data name="SettingsShortcutReset" xml:space="preserve"><value>Restore default</value></data>
   <data name="SettingsShortcutScopeGlobal" xml:space="preserve"><value>Available across apps while Remote is running.</value></data>

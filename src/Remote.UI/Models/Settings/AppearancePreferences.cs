@@ -27,7 +27,8 @@ public sealed record AppearancePreferences(
     int CornerIndex = 1,
     int DensityIndex = 0,
     int DefaultProtocolIndex = 0,
-    string? InitialLocalDirectory = null)
+    string? InitialLocalDirectory = null,
+    bool RememberWindowPosition = false)
 {
     public const int CurrentVersion = 1;
     public const string SystemLanguage = SupportedLanguages.SystemValue;

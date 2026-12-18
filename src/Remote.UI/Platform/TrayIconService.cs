@@ -33,6 +33,7 @@ public sealed class TrayIconService : IDisposable
     private nint _workspaceHwnd;
     private Exception? _failure;
     private WindowState _restoreState = WindowState.Normal;
+    private PixelPoint? _trayPosition;
     private int _started;
     private int _disposed;
     private int _closed;
@@ -457,6 +458,9 @@ public sealed class TrayIconService : IDisposable
             WindowState.Normal or WindowState.Maximized)
         {
             _restoreState = _window.WindowState;
+            _trayPosition = _window.WindowState == WindowState.Maximized
+                ? _window.Screens.ScreenFromWindow(_window)?.WorkingArea.Position
+                : _window.Position;
         }
 
         CloseMenu();
@@ -501,10 +505,20 @@ public sealed class TrayIconService : IDisposable
 
         CloseMenu();
         var restoreHiddenWindow = _hiddenToTray;
+        var restoreState = _restoreState;
+        var position = restoreHiddenWindow ? _trayPosition : null;
+        _trayPosition = null;
         _hiddenToTray = false;
         _window.Opacity = 1;
         _window.ShowActivated = true;
         _window.ShowInTaskbar = true;
+        if (restoreHiddenWindow || _window.WindowState == WindowState.Minimized)
+        {
+            _window.WindowState = WindowState.Normal;
+            _window.PlaceMainWindow(position);
+            _window.WindowState = restoreState;
+        }
+
         if (!_window.IsVisible)
         {
             _window.Show();
@@ -513,12 +527,6 @@ public sealed class TrayIconService : IDisposable
         if (restoreHiddenWindow)
         {
             _window.RestoreTrayWindows();
-        }
-
-        if (restoreHiddenWindow ||
-            _window.WindowState == WindowState.Minimized)
-        {
-            _window.WindowState = _restoreState;
         }
 
         _window.Activate();

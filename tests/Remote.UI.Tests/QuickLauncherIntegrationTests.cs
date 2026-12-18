@@ -89,8 +89,14 @@ public sealed class QuickLauncherIntegrationTests
                     "The launcher did not load the host.");
 
                 workspace.QuickLauncher.Query = "atlas";
+                window.Position = new PixelPoint(127, 105);
+                launcher.Position = new PixelPoint(14, 24);
                 workspace.HostLibrary.ShowQuickLauncherCommand.Execute(null);
                 Assert.AreSame(launcher, window.LauncherWindow);
+                var screen = window.Screens.Primary!;
+                var area = screen.WorkingArea;
+                Assert.AreEqual(area.X + (int)Math.Round((area.Width - launcher.Width * screen.Scaling) / 2),
+                    launcher.Position.X);
                 Assert.AreEqual(string.Empty, workspace.QuickLauncher.Query);
                 await WaitUntilAsync(
                     () => HasFocusedEmptySearch(launcher),

@@ -419,6 +419,10 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasChanges))]
+    private int _windowPositionIndex;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasChanges))]
     private string _initialLocalDirectory = string.Empty;
 
     public string? LanguageName => SupportedLanguages.Find(SelectedLanguage)?.NativeName;
@@ -920,7 +924,8 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
             CornerIndex,
             DensityIndex,
             DefaultProtocolIndex,
-            string.IsNullOrWhiteSpace(InitialLocalDirectory) ? null : InitialLocalDirectory.Trim());
+            string.IsNullOrWhiteSpace(InitialLocalDirectory) ? null : InitialLocalDirectory.Trim(),
+            RememberWindowPosition: WindowPositionIndex == 1);
     }
 
     private void Preview()
@@ -949,6 +954,7 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
             CornerIndex = _saved.CornerIndex;
             DensityIndex = _saved.DensityIndex;
             DefaultProtocolIndex = _saved.DefaultProtocolIndex;
+            WindowPositionIndex = _saved.RememberWindowPosition ? 1 : 0;
             InitialLocalDirectory = _saved.InitialLocalDirectory ?? string.Empty;
             SelectedTheme = IsDark(_saved.Theme)
                 ? DarkValue

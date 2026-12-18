@@ -165,6 +165,15 @@
             </arc:SettingsRow>
           </arc:SettingsGroup>
           <arc:SettingsGroup Header="{res:Loc Key=SettingsStartup}">
+            <arc:SettingsRow Header="{res:Loc Key=SettingsWindowPosition}">
+              <arc:SegmentedControl x:Name="WindowPositionSelector"
+                                    SelectedIndex="{Binding WindowPositionIndex, Mode=TwoWay}"
+                                    IsEnabled="{Binding IsNotSaving}"
+                                    AutomationProperties.Name="{res:Loc Key=SettingsWindowPosition}">
+                <arc:SegmentedItem Content="{res:Loc Key=SettingsFollowPointer}" />
+                <arc:SegmentedItem Content="{res:Loc Key=SettingsRememberPosition}" />
+              </arc:SegmentedControl>
+            </arc:SettingsRow>
             <arc:SettingsRow Header="{res:Loc Key=SettingsLaunchAtLogin}">
               <StackPanel Spacing="4"
                           Width="300">

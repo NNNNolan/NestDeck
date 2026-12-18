@@ -64,10 +64,11 @@ public sealed partial class App : Application
             appearance.ApplyStartupLanguage();
             appearance.ApplySaved();
             if (PlatformSettings is { } platform)
-        {
-            platform.ColorValuesChanged += (_, _) => Dispatcher.UIThread.Post(appearance.RefreshSystemTheme);
-        }
-        var mainWindow = _services.GetRequiredService<WorkspaceWindow>();
+            {
+                platform.ColorValuesChanged += (_, _) => Dispatcher.UIThread.Post(appearance.RefreshSystemTheme);
+            }
+            var mainWindow = _services.GetRequiredService<WorkspaceWindow>();
+            mainWindow.PlaceMainWindow();
             if (StartHidden)
             {
                 mainWindow.Opacity = 0;
