@@ -74,6 +74,8 @@ public partial class HostLibraryView : UserControl
     private HostLibraryViewModel? _viewModel;
     private Combobox? _groupCombobox;
     private IDisposable? _surfaceBackground;
+    private readonly SolidColorBrush _fieldBackground = new();
+    private readonly SolidColorBrush _fieldBorder = new();
     private IDisposable? _surfaceBorder;
     private string _groupSearchDraft = string.Empty;
     private bool _groupSelectionMade;
@@ -236,8 +238,16 @@ public partial class HostLibraryView : UserControl
     private void OnThemeChanged(object? sender, EventArgs args)
     {
         var palette = Application.Current!.Resources;
-        HostSearch.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.Surface)] = palette["SurfaceSubtle"];
-        HostSearch.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.BorderStrong)] = palette["Line"];
+        // Arc dialog content retains the brushes captured when it was opened.
+        _fieldBackground.Color = ((ISolidColorBrush)palette["SurfaceSubtle"]!).Color;
+        _fieldBorder.Color = ((ISolidColorBrush)palette["Line"]!).Color;
+        ApplyFieldColors(HostSearch.Resources);
+    }
+
+    private void ApplyFieldColors(IResourceDictionary resources)
+    {
+        resources[ArcDesignTokens.Key(ArcDesignTokenKind.Surface)] = _fieldBackground;
+        resources[ArcDesignTokens.Key(ArcDesignTokenKind.BorderStrong)] = _fieldBorder;
     }
 
     private void OnPageSizeChanged(object? sender, SizeChangedEventArgs change)
@@ -797,8 +807,7 @@ public partial class HostLibraryView : UserControl
         surface.Resources[FieldTokens.Key(FieldTokenKind.LabelLineHeightSM)] = 16d;
         surface.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.Space2)] = 4d;
         surface.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.TypeSM)] = palette["HostEndpointSize"];
-        surface.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.BorderStrong)] = palette["Line"];
-        surface.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.Surface)] = palette["SurfaceSubtle"];
+        ApplyFieldColors(surface.Resources);
         surface.Resources[DialogSurfaceTokens.Key(DialogSurfaceTokenKind.CloseButtonBackground)] = Brushes.Transparent;
         surface.Resources[DialogSurfaceTokens.Key(DialogSurfaceTokenKind.CloseButtonSize)] = 24d;
         surface.Resources[DialogSurfaceTokens.Key(DialogSurfaceTokenKind.PanelWidthMD)] = 680d;

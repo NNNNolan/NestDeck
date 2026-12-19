@@ -69,8 +69,6 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         _lastSshAuthenticationMethod = _sshAuthenticationMethod;
         _credentialStrategy = original?.CredentialStrategy ?? AskCredentialStrategy;
         PrivateKeyReference = original?.PrivateKeyReference ?? string.Empty;
-        PrivateKeyPassphraseReference =
-            original?.SshOptions?.PrivateKeyPassphraseReference ?? string.Empty;
         var telnet = original?.TelnetOptions ?? new TelnetOptions();
         _telnetTerminalType = telnet.TerminalType;
         _telnetEnterMode = telnet.EnterMode;
@@ -135,7 +133,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     [NotifyPropertyChangedFor(nameof(ShowCredentialOptions))]
     [NotifyPropertyChangedFor(nameof(ShowLoginPassword))]
     [NotifyPropertyChangedFor(nameof(ShowPrivateKeyReference))]
-    [NotifyPropertyChangedFor(nameof(ShowPrivateKeyPassphraseReference))]
+    [NotifyPropertyChangedFor(nameof(ShowPrivateKeyPassphrase))]
     [NotifyPropertyChangedFor(nameof(LoginPasswordPlaceholder))]
     [NotifyPropertyChangedFor(nameof(CanChoosePrivateKeyFile))]
     private ConnectionProtocol _protocol;
@@ -145,7 +143,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     [NotifyPropertyChangedFor(nameof(UsesPrivateKeyAuthentication))]
     [NotifyPropertyChangedFor(nameof(ShowLoginPassword))]
     [NotifyPropertyChangedFor(nameof(ShowPrivateKeyReference))]
-    [NotifyPropertyChangedFor(nameof(ShowPrivateKeyPassphraseReference))]
+    [NotifyPropertyChangedFor(nameof(ShowPrivateKeyPassphrase))]
     [NotifyPropertyChangedFor(nameof(LoginPasswordPlaceholder))]
     [NotifyPropertyChangedFor(nameof(CanChoosePrivateKeyFile))]
     private SshAuthenticationMethod _sshAuthenticationMethod;
@@ -153,15 +151,13 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(UsesStoredCredential))]
     [NotifyPropertyChangedFor(nameof(ShowLoginPassword))]
-    [NotifyPropertyChangedFor(nameof(ShowPrivateKeyPassphraseReference))]
+    [NotifyPropertyChangedFor(nameof(ShowPrivateKeyPassphrase))]
     [NotifyPropertyChangedFor(nameof(LoginPasswordPlaceholder))]
     private CredentialStrategy _credentialStrategy;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LoginPasswordPlaceholder))]
     private string _privateKeyReference;
-
-    [ObservableProperty]
-    private string _privateKeyPassphraseReference;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
@@ -413,21 +409,10 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     public bool CanChoosePrivateKeyFile =>
         IsOpen && ShowPrivateKeyReference && CanSave();
 
-    public bool ShowPrivateKeyPassphraseReference =>
-        IsSsh &&
-        UsesPrivateKeyAuthentication &&
-        UsesStoredCredential &&
-        !string.IsNullOrWhiteSpace(PrivateKeyPassphraseReference);
+    public bool ShowPrivateKeyPassphrase => ShowPrivateKeyReference && UsesStoredCredential;
 
     public string LoginPasswordPlaceholder =>
-        CanReuseStoredLoginPassword()
-            ? Strings.Get("LoginPasswordKeep")
-            : string.Empty;
-
-    public string PrivateKeyPassphraseReferenceStatus =>
-        string.IsNullOrWhiteSpace(_original?.SshOptions?.PrivateKeyPassphraseReference)
-            ? Strings.Get("PrivateKeyPassphraseNotSaved")
-            : Strings.Get("PrivateKeyPassphraseSaved");
+        CanReuseStoredLoginPassword() ? Strings.Get("LoginPasswordKeep") : string.Empty;
 
     public void SetGroupPath(string? value)
     {
@@ -474,7 +459,6 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         OnPropertyChanged(nameof(OptionsError));
         OnPropertyChanged(nameof(HasOptionsError));
         OnPropertyChanged(nameof(LoginPasswordPlaceholder));
-        OnPropertyChanged(nameof(PrivateKeyPassphraseReferenceStatus));
         OnPropertyChanged(nameof(SerialPortsPlaceholder));
         RebuildGroupChoices(GroupPath);
     }
@@ -509,6 +493,14 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     partial void OnDomainChanged(string value)
     {
         ClearStoredLoginPasswordForChangedTarget();
+    }
+
+    partial void OnPrivateKeyReferenceChanged(string value)
+    {
+        if (!_applyingProfile && ShowPrivateKeyReference)
+        {
+            ClearStoredLoginPasswordForChangedTarget();
+        }
     }
 
     partial void OnLoginPasswordChanged(string value)
@@ -582,7 +574,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         {
             SetLoginPasswordError(null);
             ClearLoginPasswordState();
-            CredentialStrategy = AskCredentialStrategy;
+            CredentialStrategy = UsesPrivateKeyAuthentication ? StoredCredentialStrategy : AskCredentialStrategy;
         }
     }
 
@@ -712,8 +704,9 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         IsSaving = true;
         try
         {
-            using var loginSecret = ShouldWriteLoginPassword(draft) &&
-                                    LoginPassword.Length > 0
+            using var loginSecret = _loginPasswordSource == LoginPasswordSource.User &&
+                                    LoginPassword.Length > 0 &&
+                                    (ShowLoginPassword || ShowPrivateKeyPassphrase)
                 ? SecretMaterial.FromString(LoginPassword)
                 : null;
             LoginPassword = string.Empty;
@@ -869,8 +862,6 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
             SshAuthenticationMethod = _lastSshAuthenticationMethod;
             CredentialStrategy = profile.CredentialStrategy;
             PrivateKeyReference = profile.PrivateKeyReference ?? string.Empty;
-            PrivateKeyPassphraseReference =
-                profile.SshOptions?.PrivateKeyPassphraseReference ?? string.Empty;
             var telnet = profile.TelnetOptions ?? new TelnetOptions();
             TelnetTerminalType = telnet.TerminalType;
             TelnetEnterMode = telnet.EnterMode;
@@ -910,7 +901,6 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
             SetLoginPasswordError(null);
             SetOptionsError(null);
             ClearLoginPasswordState();
-            OnPropertyChanged(nameof(PrivateKeyPassphraseReferenceStatus));
             OnPropertyChanged(nameof(LoginPasswordPlaceholder));
 
             GroupPath = profile.GroupPath;
@@ -1103,8 +1093,9 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
                 sshOptions = sshOptions with
                 {
                     AuthenticationMethod = SshAuthenticationMethod.PrivateKey,
-                    PrivateKeyPassphraseReference = UsesStoredCredential
-                        ? NullIfEmpty(PrivateKeyPassphraseReference)
+                    PrivateKeyPassphraseReference = CanReuseStoredLoginPassword() &&
+                                                    _loginPasswordSource != LoginPasswordSource.User
+                        ? sshOptions.PrivateKeyPassphraseReference
                         : null
                 };
             }
@@ -1153,24 +1144,9 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         };
     }
 
-    private bool ShouldWriteLoginPassword(HostProfile draft)
-    {
-        if (_loginPasswordSource != LoginPasswordSource.User ||
-            LoginPassword.Length == 0)
-        {
-            return false;
-        }
-
-        return draft.CredentialStrategy == StoredCredentialStrategy &&
-               (draft.Protocol is ConnectionProtocol.Rdp or ConnectionProtocol.Vnc ||
-                (draft.Protocol == ConnectionProtocol.Ssh &&
-                 (draft.SshOptions ?? new SshOptions()).AuthenticationMethod ==
-                 SshAuthenticationMethod.Password));
-    }
-
     private bool CanReuseStoredLoginPassword()
     {
-        if (_original is null || !ShowLoginPassword)
+        if (_original is null || !(ShowLoginPassword || ShowPrivateKeyPassphrase))
         {
             return false;
         }
@@ -1185,25 +1161,13 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
             return false;
         }
 
-        return Protocol switch
+        if (IsSsh && (SshAuthenticationMethod != (_original.SshOptions?.AuthenticationMethod ?? SshAuthenticationMethod.Password) ||
+                      UsesPrivateKeyAuthentication && PrivateKeyReference != _original.PrivateKeyReference))
         {
-            ConnectionProtocol.Ssh when UsesPasswordAuthentication =>
-                HostSecretReferences.TryGetSshLogin(
-                    _original.Id,
-                    _original.CredentialReference,
-                    out _),
-            ConnectionProtocol.Rdp =>
-                HostSecretReferences.TryGetRdpLogin(
-                    _original.Id,
-                    _original.CredentialReference,
-                    out _),
-            ConnectionProtocol.Vnc =>
-                HostSecretReferences.TryGetVncLogin(
-                    _original.Id,
-                    _original.CredentialReference,
-                    out _),
-            _ => false
-        };
+            return false;
+        }
+
+        return HostSecretReferences.TryGetLogin(_original, out _);
     }
 
     private bool IsSameTargetAsOriginal(int port)

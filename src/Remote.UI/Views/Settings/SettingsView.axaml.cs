@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Remote.Ssh.OhMyPosh;
@@ -178,6 +179,55 @@ public partial class SettingsView : UserControl
         }
 
         DeactivateAiSettings();
+    }
+
+    private async void OnAddSharedFolder(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is not { IsWindows: false, IsSaving: false } settings)
+        {
+            return;
+        }
+
+        if (TopLevel.GetTopLevel(this)?.StorageProvider is not { CanPickFolder: true } storage)
+        {
+            settings.ReportFolderPickerError();
+            return;
+        }
+
+        try
+        {
+            var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = Strings.Get("SettingsAddSharedFolder"),
+                AllowMultiple = true
+            });
+            try
+            {
+                if (folders.Count > 0 && settings == _viewModel && AddSharedFolderButton.IsEffectivelyVisible && !settings.IsSaving)
+                {
+                    settings.AddSharedFolders(folders.Select(folder => folder.TryGetLocalPath() ?? string.Empty));
+                }
+            }
+            finally
+            {
+                foreach (var folder in folders)
+                {
+                    folder.Dispose();
+                }
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException)
+        {
+            settings.ReportFolderPickerError();
+        }
+    }
+
+    private void OnRemoveSharedFolder(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: string path })
+        {
+            _viewModel?.RemoveSharedFolder(path);
+        }
     }
 
     private void OnSettingsPageSaveRequested(

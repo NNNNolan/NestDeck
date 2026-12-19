@@ -87,6 +87,20 @@ public sealed class HostLibraryUiTests
                     () => FindNamedOrDefault<TKCode.Arc.Button>(window, "ChoosePrivateKeyFileButton") is { IsEffectivelyVisible: true },
                     "The private key picker did not appear.");
                 var input = FindNamed<TKCode.Arc.Input>(window, "PrivateKeyFileInput");
+                var passphrase = FindNamed<PasswordField>(window, "PrivateKeyPassphraseField");
+                Assert.IsTrue(passphrase.IsEffectivelyVisible);
+                foreach (var dark in new[] { true, false })
+                {
+                    Palette.Apply(dark);
+                    Dispatcher.UIThread.RunJobs();
+                    var expected = ((ISolidColorBrush)Application.Current!.Resources["SurfaceSubtle"]!).Color;
+                    foreach (var field in new Control[] { input, passphrase })
+                    {
+                        var sample = new Rect(0, field.Bounds.Height - 20, field.Bounds.Width, 12);
+                        var pixel = RenderedFrameSampler.Sample(field, sample);
+                        Assert.AreEqual(expected, Color.FromArgb(pixel.Alpha, pixel.Red, pixel.Green, pixel.Blue));
+                    }
+                }
                 var button = FindNamed<TKCode.Arc.Button>(window, "ChoosePrivateKeyFileButton");
                 var view = window.GetVisualDescendants().OfType<HostLibraryView>().Single();
                 Assert.IsTrue(input.IsReadOnly);
@@ -141,6 +155,7 @@ public sealed class HostLibraryUiTests
                 var saved = (await _service.ListAsync()).Single(host => host.Name == "Private key picker");
                 Assert.AreEqual(selectedPath, saved.PrivateKeyReference);
                 Assert.AreEqual(SshAuthenticationMethod.PrivateKey, saved.SshOptions.AuthenticationMethod);
+                Assert.IsNull(saved.SshOptions.PrivateKeyPassphraseReference);
             }
             finally
             {
@@ -704,6 +719,36 @@ public sealed class HostLibraryUiTests
             {
                 viewModel.Dispose();
             }
+        });
+    }
+
+    [TestMethod]
+    public async Task HostEditor_SavesAndClearsPrivateKeyPassphrase()
+    {
+        await RunUiAsync(async () =>
+        {
+            var editor = new HostEditorViewModel(_service, [], null, static () => Task.CompletedTask)
+            {
+                Name = "Key",
+                Address = "192.0.2.78",
+                Username = "operator",
+                SshAuthenticationMethod = SshAuthenticationMethod.PrivateKey,
+                PrivateKeyReference = Path.Combine(_testDirectory, "private-key"),
+                LoginPassword = new string('p', 24)
+            };
+            await editor.SaveCommand.ExecuteAsync(null);
+            Assert.IsFalse(editor.IsOpen, editor.SaveError);
+            var saved = (await _service.ListAsync()).Single();
+            Assert.IsNull(saved.CredentialReference);
+            Assert.IsTrue(HostSecretReferences.TryGetSshPrivateKeyPassphrase(
+                saved.Id, saved.SshOptions.PrivateKeyPassphraseReference, out _));
+            var reopened = new HostEditorViewModel(_service, [], saved, static () => Task.CompletedTask);
+            await reopened.LoadStoredLoginPasswordAsync();
+            Assert.AreEqual(new string('p', 24), reopened.LoginPassword);
+            reopened.LoginPassword = string.Empty;
+            await reopened.SaveCommand.ExecuteAsync(null);
+            Assert.IsFalse(reopened.IsOpen, reopened.SaveError);
+            Assert.IsNull((await _service.ListAsync()).Single().SshOptions.PrivateKeyPassphraseReference);
         });
     }
 

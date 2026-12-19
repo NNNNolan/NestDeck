@@ -199,9 +199,21 @@ public sealed class SshConnector
                 passphraseText = passphrase.CopyAsString();
             }
 
-            signer = await SshPrivateKeyFile
-                .LoadAsync(privateKey.KeyFilePath, passphraseText, cancellationToken)
-                .ConfigureAwait(false);
+            try
+            {
+                signer = await SshPrivateKeyFile
+                    .LoadAsync(privateKey.KeyFilePath, passphraseText, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (SshPrivateKeyException error) when (
+                error.Reason == SshFailureReason.KeyPassphraseRequired &&
+                passphrase is null && privateKey.RequestPassphrase is not null)
+            {
+                passphrase = await privateKey.RequestPassphrase(cancellationToken).ConfigureAwait(false);
+                signer = await SshPrivateKeyFile
+                    .LoadAsync(privateKey.KeyFilePath, passphrase.CopyAsString(), cancellationToken)
+                    .ConfigureAwait(false);
+            }
             var credential = new PublicKeyCredential(signer, privateKey.KeyFilePath);
             var setup = new CredentialSetup(credential, signer);
             signer = null;

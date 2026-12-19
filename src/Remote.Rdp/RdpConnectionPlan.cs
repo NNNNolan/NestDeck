@@ -3,6 +3,8 @@ using VelaShell.Rdp;
 
 namespace Remote.Rdp;
 
+public sealed record RdpDriveSharing(bool AllWindowsDrives, IReadOnlyList<string> Folders);
+
 /// <summary>
 /// Describes a required RDP gateway route.
 /// </summary>
@@ -126,6 +128,8 @@ public sealed class RdpConnectionPlan
     /// Gets the required gateway route, or <see langword="null"/> for a direct connection.
     /// </summary>
     public RdpGateway? Gateway { get; }
+
+    public RdpDriveSharing? DriveSharing { get; init; }
 }
 
 internal static class RdpTextRules

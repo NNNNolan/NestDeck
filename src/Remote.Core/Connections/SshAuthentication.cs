@@ -14,6 +14,8 @@ public abstract record SshAuthentication
     {
         public string KeyFilePath { get; init; } = ValidatePath(KeyFilePath);
 
+        public Func<CancellationToken, ValueTask<SecretMaterial>>? RequestPassphrase { get; init; }
+
         private static string ValidatePath(string value)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(value);

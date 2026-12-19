@@ -46,7 +46,7 @@ public sealed class ApplicationUpdateTests
             .Value
             .Trim();
 
-        Assert.AreEqual("1.0.2", projectVersion);
+        Assert.AreEqual("1.0.4", projectVersion);
         Assert.AreEqual(projectVersion, ApplicationInfo.Version);
         Assert.AreEqual("NNNNolan", ApplicationInfo.Author);
         Assert.AreEqual(

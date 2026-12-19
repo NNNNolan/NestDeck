@@ -21,6 +21,26 @@ public sealed class RdpConnectionPlanTests
     }
 
     [TestMethod]
+    public void SharedFolders_MapsDistinctPathsWithUniqueDeviceNames()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var first = root.CreateSubdirectory("Downloads").FullName;
+            var second = root.CreateSubdirectory("Download2").FullName;
+            var third = root.CreateSubdirectory("下载").FullName;
+            var drives = RdpSession.ResolveDrives(new RdpDriveSharing(false, [first, second, third, first]));
+            CollectionAssert.AreEqual(new[] { first, second, third }, drives.Select(d => d.LocalPath).ToArray());
+            Assert.AreEqual(3, drives.Select(d => d.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Assert.IsTrue(drives.All(d => d.Name.Length is >= 1 and <= 8 && d.Name.All(char.IsAsciiLetterOrDigit)));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [TestMethod]
     public void Constructor_PreservesExplicitDesktopAndIndependentGatewayFields()
     {
         var plan = new RdpConnectionPlan(

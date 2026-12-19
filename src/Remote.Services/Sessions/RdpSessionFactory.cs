@@ -33,9 +33,16 @@ public sealed class RdpSessionFactory : IDisposable, IAsyncDisposable
     /// <summary>
     /// Creates an unstarted session. The caller must subscribe to session events before starting it.
     /// </summary>
+    public ValueTask<RdpSession> CreateSessionAsync(
+        HostProfile host,
+        IRdpConnectionInteraction interaction,
+        CancellationToken cancellationToken) =>
+        CreateSessionAsync(host, interaction, null, cancellationToken);
+
     public async ValueTask<RdpSession> CreateSessionAsync(
         HostProfile host,
         IRdpConnectionInteraction interaction,
+        RdpDriveSharing? driveSharing,
         CancellationToken cancellationToken)
     {
         ThrowIfDisposed();
@@ -58,7 +65,7 @@ public sealed class RdpSessionFactory : IDisposable, IAsyncDisposable
 
         ValidateCredentialStrategy(host.CredentialStrategy);
         var options = host.RdpOptions ?? new RdpOptions();
-        var plan = CreatePlan(host, options);
+        var plan = CreatePlan(host, options, driveSharing);
 
         ThrowIfUnavailable(cancellationToken);
 
@@ -149,7 +156,7 @@ public sealed class RdpSessionFactory : IDisposable, IAsyncDisposable
         }
     }
 
-    private static RdpConnectionPlan CreatePlan(HostProfile host, RdpOptions options)
+    private static RdpConnectionPlan CreatePlan(HostProfile host, RdpOptions options, RdpDriveSharing? driveSharing)
     {
         var endpoint = NetworkEndpoint.Create(host.Address, host.Port);
         if (!Enum.IsDefined(options.GatewayMode))
@@ -177,7 +184,10 @@ public sealed class RdpSessionFactory : IDisposable, IAsyncDisposable
             options.Domain,
             options.DesktopWidth,
             options.DesktopHeight,
-            gateway);
+            gateway)
+        {
+            DriveSharing = driveSharing
+        };
     }
 
     private async ValueTask<SecretMaterial> AcquireDesktopCredentialAsync(

@@ -74,8 +74,11 @@ public sealed class SshTerminalIntegrationTests
     }
 
     [TestMethod]
+    [DataRow(true, true)]
+    [DataRow(true, false)]
+    [DataRow(false, false)]
     [Timeout(30000)]
-    public async Task PrivateKeyAuthenticationOpensTerminalAndRunsFixedCommand()
+    public async Task PrivateKeyAuthenticationOpensTerminalAndRunsFixedCommand(bool encrypted, bool stored)
     {
         var keyPath = Path.Combine(
             Path.GetTempPath(),
@@ -104,12 +107,21 @@ public sealed class SshTerminalIntegrationTests
                 new FixedSecretProvider(passphrase),
                 new HostKeyTrustService(),
                 new TrustOnceApprover());
+            var prompts = 0;
+            var authentication = new SshAuthentication.PrivateKey(
+                encrypted ? keyPath : fixtureKeyPath,
+                stored ? new SecretReference("ssh/integration-test-passphrase") : null)
+            {
+                RequestPassphrase = _ =>
+                {
+                    prompts++;
+                    return ValueTask.FromResult(SecretMaterial.FromString(passphrase));
+                }
+            };
             var spec = new SshConnectionSpec(
                 NetworkEndpoint.Create("127.0.0.1", fixture.Startup.Port),
                 fixture.Startup.TestUsername,
-                new SshAuthentication.PrivateKey(
-                    keyPath,
-                    new SecretReference("ssh/integration-test-passphrase")));
+                authentication);
 
             SshSession session;
             try
@@ -128,6 +140,7 @@ public sealed class SshTerminalIntegrationTests
 
             await using (session)
             {
+                Assert.AreEqual(encrypted && !stored ? 1 : 0, prompts);
                 await using var terminal = session.OpenTerminal(new PtySize(80, 24));
                 await ReadUntilAsync(terminal, "ready", CancellationToken.None);
 

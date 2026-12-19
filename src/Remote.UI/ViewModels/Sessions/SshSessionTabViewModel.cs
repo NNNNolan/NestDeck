@@ -93,13 +93,6 @@ public sealed partial class SshSessionTabViewModel : SessionTabViewModel
         _connected = connected;
         _promptThemes = promptThemes;
         _promptTheme = promptTheme;
-        Interaction = new SshConnectionInteractionViewModel();
-        _runtime = new SshSessionRuntime(host, factory, Interaction);
-        Monitor = new SshMonitorViewModel(_runtime, host, Endpoint);
-        Monitor.SetSelected(IsSelected);
-        Monitor.SyncSession(State, Generation, _runtime.CanSampleMonitor);
-        Docker = new SshDockerListViewModel(_runtime, host);
-        Docker.SyncSession(State, Generation);
         if (filesFactory is not null)
         {
             var files = new SshFileDockViewModel(
@@ -113,6 +106,14 @@ public sealed partial class SshSessionTabViewModel : SessionTabViewModel
             files.CloseRequested += OnFileDockCloseRequested;
             Files = files;
         }
+
+        Interaction = new SshConnectionInteractionViewModel { FileInteraction = Files?.Pane.Interaction };
+        _runtime = new SshSessionRuntime(host, factory, Interaction);
+        Monitor = new SshMonitorViewModel(_runtime, host, Endpoint);
+        Monitor.SetSelected(IsSelected);
+        Monitor.SyncSession(State, Generation, _runtime.CanSampleMonitor);
+        Docker = new SshDockerListViewModel(_runtime, host);
+        Docker.SyncSession(State, Generation);
 
         var pane = new SshTerminalPaneViewModel(this);
         _rootLayout = new SessionPaneNode(pane);
@@ -983,6 +984,11 @@ public sealed partial class SshSessionTabViewModel : SessionTabViewModel
         {
             RefreshStateProperties();
             return;
+        }
+
+        if (state != SshSessionState.Connected && !IsConnectingState(state))
+        {
+            Files?.Pane.Interaction.ClearSessionPassphrase();
         }
 
         _lastConnectionError = error;

@@ -308,6 +308,29 @@
                          Placeholder="{res:Loc Key=SettingsAbsolutePath}" />
             </arc:SettingsRow>
           </arc:SettingsGroup>
+          <arc:SettingsGroup Header="{res:Loc Key=SettingsSharedFolders}" IsEnabled="{Binding IsNotSaving}">
+            <arc:SettingsRow Header="{res:Loc Key=SettingsShareRdpDrives}">
+              <arc:Switch x:Name="ShareRdpDrivesSwitch" IsChecked="{Binding ShareRdpDrives, Mode=TwoWay}" />
+            </arc:SettingsRow>
+            <TextBlock x:Name="WindowsDriveSharingHint" Classes="settings-status" Margin="16,6,16,12"
+                       IsVisible="{Binding IsWindows}" Text="{res:Loc Key=SettingsWindowsDriveSharing}" />
+            <StackPanel IsVisible="{Binding !IsWindows}" Spacing="8" Margin="16,6,16,12">
+              <ItemsControl ItemsSource="{Binding RdpSharedFolders}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,3">
+                      <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding}"
+                                 VerticalAlignment="Center" />
+                      <arc:Button Grid.Column="1" Size="Small" Variant="Secondary"
+                                  Content="{res:Loc Key=SettingsRemoveSharedFolder}" Click="OnRemoveSharedFolder" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <arc:Button x:Name="AddSharedFolderButton" HorizontalAlignment="Left" Variant="Secondary"
+                          Content="{res:Loc Key=SettingsAddSharedFolder}" Click="OnAddSharedFolder" />
+            </StackPanel>
+          </arc:SettingsGroup>
         </StackPanel>
       </arc:SettingsSection>
 

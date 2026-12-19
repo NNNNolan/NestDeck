@@ -65,6 +65,7 @@ public static class AppServiceRegistration
                 provider.GetRequiredService<RdpSessionFactory>(),
                 provider.GetRequiredService<RdpCertificateTrustService>(),
                 provider.GetRequiredService<IEventLogService>(),
+                provider.GetRequiredService<AppearanceSettingsViewModel>(),
                 provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<WorkspaceViewModel>(static provider =>
         {

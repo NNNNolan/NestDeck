@@ -179,7 +179,7 @@ internal sealed class FakeHostStore : IHostStore
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(writeLoginSecret);
         cancellationToken.ThrowIfCancellationRequested();
-        if (!TryGetLoginReference(host, out var reference))
+        if (!HostSecretReferences.TryGetLogin(host, out var reference))
         {
             throw new HostValidationException(
                 [new HostValidationError("credentialReference", "invalid-login-reference")]);
@@ -432,21 +432,6 @@ internal sealed class FakeHostStore : IHostStore
             expected.SourceBindings
                 .ToHashSet()
                 .SetEquals(current.SourceBindings);
-    }
-
-    private static bool TryGetLoginReference(
-        HostProfile host,
-        out SecretReference reference)
-    {
-        reference = default;
-        return host.Protocol switch
-        {
-            ConnectionProtocol.Ssh =>
-                HostSecretReferences.TryGetSshLogin(host.Id, host.CredentialReference, out reference),
-            ConnectionProtocol.Rdp =>
-                HostSecretReferences.TryGetRdpLogin(host.Id, host.CredentialReference, out reference),
-            _ => false
-        };
     }
 
     private static string RequireGroupPath(string groupPath)

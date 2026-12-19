@@ -1,3 +1,5 @@
+using Remote.Core.Hosts;
+
 namespace Remote.Core.Security;
 
 public static class HostSecretReferences
@@ -23,6 +25,21 @@ public static class HostSecretReferences
 
     public static SecretReference CreateSshPrivateKeyPassphrase(Guid hostId, Guid secretId) =>
         Create(SshPrefix, hostId, KeyPassphrasePurpose, secretId);
+
+    public static bool TryGetLogin(HostProfile host, out SecretReference reference)
+    {
+        reference = default;
+        return host.Protocol switch
+        {
+            ConnectionProtocol.Ssh when host.SshOptions?.AuthenticationMethod == SshAuthenticationMethod.PrivateKey =>
+                TryGetSshPrivateKeyPassphrase(host.Id, host.SshOptions.PrivateKeyPassphraseReference, out reference),
+            ConnectionProtocol.Ssh when host.SshOptions?.AuthenticationMethod is null or SshAuthenticationMethod.Password =>
+                TryGetSshLogin(host.Id, host.CredentialReference, out reference),
+            ConnectionProtocol.Rdp => TryGetRdpLogin(host.Id, host.CredentialReference, out reference),
+            ConnectionProtocol.Vnc => TryGetVncLogin(host.Id, host.CredentialReference, out reference),
+            _ => false
+        };
+    }
 
     public static bool TryGetSshLogin(
         Guid hostId,

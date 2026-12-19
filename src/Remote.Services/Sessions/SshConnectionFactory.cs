@@ -264,6 +264,18 @@ public sealed class SshConnectionFactory :
                 "The private key reference is missing.");
         }
 
+        if (host.CredentialStrategy == CredentialStrategy.StoredReference &&
+            string.IsNullOrWhiteSpace(options.PrivateKeyPassphraseReference))
+        {
+            return new SshAuthentication.PrivateKey(host.PrivateKeyReference)
+            {
+                RequestPassphrase = token => RequestCredentialAsync(
+                    new SshCredentialRequest(host, SshCredentialKind.PrivateKeyPassphrase),
+                    interaction,
+                    token)
+            };
+        }
+
         var secret = await AcquireCredentialAsync(
                 host,
                 SshCredentialKind.PrivateKeyPassphrase,

@@ -109,7 +109,7 @@ public sealed class AboutSettingsUiTests
                 Assert.IsFalse(saveButton.IsEffectivelyVisible);
                 Assert.IsTrue(appearance.HasChanges);
                 Assert.AreEqual(
-                    "1.0.2",
+                    ApplicationInfo.Version,
                     FindNamed<SelectableTextBlock>(
                         window,
                         "AboutVersionText").Text);

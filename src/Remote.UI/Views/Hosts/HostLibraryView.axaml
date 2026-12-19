@@ -804,11 +804,14 @@
                               IsLoading="{Binding IsChoosingPrivateKeyFile}"
                               Click="OnChoosePrivateKeyFile" />
                 </Grid>
-                <TextBlock Text="{Binding PrivateKeyPassphraseReferenceStatus}"
-                           IsVisible="{Binding ShowPrivateKeyPassphraseReference}"
-                           Foreground="{DynamicResource Muted}"
-                           FontSize="{DynamicResource UiFontSize12}"
-                           TextWrapping="Wrap" />
+                <arc:PasswordField x:Name="PrivateKeyPassphraseField"
+                                   Label="{res:Loc Key=PrivateKeyPassphrase}"
+                                   Size="Small"
+                                   IsVisible="{Binding ShowPrivateKeyPassphrase}"
+                                   Text="{Binding LoginPassword, Mode=TwoWay}"
+                                   IsRevealed="{Binding IsLoginPasswordRevealed, Mode=TwoWay}"
+                                   ShowPasswordText="{res:Loc Key=ShowCredentialVisibility}"
+                                   HidePasswordText="{res:Loc Key=HideCredentialVisibility}" />
               </StackPanel>
             </Grid>
 

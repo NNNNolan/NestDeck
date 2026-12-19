@@ -628,9 +628,6 @@
   <data name="CredentialReferenceSaved" xml:space="preserve"><value>A saved password reference is in use</value></data>
   <data name="CredentialReferenceNotSaved" xml:space="preserve"><value>No saved password reference</value></data>
   <data name="PrivateKeyReferenceLabel" xml:space="preserve"><value>Private key file</value></data>
-  <data name="PrivateKeyPassphraseReferenceLabel" xml:space="preserve"><value>Passphrase reference</value></data>
-  <data name="PrivateKeyPassphraseSaved" xml:space="preserve"><value>A saved passphrase reference is in use</value></data>
-  <data name="PrivateKeyPassphraseNotSaved" xml:space="preserve"><value>No saved passphrase reference</value></data>
   <data name="CredentialReferenceRequired" xml:space="preserve"><value>Choose a saved password reference.</value></data>
   <data name="PrivateKeyReferenceRequired" xml:space="preserve"><value>Choose a private key file.</value></data>
   <data name="PrivateKeyFilePick" xml:space="preserve"><value>Choose file</value></data>
@@ -1335,6 +1332,13 @@
   <data name="SettingsDefaultProtocol" xml:space="preserve"><value>Default protocol</value></data>
   <data name="SettingsTerminal" xml:space="preserve"><value>Terminal</value></data>
   <data name="SettingsFiles" xml:space="preserve"><value>Files and transfers</value></data>
+  <data name="SettingsSharedFolders" xml:space="preserve"><value>Shared folders</value></data>
+  <data name="SettingsShareRdpDrives" xml:space="preserve"><value>Share drives over RDP</value></data>
+  <data name="SettingsWindowsDriveSharing" xml:space="preserve"><value>Windows shares all ready drives automatically when enabled</value></data>
+  <data name="SettingsAddSharedFolder" xml:space="preserve"><value>Add folder</value></data>
+  <data name="SettingsRemoveSharedFolder" xml:space="preserve"><value>Remove</value></data>
+  <data name="SettingsSharedFolderRequired" xml:space="preserve"><value>Add at least one shared folder</value></data>
+  <data name="SettingsSharedFolderUnavailable" xml:space="preserve"><value>Choose an accessible local folder</value></data>
   <data name="SettingsInitialDirectory" xml:space="preserve"><value>Initial local directory</value></data>
   <data name="SettingsAbsolutePath" xml:space="preserve"><value>Absolute path</value></data>
   <data name="SettingsKeys" xml:space="preserve"><value>Shortcuts</value></data>

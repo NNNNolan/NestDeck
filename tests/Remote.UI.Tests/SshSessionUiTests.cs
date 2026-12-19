@@ -1822,6 +1822,48 @@ public sealed class SshSessionUiTests
     }
 
     [TestMethod]
+    public async Task PrivateKeyPassphrase_FileDockReusesTerminalPrompt()
+    {
+        var host = CreateHost("Key session", "192.0.2.45") with
+        {
+            PrivateKeyReference = "id_test",
+            SshOptions = new SshOptions { AuthenticationMethod = SshAuthenticationMethod.PrivateKey }
+        };
+        var factory = new UiSshConnectionFactory();
+        factory.Enqueue(async (currentHost, interaction, _, token) =>
+        {
+            using var secret = await interaction.RequestCredentialAsync(
+                new SshCredentialRequest(currentHost, SshCredentialKind.PrivateKeyPassphrase), token);
+            Assert.IsNotNull(secret);
+            return new FakeSshSessionConnection(new FakeSshTerminalChannel());
+        });
+        var filesFactory = new UiSftpConnectionFactory();
+        filesFactory.Enqueue(async (currentHost, interaction, token) =>
+        {
+            using var secret = await interaction.RequestCredentialAsync(
+                new SshCredentialRequest(currentHost, SshCredentialKind.PrivateKeyPassphrase), token);
+            Assert.AreEqual(new string('p', 24), secret?.CopyAsString());
+            var directory = new UiSftpDirectorySession { WorkingDirectory = "/home/example" };
+            directory.SetEntries("/home/example");
+            return directory;
+        });
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            await using var session = new SshSessionTabViewModel(host, factory, filesFactory: filesFactory);
+            var connect = session.ConnectAsync();
+            await WaitUntilAsync(() => session.Interaction.IsCredentialDialogOpen, "Missing terminal prompt");
+            session.Interaction.CredentialValue = new string('p', 24);
+            session.Interaction.ConfirmCredentialCommand.Execute(null);
+            await connect;
+            await session.Files!.EnsureOpenAsync(session.Generation).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.IsTrue(session.Files.Pane.IsReady);
+            Assert.IsFalse(session.Files.Pane.Interaction.IsCredentialDialogOpen);
+        });
+    }
+
+    [TestMethod]
     public async Task CredentialCancel_LeavesReconnectAvailableAndRetrySucceeds()
     {
         var host = CreateHost("Credential prompt", "192.0.2.44");
@@ -2172,10 +2214,7 @@ public sealed class SshSessionUiTests
                 keyHost,
                 static () => Task.CompletedTask);
             Assert.IsTrue(keyEditor.UsesPrivateKeyAuthentication);
-            Assert.IsTrue(keyEditor.ShowPrivateKeyPassphraseReference);
-            Assert.AreEqual(
-                Strings.Get("PrivateKeyPassphraseSaved"),
-                keyEditor.PrivateKeyPassphraseReferenceStatus);
+            Assert.IsTrue(keyEditor.ShowPrivateKeyPassphrase);
 
             await keyEditor.SaveCommand.ExecuteAsync(null);
 

@@ -425,6 +425,44 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
     [NotifyPropertyChangedFor(nameof(HasChanges))]
     private string _initialLocalDirectory = string.Empty;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasChanges))]
+    private bool _shareRdpDrives;
+
+    public bool IsWindows => OperatingSystem.IsWindows();
+
+    public IReadOnlyList<string> RdpSharedFolders { get; private set; } = [];
+
+    internal void AddSharedFolders(IEnumerable<string> paths)
+    {
+        var selected = paths.ToArray();
+        if (selected.Any(path => !AppearancePreferences.IsValidSharedFolder(path) || !Directory.Exists(path)))
+        {
+            ReportFolderPickerError();
+            return;
+        }
+
+        SetSharedFolders(RdpSharedFolders.Concat(selected.Select(path => Path.TrimEndingDirectorySeparator(path)))
+            .Distinct(StringComparer.Ordinal).ToArray());
+    }
+
+    internal void RemoveSharedFolder(string path) =>
+        SetSharedFolders(RdpSharedFolders.Where(folder => folder != path).ToArray());
+
+    private void SetSharedFolders(IReadOnlyList<string> folders)
+    {
+        RdpSharedFolders = folders;
+        OnPropertyChanged(nameof(RdpSharedFolders));
+        OnPropertyChanged(nameof(HasChanges));
+        ClearSaveError();
+    }
+
+    internal void ReportFolderPickerError()
+    {
+        _saveError = new LocalizedMessage("SettingsSharedFolderUnavailable");
+        NotifyErrorChanged();
+    }
+
     public string? LanguageName => SupportedLanguages.Find(SelectedLanguage)?.NativeName;
 
     public bool IsSystemLanguage => SelectedLanguage == SupportedLanguages.SystemValue;
@@ -625,6 +663,13 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
         EndShortcutCapture();
         try
         {
+            if (!IsWindows && ShareRdpDrives && RdpSharedFolders.Count == 0)
+            {
+                _saveError = new LocalizedMessage("SettingsSharedFolderRequired");
+                NotifyErrorChanged();
+                return;
+            }
+
             var snapshot = CreatePreferences().Validate();
             var shortcut = ParseShortcut(snapshot.QuickLauncherShortcut);
             using var hotkeyPreparation = shortcut == SavedShortcut.Text
@@ -925,7 +970,11 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
             DensityIndex,
             DefaultProtocolIndex,
             string.IsNullOrWhiteSpace(InitialLocalDirectory) ? null : InitialLocalDirectory.Trim(),
-            RememberWindowPosition: WindowPositionIndex == 1);
+            RememberWindowPosition: WindowPositionIndex == 1,
+            ShareRdpDrives: ShareRdpDrives,
+            RdpSharedFolders: RdpSharedFolders.SequenceEqual(_saved.RdpSharedFolders ?? [])
+                ? _saved.RdpSharedFolders
+                : RdpSharedFolders.ToArray());
     }
 
     private void Preview()
@@ -956,6 +1005,8 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
             DefaultProtocolIndex = _saved.DefaultProtocolIndex;
             WindowPositionIndex = _saved.RememberWindowPosition ? 1 : 0;
             InitialLocalDirectory = _saved.InitialLocalDirectory ?? string.Empty;
+            ShareRdpDrives = _saved.ShareRdpDrives;
+            SetSharedFolders(_saved.RdpSharedFolders ?? []);
             SelectedTheme = IsDark(_saved.Theme)
                 ? DarkValue
                 : LightValue;

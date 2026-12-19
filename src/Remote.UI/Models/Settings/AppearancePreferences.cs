@@ -28,7 +28,9 @@ public sealed record AppearancePreferences(
     int DensityIndex = 0,
     int DefaultProtocolIndex = 0,
     string? InitialLocalDirectory = null,
-    bool RememberWindowPosition = false)
+    bool RememberWindowPosition = false,
+    bool ShareRdpDrives = false,
+    string[]? RdpSharedFolders = null)
 {
     public const int CurrentVersion = 1;
     public const string SystemLanguage = SupportedLanguages.SystemValue;
@@ -80,6 +82,11 @@ public sealed record AppearancePreferences(
             throw new InvalidDataException("The initial local directory must be an absolute path.");
         }
 
+        if (RdpSharedFolders?.Any(path => !IsValidSharedFolder(path)) == true)
+        {
+            throw new InvalidDataException("Shared folders must be absolute paths.");
+        }
+
         if (!EventLogRetention.IsValid(LogRetentionDays))
         {
             throw new InvalidDataException(
@@ -129,6 +136,9 @@ public sealed record AppearancePreferences(
 
         return this;
     }
+
+    internal static bool IsValidSharedFolder(string? path) =>
+        !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) && !path.Any(char.IsControl);
 
     internal static bool IsValidFontFamilyName(string name) =>
         !string.IsNullOrWhiteSpace(name) && !name.Any(char.IsControl);

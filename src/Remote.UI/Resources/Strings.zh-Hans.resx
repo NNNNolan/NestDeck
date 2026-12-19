@@ -628,9 +628,6 @@
   <data name="CredentialReferenceSaved" xml:space="preserve"><value>正在使用已保存的密码引用</value></data>
   <data name="CredentialReferenceNotSaved" xml:space="preserve"><value>尚未保存密码引用</value></data>
   <data name="PrivateKeyReferenceLabel" xml:space="preserve"><value>私钥文件</value></data>
-  <data name="PrivateKeyPassphraseReferenceLabel" xml:space="preserve"><value>口令引用</value></data>
-  <data name="PrivateKeyPassphraseSaved" xml:space="preserve"><value>正在使用已保存的口令引用</value></data>
-  <data name="PrivateKeyPassphraseNotSaved" xml:space="preserve"><value>尚未保存口令引用</value></data>
   <data name="CredentialReferenceRequired" xml:space="preserve"><value>请选择已保存的密码引用。</value></data>
   <data name="PrivateKeyReferenceRequired" xml:space="preserve"><value>请选择私钥文件。</value></data>
   <data name="PrivateKeyFilePick" xml:space="preserve"><value>选择</value></data>
@@ -1335,6 +1332,13 @@
   <data name="SettingsDefaultProtocol" xml:space="preserve"><value>默认协议</value></data>
   <data name="SettingsTerminal" xml:space="preserve"><value>终端</value></data>
   <data name="SettingsFiles" xml:space="preserve"><value>文件与传输</value></data>
+  <data name="SettingsSharedFolders" xml:space="preserve"><value>共享目录</value></data>
+  <data name="SettingsShareRdpDrives" xml:space="preserve"><value>RDP 共享驱动器</value></data>
+  <data name="SettingsWindowsDriveSharing" xml:space="preserve"><value>Windows 无需添加，开启后共享所有就绪驱动器</value></data>
+  <data name="SettingsAddSharedFolder" xml:space="preserve"><value>添加目录</value></data>
+  <data name="SettingsRemoveSharedFolder" xml:space="preserve"><value>移除</value></data>
+  <data name="SettingsSharedFolderRequired" xml:space="preserve"><value>请至少添加一个共享目录</value></data>
+  <data name="SettingsSharedFolderUnavailable" xml:space="preserve"><value>无法访问所选目录，请重新选择</value></data>
   <data name="SettingsInitialDirectory" xml:space="preserve"><value>本地起始目录</value></data>
   <data name="SettingsAbsolutePath" xml:space="preserve"><value>绝对路径</value></data>
   <data name="SettingsKeys" xml:space="preserve"><value>快捷键</value></data>

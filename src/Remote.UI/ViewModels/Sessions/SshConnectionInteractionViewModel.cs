@@ -17,6 +17,14 @@ public sealed partial class SshConnectionInteractionViewModel :
     private SshCredentialRequest? _credentialRequest;
     private HostKeyChallenge? _hostKeyChallenge;
     private int _disposed;
+    private (SshCredentialRequest Request, SecretMaterial Secret)? _sessionPassphrase;
+    internal SshConnectionInteractionViewModel? FileInteraction { get; init; }
+
+    internal void ClearSessionPassphrase()
+    {
+        _sessionPassphrase?.Secret.Dispose();
+        _sessionPassphrase = null;
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasOpenDialog))]
@@ -190,6 +198,7 @@ public sealed partial class SshConnectionInteractionViewModel :
             _hostKeyCompletion = null;
         }
 
+        ClearSessionPassphrase();
         credential?.TrySetCanceled();
         hostKey?.TrySetResult(HostKeyDecision.Reject);
         IsCredentialDialogOpen = false;
@@ -228,6 +237,12 @@ public sealed partial class SshConnectionInteractionViewModel :
         }
 
         var secret = SecretMaterial.FromString(CredentialValue);
+        if (_credentialRequest is { Kind: SshCredentialKind.PrivateKeyPassphrase } request &&
+            FileInteraction is { } files)
+        {
+            files.ClearSessionPassphrase();
+            files._sessionPassphrase = (request, secret.Copy());
+        }
         CredentialValue = string.Empty;
         IsCredentialDialogOpen = false;
         completion.TrySetResult(secret);
@@ -265,6 +280,14 @@ public sealed partial class SshConnectionInteractionViewModel :
         if (Volatile.Read(ref _disposed) != 0)
         {
             completion.TrySetCanceled();
+            return;
+        }
+
+        if (_sessionPassphrase is { } cached &&
+            request.Kind == SshCredentialKind.PrivateKeyPassphrase &&
+            request.Host == cached.Request.Host)
+        {
+            completion.SetResult(cached.Secret.Copy());
             return;
         }
 

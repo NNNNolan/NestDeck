@@ -278,8 +278,33 @@ public sealed class RdpSessionFactoryTests
         Assert.AreEqual(session.Plan.DesktopHeight, options.Height);
         Assert.AreEqual(32, options.ColorDepth);
         Assert.IsTrue(options.Clipboard);
+        Assert.AreEqual(0, options.Drives.Count);
         Assert.IsNull(options.Gateway);
         AssertDisposed(requestedSecret!);
+    }
+
+    [TestMethod]
+    public async Task ShareDrives_ConnectsWithReadyWindowsDrivesOrExplicitFolders()
+    {
+        using var fixture = new FactoryFixture();
+        var interaction = new RecordingInteraction((_, _) =>
+            ValueTask.FromResult<SecretMaterial?>(SecretMaterial.FromString("desktop-secret")));
+        var sharing = new RdpDriveSharing(OperatingSystem.IsWindows(), [Path.GetTempPath()]);
+        await using var session = await fixture.Factory.CreateSessionAsync(
+            CreateHost(), interaction, sharing, CancellationToken.None);
+        await StartAndWaitConnectedAsync(session);
+
+        var drives = fixture.Managed.Attempts.Single().Drives;
+        if (OperatingSystem.IsWindows())
+        {
+            var expected = DriveInfo.GetDrives().Where(drive => drive.IsReady)
+                .Select(drive => new DriveMapping(drive.Name[..1], drive.Name)).ToArray();
+            CollectionAssert.AreEquivalent(expected, drives.ToArray());
+        }
+        else
+        {
+            Assert.AreEqual(Path.TrimEndingDirectorySeparator(Path.GetTempPath()), drives.Single().LocalPath);
+        }
     }
 
     [TestMethod]

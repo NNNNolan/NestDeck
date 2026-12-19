@@ -522,6 +522,7 @@ public sealed partial class RdpSession : IAsyncDisposable
             byte[]? targetPin = null;
             byte[]? gatewayPin = null;
             var approvedPurposes = new HashSet<RdpCertificatePurpose>();
+            var drives = ResolveDrives(_plan.DriveSharing);
 
             try
             {
@@ -529,6 +530,7 @@ public sealed partial class RdpSession : IAsyncDisposable
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var options = CreateClientOptions(
+                        drives,
                         loginPassword,
                         gatewayPassword,
                         targetPin,
@@ -621,7 +623,53 @@ public sealed partial class RdpSession : IAsyncDisposable
         }
     }
 
+    internal static DriveMapping[] ResolveDrives(RdpDriveSharing? sharing)
+    {
+        if (sharing is null)
+        {
+            return [];
+        }
+
+        if (OperatingSystem.IsWindows() && sharing.AllWindowsDrives)
+        {
+            return DriveInfo.GetDrives()
+                .Where(drive => drive.IsReady)
+                .Select(drive => new DriveMapping(drive.Name[..1], drive.RootDirectory.FullName))
+                .ToArray();
+        }
+
+        var mappings = new List<DriveMapping>();
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var folder in sharing.Folders.Distinct(StringComparer.Ordinal))
+        {
+            if (!Path.IsPathFullyQualified(folder) || !Directory.Exists(folder))
+            {
+                throw new HostConnectionException(
+                    HostConnectionError.Configuration, "An RDP shared folder is unavailable.");
+            }
+
+            var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+            // RDPDR device names are limited to eight ASCII characters.
+            var name = new string(Path.GetFileName(path)
+                .Where(c => char.IsAsciiLetterOrDigit(c) || c == '_').Take(8).ToArray());
+            if (name.Length == 0 || !names.Add(name))
+            {
+                var index = mappings.Count + 1;
+                do
+                {
+                    name = $"Dir{index++}";
+                }
+                while (!names.Add(name));
+            }
+
+            mappings.Add(new DriveMapping(name, path));
+        }
+
+        return mappings.ToArray();
+    }
+
     private RdpClientOptions CreateClientOptions(
+        IReadOnlyList<DriveMapping> drives,
         string loginPassword,
         string? gatewayPassword,
         byte[]? targetPin,
@@ -663,6 +711,7 @@ public sealed partial class RdpSession : IAsyncDisposable
             CertificateHost = _plan.Host,
             CertificatePin = targetPin?.ToArray(),
             Clipboard = true,
+            Drives = drives,
             Gateway = gateway,
             DynamicResolution = true
         };

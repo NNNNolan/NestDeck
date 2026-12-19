@@ -689,7 +689,7 @@ public sealed class HostLibraryServiceTests
     }
 
     [TestMethod]
-    public async Task CreateAsync_WithSecret_RequiresStoredPasswordMode()
+    public async Task CreateAsync_WithSecret_RequiresStoredStrategyAndKeyPath()
     {
         var store = new FakeHostStore();
         var secrets = new RecordingSecretStore();
@@ -713,7 +713,7 @@ public sealed class HostLibraryServiceTests
                     }
                 },
                 material));
-        Assert.AreEqual("sshAuthenticationMethod", modeException.Errors.Single().Field);
+        Assert.AreEqual("privateKeyReference", modeException.Errors.Single().Field);
         Assert.AreEqual(0, store.LoginSecretAttempts.Count);
     }
 

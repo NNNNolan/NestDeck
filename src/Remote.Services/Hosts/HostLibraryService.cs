@@ -144,45 +144,9 @@ public sealed class HostLibraryService : IDisposable
             return ValueTask.FromResult<SecretMaterial?>(null);
         }
 
-        SecretReference reference;
-        if (host.Protocol == ConnectionProtocol.Ssh &&
-            (host.SshOptions ?? new SshOptions()).AuthenticationMethod ==
-            SshAuthenticationMethod.Password)
-        {
-            if (!HostSecretReferences.TryGetSshLogin(
-                    host.Id,
-                    host.CredentialReference,
-                    out reference))
-            {
-                return ValueTask.FromResult<SecretMaterial?>(null);
-            }
-        }
-        else if (host.Protocol == ConnectionProtocol.Rdp)
-        {
-            if (!HostSecretReferences.TryGetRdpLogin(
-                    host.Id,
-                    host.CredentialReference,
-                    out reference))
-            {
-                return ValueTask.FromResult<SecretMaterial?>(null);
-            }
-        }
-        else if (host.Protocol == ConnectionProtocol.Vnc)
-        {
-            if (!HostSecretReferences.TryGetVncLogin(
-                    host.Id,
-                    host.CredentialReference,
-                    out reference))
-            {
-                return ValueTask.FromResult<SecretMaterial?>(null);
-            }
-        }
-        else
-        {
-            return ValueTask.FromResult<SecretMaterial?>(null);
-        }
-
-        return _secretStore.ResolveAsync(reference, cancellationToken);
+        return HostSecretReferences.TryGetLogin(host, out var reference)
+            ? _secretStore.ResolveAsync(reference, cancellationToken)
+            : ValueTask.FromResult<SecretMaterial?>(null);
     }
 
     public Task<HostProfile> CreateAsync(HostProfile draft, CancellationToken cancellationToken = default)
@@ -467,19 +431,12 @@ public sealed class HostLibraryService : IDisposable
         SecretMaterial loginPassword,
         CancellationToken cancellationToken)
     {
+        var proposal = existing is null
+            ? host
+            : HostProfileRules.ReconcileCredentialReferences(existing, host);
         for (var attempt = 0; attempt < MaxSecretReservationAttempts; attempt++)
         {
-            var loginReference = CreateLoginReference(host.Id, host.Protocol);
-            var proposal = host with { CredentialReference = loginReference.Value };
-            if (existing is not null)
-            {
-                proposal = HostProfileRules.ReconcileCredentialReferences(existing, proposal) with
-                {
-                    CredentialReference = loginReference.Value
-                };
-            }
-
-            var candidate = HostProfileRules.NormalizeOrThrow(proposal);
+            var candidate = HostProfileRules.NormalizeOrThrow(WithNewLoginReference(proposal));
             try
             {
                 return await _store.SaveWithLoginSecretAsync(
@@ -561,24 +518,29 @@ public sealed class HostLibraryService : IDisposable
             throw new HostValidationException(
                 [new HostValidationError("protocol", "credential-unsupported")]);
         }
-
-        if (host.Protocol == ConnectionProtocol.Ssh &&
-            (host.SshOptions ?? new SshOptions()).AuthenticationMethod != SshAuthenticationMethod.Password)
-        {
-            throw new HostValidationException(
-                [new HostValidationError("sshAuthenticationMethod", "password-required")]);
-        }
     }
 
-    private static SecretReference CreateLoginReference(Guid hostId, ConnectionProtocol protocol)
+    private static HostProfile WithNewLoginReference(HostProfile host)
     {
-        return protocol switch
+        var secretId = Guid.NewGuid();
+        if (host.Protocol == ConnectionProtocol.Ssh &&
+            host.SshOptions?.AuthenticationMethod == SshAuthenticationMethod.PrivateKey)
         {
-            ConnectionProtocol.Ssh => HostSecretReferences.CreateSshLogin(hostId, Guid.NewGuid()),
-            ConnectionProtocol.Rdp => HostSecretReferences.CreateRdpLogin(hostId, Guid.NewGuid()),
-            ConnectionProtocol.Vnc => HostSecretReferences.CreateVncLogin(hostId, Guid.NewGuid()),
-            _ => throw new ArgumentOutOfRangeException(nameof(protocol), protocol, "Unsupported connection protocol.")
+            var passphrase = HostSecretReferences.CreateSshPrivateKeyPassphrase(host.Id, secretId);
+            return host with
+            {
+                SshOptions = host.SshOptions with { PrivateKeyPassphraseReference = passphrase.Value }
+            };
+        }
+
+        var reference = host.Protocol switch
+        {
+            ConnectionProtocol.Ssh => HostSecretReferences.CreateSshLogin(host.Id, secretId),
+            ConnectionProtocol.Rdp => HostSecretReferences.CreateRdpLogin(host.Id, secretId),
+            ConnectionProtocol.Vnc => HostSecretReferences.CreateVncLogin(host.Id, secretId),
+            _ => throw new ArgumentOutOfRangeException(nameof(host))
         };
+        return host with { CredentialReference = reference.Value };
     }
 
     private async Task<HostProfile> GetRequiredAsync(Guid id, CancellationToken cancellationToken)

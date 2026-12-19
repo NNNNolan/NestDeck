@@ -173,7 +173,7 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
         }
 
         var normalized = HostProfileRules.NormalizeOrThrow(host);
-        if (!TryGetLoginSecretReference(normalized, out var loginReference))
+        if (!HostSecretReferences.TryGetLogin(normalized, out var loginReference))
         {
             throw new HostValidationException(
                 [new HostValidationError("credentialReference", "invalid-login-reference")]);
@@ -960,23 +960,6 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
         {
             throw new HostRevisionConflictException(host.Id, host.Revision, currentRevision.Value);
         }
-    }
-
-    private static bool TryGetLoginSecretReference(
-        HostProfile host,
-        out SecretReference reference)
-    {
-        reference = default;
-        return host.Protocol switch
-        {
-            ConnectionProtocol.Ssh =>
-                HostSecretReferences.TryGetSshLogin(host.Id, host.CredentialReference, out reference),
-            ConnectionProtocol.Rdp =>
-                HostSecretReferences.TryGetRdpLogin(host.Id, host.CredentialReference, out reference),
-            ConnectionProtocol.Vnc =>
-                HostSecretReferences.TryGetVncLogin(host.Id, host.CredentialReference, out reference),
-            _ => false
-        };
     }
 
     private static async Task<HostProfile> SaveCoreAsync(

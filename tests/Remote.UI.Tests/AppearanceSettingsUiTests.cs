@@ -124,6 +124,77 @@ public sealed class AppearanceSettingsUiTests
         Assert.AreEqual(AppearancePreferences.DefaultLogRetentionDays, preferences.LogRetentionDays);
         Assert.AreEqual(7, preferences.LogRetentionDays);
         Assert.IsFalse(preferences.RememberWindowPosition);
+        Assert.IsFalse(preferences.ShareRdpDrives);
+        Assert.IsNull(preferences.RdpSharedFolders);
+    }
+
+    [TestMethod]
+    public Task SharedFolders_UsesPlatformControlsAndSavedSettings()
+    {
+        return UiTestRunner.RunAsync(async () =>
+        {
+            Palette.Apply(dark: false);
+            var store = new AppearanceSettingsStore(AppearancePath);
+            var settings = new AppearanceSettingsViewModel(store);
+            settings.BeginEdit();
+            var view = new SettingsView { DataContext = settings };
+            var window = new ArcWindow { Width = 900, Height = 800, Content = view };
+            Palette.AttachWindow(window);
+            try
+            {
+                window.Show();
+                view.FindControl<SettingsPage>("SettingsPageHost")!.Select(view.FindControl<SettingsSection>("FilesSection")!);
+                Dispatcher.UIThread.RunJobs();
+                var toggle = view.FindControl<TKCode.Arc.Switch>("ShareRdpDrivesSwitch")!;
+                Assert.IsTrue(toggle.IsEffectivelyVisible);
+                Assert.IsFalse(toggle.IsChecked == true);
+                Assert.AreEqual(OperatingSystem.IsWindows(),
+                    view.FindControl<TextBlock>("WindowsDriveSharingHint")!.IsEffectivelyVisible);
+                Assert.AreEqual(!OperatingSystem.IsWindows(),
+                    view.FindControl<TKCode.Arc.Button>("AddSharedFolderButton")!.IsEffectivelyVisible);
+                toggle.IsChecked = true;
+                if (!OperatingSystem.IsWindows())
+                {
+                    await settings.SaveCommand.ExecuteAsync(null);
+                    Assert.IsTrue(settings.HasError);
+                    settings.AddSharedFolders([Path.GetTempPath(), Path.GetTempPath()]);
+                }
+
+                await settings.SaveCommand.ExecuteAsync(null);
+                Assert.IsFalse(settings.HasError, settings.ErrorMessage);
+                Assert.IsTrue(store.Load(AppearanceTheme.Light).ShareRdpDrives);
+                Assert.IsFalse(settings.HasChanges);
+                settings.ShareRdpDrives = false;
+                settings.CancelCommand.Execute(null);
+                Assert.IsTrue(settings.ShareRdpDrives);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
+    public Task SharedFolders_SelectionDeduplicatesAndRestoresOnDiscard()
+    {
+        return UiTestRunner.RunAsync(async () =>
+        {
+            var store = new AppearanceSettingsStore(AppearancePath);
+            var settings = new AppearanceSettingsViewModel(store);
+            settings.BeginEdit();
+            var path = Path.TrimEndingDirectorySeparator(Path.GetTempPath());
+            settings.AddSharedFolders([path, Path.GetTempPath()]);
+            Assert.AreEqual(path, settings.RdpSharedFolders.Single());
+            await settings.SaveCommand.ExecuteAsync(null);
+            Assert.AreEqual(path, store.Load(AppearanceTheme.Light).RdpSharedFolders!.Single());
+            settings.RemoveSharedFolder(path);
+            Assert.IsTrue(settings.HasChanges);
+            Assert.AreEqual(0, settings.RdpSharedFolders.Count);
+            settings.CancelCommand.Execute(null);
+            Assert.AreEqual(path, settings.RdpSharedFolders.Single());
+            Assert.IsFalse(settings.HasChanges);
+        });
     }
 
     [TestMethod]

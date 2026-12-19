@@ -3,6 +3,7 @@ using Remote.Core.Hosts;
 using Remote.Rdp;
 using Remote.Services.Events;
 using Remote.Services.Sessions;
+using Remote.UI.ViewModels.Settings;
 
 namespace Remote.UI.Models.Sessions;
 
@@ -85,6 +86,7 @@ internal sealed class RdpSessionConnectionFactory(
     RdpSessionFactory factory,
     RdpCertificateTrustService certificateTrust,
     IEventLogService eventLog,
+    AppearanceSettingsViewModel settings,
     TimeProvider clock) : IRdpSessionConnectionFactory
 {
     public async Task<IRdpSessionConnection> CreateAsync(
@@ -99,7 +101,11 @@ internal sealed class RdpSessionConnectionFactory(
         RdpSession? session = null;
         try
         {
-            session = await factory.CreateSessionAsync(host, interaction, cancellationToken)
+            var preferences = settings.SavedPreferences;
+            var sharing = preferences.ShareRdpDrives
+                ? new RdpDriveSharing(OperatingSystem.IsWindows(), preferences.RdpSharedFolders ?? [])
+                : null;
+            session = await factory.CreateSessionAsync(host, interaction, sharing, cancellationToken)
                 .ConfigureAwait(false);
             session.CertificateVerifier = certificateTrust.CreateVerifier(certificateVerifier, cancellationToken);
             events.Attach(session);
