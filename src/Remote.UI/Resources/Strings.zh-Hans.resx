@@ -718,6 +718,7 @@
   <data name="RdpCopyBusy" xml:space="preserve"><value>正在等待另一次远端复制</value></data>
   <data name="RdpCopyWaiting" xml:space="preserve"><value>正在等待新的远端文本</value></data>
   <data name="RdpCopyTimedOut" xml:space="preserve"><value>未收到新的复制内容</value></data>
+  <data name="RdpClipboardFailed" xml:space="preserve"><value>剪贴板同步失败</value></data>
   <data name="RdpCopyFailed" xml:space="preserve"><value>无法复制远端文本</value></data>
   <data name="RdpCopyCompleted" xml:space="preserve"><value>已复制远端文本</value></data>
   <data name="RdpCopyShortcutFailed" xml:space="preserve"><value>无法发送复制快捷键</value></data>

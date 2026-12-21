@@ -751,11 +751,8 @@ public partial class SshTerminalPaneView
         }
 
         var modifiers = GetShortcutModifiers(input);
-        if (input.Key == TerminalKey.Escape &&
-            _inlineTaskState is not (InlineTaskUiState.Idle or InlineTaskUiState.Stopped or
-                InlineTaskUiState.Completed or InlineTaskUiState.Failed))
+        if (input.Key == TerminalKey.Escape && IsInlineTaskInProgress(_inlineTaskState))
         {
-            StopInlineTask();
             return true;
         }
 

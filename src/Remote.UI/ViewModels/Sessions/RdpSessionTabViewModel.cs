@@ -1004,6 +1004,12 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
             if (ReferenceEquals(_connection, connection) &&
                 Volatile.Read(ref _disposed) == 0)
             {
+                if (fault.IsClipboard)
+                {
+                    SetNotice(Strings.Get("RdpClipboardFailed"));
+                    return;
+                }
+
                 PresentFailure(fault.Exception);
             }
         });

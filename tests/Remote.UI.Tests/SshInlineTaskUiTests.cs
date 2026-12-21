@@ -300,6 +300,12 @@ public sealed class SshInlineTaskUiTests
                     "The terminal did not start observing the approved command.");
                 Assert.IsFalse(view.FindControl<TextBlock>("InlineTaskReturnGlyph")!.IsEffectivelyVisible);
 
+                var terminalView = view.FindControl<TerminalView>("Terminal")!;
+                var point = terminalView.TranslatePoint(terminalView.CellBounds(0, 0, 1).Center, window)!.Value;
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                Assert.AreEqual("Observing", view.InlineTaskStateName);
+
                 channel.EmitOutput("\r\n\u001b]133;C\aNAME     MEM\r\napi      128 MiB\r\n");
                 channel.EmitOutput("worker   612 MiB\r\n\u001b]133;D;0\a");
                 await WaitUntilAsync(
@@ -939,6 +945,13 @@ public sealed class SshInlineTaskUiTests
                 }
                 else if (clickStop)
                 {
+                    var point = terminal.TranslatePoint(terminal.CellBounds(0, 0, 1).Center, window)!.Value;
+                    window.MouseDown(point, MouseButton.Left);
+                    window.MouseUp(point, MouseButton.Left);
+                    Assert.AreEqual("Planning", view.InlineTaskStateName);
+                    window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, string.Empty);
+                    window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, string.Empty);
+                    Assert.AreEqual("Planning", view.InlineTaskStateName);
                     var stop = view.FindControl<TKCode.Arc.Button>("InlineTaskStopButton")!;
                     var center = stop.TranslatePoint(new Point(stop.Bounds.Width / 2, stop.Bounds.Height / 2), window);
                     Assert.IsNotNull(center);

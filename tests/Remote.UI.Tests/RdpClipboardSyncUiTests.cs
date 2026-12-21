@@ -40,6 +40,10 @@ public sealed class RdpClipboardSyncUiTests
                 await clipboard.SetTextAsync(localText);
                 Assert.AreEqual(localText, await clipboard.TryGetTextAsync());
 
+                fixture.Connection.EmitFault(new TimeoutException(), "clipboard worker", isClipboard: true);
+                await WaitUntilAsync(() => fixture.Session.HasNotice, "Missing clipboard failure notice.");
+                Assert.IsTrue(fixture.Session.IsConnected);
+                Assert.IsFalse(fixture.Connection.IsDisposed);
                 fixture.Connection.EmitClipboardText(remoteText, 1);
                 await WaitForClipboardTextAsync(clipboard, remoteText);
             }

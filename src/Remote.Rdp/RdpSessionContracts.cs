@@ -512,7 +512,10 @@ public sealed record RdpSessionStatus
 /// <summary>
 /// Describes an exception observed while managed callbacks or native work were running.
 /// </summary>
-public sealed record RdpSessionFault(Exception Exception, string Context);
+public sealed record RdpSessionFault(Exception Exception, string Context)
+{
+    public bool IsClipboard { get; init; }
+}
 
 /// <summary>
 /// Identifies a bridge validation or native lifecycle failure.

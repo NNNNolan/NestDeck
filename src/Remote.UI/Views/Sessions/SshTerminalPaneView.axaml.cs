@@ -856,7 +856,12 @@ public partial class SshTerminalPaneView : UserControl
             if (pane.GetSelectedText() is { Length: > 0 } text &&
                 TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
             {
+                var selection = pane.SelectionRevision;
                 await clipboard.SetTextAsync(text);
+                if (ReferenceEquals(_pane, pane) && pane.SelectionRevision == selection)
+                {
+                    pane.ClearSelection();
+                }
             }
         }
         catch (Exception exception)
@@ -1013,11 +1018,6 @@ public partial class SshTerminalPaneView : UserControl
         }
 
         e.Handled = true;
-        if (IsInlineTaskInProgress(_inlineTaskState))
-        {
-            InvalidateInlineTask();
-        }
-
         _inputRevision++;
         _pane.InvalidateCompletionDraft();
         HideCompletions();
@@ -1045,6 +1045,7 @@ public partial class SshTerminalPaneView : UserControl
             return;
         }
 
+        Terminal.Focus();
         ResetTerminalSelection(releaseCapture: true);
         _selectionStart = start;
         _selectionPointer = e.Pointer;
@@ -1059,11 +1060,6 @@ public partial class SshTerminalPaneView : UserControl
         }
 
         HideCompletions();
-        if (IsInlineTaskInProgress(_inlineTaskState))
-        {
-            InvalidateInlineTask();
-        }
-
         _inputRevision++;
     }
 

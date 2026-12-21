@@ -1230,7 +1230,7 @@ public sealed partial class RdpSession : IAsyncDisposable
         }
         catch (Exception exception)
         {
-            RaiseFault(exception, "clipboard shutdown");
+            RaiseClipboardFault(exception, "clipboard shutdown");
         }
     }
 
@@ -1608,7 +1608,7 @@ public sealed partial class RdpSession : IAsyncDisposable
         return failure;
     }
 
-    private void RaiseFault(Exception exception, string context)
+    private void RaiseFault(Exception exception, string context, bool isClipboard = false)
     {
         var handlers = Faulted;
         if (handlers is null)
@@ -1616,7 +1616,7 @@ public sealed partial class RdpSession : IAsyncDisposable
             return;
         }
 
-        var fault = new RdpSessionFault(exception, context);
+        var fault = new RdpSessionFault(exception, context) { IsClipboard = isClipboard };
         List<Exception>? notificationFailures = null;
         foreach (var handler in Delegate.EnumerateInvocationList<Action<RdpSessionFault>>(handlers))
         {

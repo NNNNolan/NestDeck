@@ -53,24 +53,31 @@ internal static class RdpClipboardCodec
 
     internal static string DecodeText(byte[] data)
     {
-        if (data.Length is 0 or > RdpClipboardLimits.MaxTextBytes ||
-            data.Length % 2 != 0)
+        if (data.Length is 0 or > RdpClipboardLimits.MaxTextBytes)
         {
             throw new InvalidDataException("Invalid Unicode clipboard payload.");
         }
 
-        string text;
+        // CF_UNICODETEXT ends at the first aligned NUL. Allocation padding may contain arbitrary bytes.
+        var length = 0;
+        while (length + 1 < data.Length && (data[length] != 0 || data[length + 1] != 0))
+        {
+            length += 2;
+        }
+
+        if (length == data.Length - 1)
+        {
+            throw new InvalidDataException("Invalid Unicode clipboard payload.");
+        }
+
         try
         {
-            text = StrictUnicode.GetString(data);
+            return StrictUnicode.GetString(data, 0, length);
         }
         catch (DecoderFallbackException exception)
         {
             throw new InvalidDataException("Invalid Unicode clipboard payload.", exception);
         }
-
-        var end = text.IndexOf('\0');
-        return end < 0 ? text : text[..end];
     }
 
     internal static byte[] EncodeFiles(IReadOnlyList<RdpWireClipboardFile> files)

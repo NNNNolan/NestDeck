@@ -10,6 +10,15 @@ namespace Remote.Rdp.Tests;
 public sealed class RdpClipboardPublicationTests
 {
     [TestMethod]
+    public void DecodeText_IgnoresPaddingOnlyAfterAnAlignedTerminator()
+    {
+        var text = RdpClipboardCodec.EncodeText("PS> 中文");
+        Assert.AreEqual("PS> 中文", RdpClipboardCodec.DecodeText([.. text, 0, 0xd8, 1]));
+        Assert.Throws<InvalidDataException>(() => RdpClipboardCodec.DecodeText([0, 0xd8, 0, 0]));
+        Assert.Throws<InvalidDataException>(() => RdpClipboardCodec.DecodeText([65, 0, 0]));
+    }
+
+    [TestMethod]
     public async Task TextPublication_IsVisibleToRemoteBeforeAckAndCommitsAfterAck()
     {
         await using var fixture = await CreateReadySessionAsync();
@@ -91,6 +100,8 @@ public sealed class RdpClipboardPublicationTests
     public async Task TextPublication_DisconnectCompletesThePendingCall()
     {
         await using var fixture = await CreateReadySessionAsync();
+        var fault = new TaskCompletionSource<RdpSessionFault>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Session.Faulted += value => fault.TrySetResult(value);
         fixture.Managed.AutoAcknowledgeOffers = false;
         var publication = fixture.Session.PublishClipboardTextAsync("pending");
         await fixture.Managed.WaitForOffersAsync(1);
@@ -100,6 +111,7 @@ public sealed class RdpClipboardPublicationTests
         var result = await publication.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.AreEqual(RdpClipboardStatus.Unavailable, result.Status);
+        Assert.IsTrue((await fault.Task.WaitAsync(TimeSpan.FromSeconds(5))).IsClipboard);
         Assert.AreEqual(
             RdpClipboardState.Disconnected,
             fixture.Session.ClipboardState);
@@ -165,6 +177,24 @@ public sealed class RdpClipboardPublicationTests
         fixture.Managed.CompleteOffer();
         var result = await publication.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.IsTrue(result.IsSuccess);
+    }
+
+    [TestMethod]
+    public async Task RemoteText_RejectedRequestAllowsNextCopy()
+    {
+        await using var fixture = await CreateReadySessionAsync();
+        var fault = new TaskCompletionSource<RdpSessionFault>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var received = new TaskCompletionSource<RdpClipboardText>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Session.Faulted += value => fault.TrySetResult(value);
+        fixture.Session.ClipboardTextReceived += value => received.TrySetResult(value);
+        var formats = new RdpClipboardEvent(3, 0, 0, Encoding.UTF8.GetBytes($"{RdpClipboardCodec.UnicodeText}\t\n"));
+        fixture.Managed.FormatRequestHandler = _ => (false, []);
+        fixture.Managed.RaiseClipboard(formats);
+        Assert.IsTrue((await fault.Task.WaitAsync(TimeSpan.FromSeconds(5))).IsClipboard);
+
+        fixture.Managed.FormatRequestHandler = _ => (true, RdpClipboardCodec.EncodeText("PS> Get-Date"));
+        fixture.Managed.RaiseClipboard(formats);
+        Assert.AreEqual("PS> Get-Date", (await received.Task.WaitAsync(TimeSpan.FromSeconds(5))).Text);
     }
 
     [TestMethod]

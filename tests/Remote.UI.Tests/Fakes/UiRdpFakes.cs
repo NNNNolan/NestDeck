@@ -468,10 +468,10 @@ internal sealed class FakeRdpSessionConnection : IRdpSessionConnection
         FrameUpdated?.Invoke(frame);
     }
 
-    public void EmitFault(Exception exception, string context = "test")
+    public void EmitFault(Exception exception, string context = "test", bool isClipboard = false)
     {
         ArgumentNullException.ThrowIfNull(exception);
-        Faulted?.Invoke(new RdpSessionFault(exception, context));
+        Faulted?.Invoke(new RdpSessionFault(exception, context) { IsClipboard = isClipboard });
     }
 
     public void EmitClipboardText(

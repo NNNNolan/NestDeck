@@ -1507,6 +1507,8 @@ public sealed class SshSessionUiTests
                 await WaitForClipboardTextAsync(clipboard, "first", "Ctrl+C did not copy the terminal selection.");
                 Assert.AreEqual(writesBeforeCopy, channel.Writes.Count, "Ctrl+C sent input while copying.");
 
+                Assert.IsTrue(string.IsNullOrEmpty(pane.GetSelectedText()));
+                pane.SelectText(new(0, 0), new(4, 0));
                 await clipboard.SetTextAsync("before");
                 var menuPoint = terminal.TranslatePoint(
                     terminal.CellBounds(2, 0, 1).Center,
@@ -1516,6 +1518,11 @@ public sealed class SshSessionUiTests
                 await WaitForClipboardTextAsync(clipboard, "first", "Right click did not copy the terminal selection.");
                 Assert.AreEqual(writesBeforeCopy, channel.Writes.Count, "Right click copy sent terminal input.");
                 Assert.IsFalse(Arc.ContextMenu.GetMenu(terminal)!.IsOpen);
+                Assert.IsTrue(terminal.IsFocused);
+                window.MouseDown(menuPoint, Avalonia.Input.MouseButton.Right);
+                window.MouseUp(menuPoint, Avalonia.Input.MouseButton.Right);
+                await WaitUntilAsync(() => channel.Writes.Count > writesBeforeCopy, "Second right click did not paste.");
+                StringAssert.Contains(Encoding.UTF8.GetString(channel.Writes.Last().ToArray()), "first");
 
                 window.MouseDown(
                     menuPoint,
@@ -1581,6 +1588,7 @@ public sealed class SshSessionUiTests
                     Assert.AreEqual("first\nsecond", await copied!.TryGetTextAsync());
                 }
                 Assert.AreEqual(beforeCopy, channel.Writes.Count);
+                pane.SelectText(new(0, 0), new(5, 1));
                 await clipboard.SetTextAsync("before");
                 var modifiers = RawInputModifiers.Control | RawInputModifiers.Shift;
                 window.KeyPress(Key.C, modifiers, PhysicalKey.C, string.Empty);

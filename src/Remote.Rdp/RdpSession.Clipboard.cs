@@ -8,6 +8,9 @@ namespace Remote.Rdp;
 
 public sealed partial class RdpSession
 {
+    private void RaiseClipboardFault(Exception exception, string context) =>
+        RaiseFault(exception, context, isClipboard: true);
+
     private static readonly TimeSpan ClipboardFormatResponseTimeout =
         TimeSpan.FromSeconds(30);
 
@@ -406,7 +409,7 @@ public sealed partial class RdpSession
                 return;
             case 10:
                 SetClipboardState(RdpClipboardState.Disconnected);
-                RaiseFault(
+                RaiseClipboardFault(
                     new IOException(
                         Encoding.UTF8.GetString(value.Data)),
                     "clipboard channel");
@@ -421,7 +424,7 @@ public sealed partial class RdpSession
 
         if (writer is null || !writer.TryWrite(value))
         {
-            RaiseFault(
+            RaiseClipboardFault(
                 new InvalidOperationException(
                     "The managed RDP clipboard event queue is closed."),
                 "clipboard queue");
@@ -477,7 +480,7 @@ public sealed partial class RdpSession
                 }
                 catch (Exception exception)
                 {
-                    RaiseFault(exception, "clipboard worker");
+                    RaiseClipboardFault(exception, "clipboard worker");
                 }
             }
         }
@@ -587,7 +590,7 @@ public sealed partial class RdpSession
         }
         catch (InvalidDataException exception)
         {
-            RaiseFault(exception, "clipboard file list");
+            RaiseClipboardFault(exception, "clipboard file list");
             return null;
         }
 
@@ -600,7 +603,7 @@ public sealed partial class RdpSession
                     out var relativePath) ||
                 !string.Equals(relativePath, file.Name, StringComparison.Ordinal))
             {
-                RaiseFault(
+                RaiseClipboardFault(
                     new InvalidDataException(
                         "The remote clipboard file path is invalid."),
                     "clipboard file list");
@@ -816,7 +819,7 @@ public sealed partial class RdpSession
             exception is InvalidDataException or IOException or
                 UnauthorizedAccessException or ArgumentException)
         {
-            RaiseFault(exception, "clipboard file request");
+            RaiseClipboardFault(exception, "clipboard file request");
         }
         finally
         {
@@ -1143,7 +1146,7 @@ public sealed partial class RdpSession
 
         if (failure is not null)
         {
-            RaiseFault(failure, "clipboard state callback");
+            RaiseClipboardFault(failure, "clipboard state callback");
         }
 
         return failure;
@@ -1165,7 +1168,7 @@ public sealed partial class RdpSession
             }
             catch (Exception exception)
             {
-                RaiseFault(exception, "clipboard text callback");
+                RaiseClipboardFault(exception, "clipboard text callback");
             }
         }
     }
@@ -1186,7 +1189,7 @@ public sealed partial class RdpSession
             }
             catch (Exception exception)
             {
-                RaiseFault(exception, "clipboard file callback");
+                RaiseClipboardFault(exception, "clipboard file callback");
             }
         }
     }

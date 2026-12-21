@@ -115,7 +115,7 @@ public sealed partial class RdpSession
         catch (Exception exception)
         {
             result = operation.CreateUnexpectedFailure();
-            RaiseFault(exception, "clipboard save");
+            RaiseClipboardFault(exception, "clipboard save");
             return result;
         }
         finally
@@ -294,7 +294,7 @@ public sealed partial class RdpSession
             catch (Exception exception)
             {
                 SetStopFailure(RdpClipboardSaveFailure.NativeFailure);
-                _owner.RaiseFault(exception, "clipboard save");
+                _owner.RaiseClipboardFault(exception, "clipboard save");
             }
 
             return BuildResult(results);
@@ -734,7 +734,7 @@ public sealed partial class RdpSession
             catch (Exception exception) when (
                 exception is IOException or UnauthorizedAccessException)
             {
-                _owner.RaiseFault(exception, "clipboard save cleanup");
+                _owner.RaiseClipboardFault(exception, "clipboard save cleanup");
             }
         }
 
@@ -828,7 +828,7 @@ public sealed partial class RdpSession
             }
             catch (Exception exception)
             {
-                _owner.RaiseFault(exception, "clipboard save progress");
+                _owner.RaiseClipboardFault(exception, "clipboard save progress");
             }
         }
 

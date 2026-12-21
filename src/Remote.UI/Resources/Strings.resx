@@ -718,6 +718,7 @@
   <data name="RdpCopyBusy" xml:space="preserve"><value>A remote copy is already in progress</value></data>
   <data name="RdpCopyWaiting" xml:space="preserve"><value>Waiting for new remote text</value></data>
   <data name="RdpCopyTimedOut" xml:space="preserve"><value>No new remote copy was received</value></data>
+  <data name="RdpClipboardFailed" xml:space="preserve"><value>Clipboard synchronization failed</value></data>
   <data name="RdpCopyFailed" xml:space="preserve"><value>The remote text could not be copied</value></data>
   <data name="RdpCopyCompleted" xml:space="preserve"><value>Remote text copied</value></data>
   <data name="RdpCopyShortcutFailed" xml:space="preserve"><value>The copy shortcut could not be sent</value></data>
