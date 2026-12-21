@@ -239,6 +239,39 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
 
     internal long SelectionRevision { get; private set; }
 
+    internal void SelectWord(ViewportPoint point)
+    {
+        if (Snapshot is not { } frame || (uint)point.Row >= frame.Rows.Length)
+        {
+            return;
+        }
+
+        var row = frame.Rows[point.Row];
+        bool IsWordCell(int column) =>
+            (uint)column < row.Cells.Length &&
+            (TCell.Width(row.Cells[column]) == CellWidth.SpacerTail ||
+             !string.IsNullOrWhiteSpace(row.TextAt(column)));
+
+        if (!IsWordCell(point.Column))
+        {
+            ClearSelection();
+            return;
+        }
+
+        var left = point.Column;
+        var right = point.Column;
+        while (IsWordCell(left - 1))
+        {
+            left--;
+        }
+        while (IsWordCell(right + 1))
+        {
+            right++;
+        }
+
+        SelectText(new(left, point.Row), new(right, point.Row));
+    }
+
     internal void SelectText(ViewportPoint start, ViewportPoint end)
     {
         SelectionRevision++;

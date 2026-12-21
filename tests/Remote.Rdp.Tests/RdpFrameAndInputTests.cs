@@ -12,6 +12,24 @@ namespace Remote.Rdp.Tests;
 public sealed class RdpFrameAndInputTests
 {
     [TestMethod]
+    public async Task DriveRedirection_AnnouncesRemoteAsClientName()
+    {
+        var sent = new List<byte[]>();
+        var channel = new RdpdrChannel(packet =>
+        {
+            sent.Add(packet);
+            return Task.CompletedTask;
+        }, []);
+
+        // Server announce, protocol version 1.12, client ID 1.
+        await channel.ProcessAsync([0x72, 0x44, 0x6E, 0x49, 1, 0, 12, 0, 1, 0, 0, 0]);
+
+        var namePacket = sent[1];
+        Assert.AreEqual((ushort)0x434E, BinaryPrimitives.ReadUInt16LittleEndian(namePacket.AsSpan(2)));
+        Assert.AreEqual("Remote\0", System.Text.Encoding.Unicode.GetString(namePacket.AsSpan(16)));
+    }
+
+    [TestMethod]
     public async Task GraphicsFrames_ShareOutputAndProtectConcurrentCopies()
     {
         using var graphics = new SimulationGraphics(2, 1);

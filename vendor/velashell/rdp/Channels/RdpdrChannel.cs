@@ -163,7 +163,7 @@ internal sealed class RdpdrChannel(Func<byte[], Task> send, IReadOnlyList<DriveM
     private static byte[] BuildClientName()
     {
         ByteWriter w = Header(PakidClientName);
-        byte[] name = Encoding.Unicode.GetBytes("VELASHELL\0");
+        byte[] name = Encoding.Unicode.GetBytes(RdpConnection.ClientName + "\0");
         w.U32LE(1);                 // unicodeFlag
         w.U32LE(0);                 // codePage
         w.U32LE((uint)name.Length); // computerNameLen incl. null

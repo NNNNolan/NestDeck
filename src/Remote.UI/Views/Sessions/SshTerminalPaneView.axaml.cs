@@ -1049,7 +1049,15 @@ public partial class SshTerminalPaneView : UserControl
         _selectionStart = start;
         _selectionPointer = e.Pointer;
         e.Pointer.Capture(Terminal);
-        pane.ClearSelection();
+        if (e.ClickCount == 2)
+        {
+            pane.SelectWord(start);
+        }
+        else
+        {
+            pane.ClearSelection();
+        }
+
         HideCompletions();
         if (IsInlineTaskInProgress(_inlineTaskState))
         {

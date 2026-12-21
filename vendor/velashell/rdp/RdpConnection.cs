@@ -41,6 +41,8 @@ internal readonly record struct ChannelPayload(string ChannelName, byte[] Data, 
 /// </summary>
 internal sealed partial class RdpConnection : IAsyncDisposable
 {
+    internal const string ClientName = "Remote";
+
     private readonly RdpConnectOptions _options;
     private TcpClient? _tcp;
     /// <summary>The main connection when <see cref="RdpConnectOptions.Dialer"/> opened it (instead of <see cref="_tcp"/>).</summary>
@@ -188,7 +190,7 @@ internal sealed partial class RdpConnection : IAsyncDisposable
         _udpAdvertised = extended && _options.Transport == RdpTransportMode.Auto && !_tcpOnly && _options.Gateway is null
             && _options.Channels.Any(static c => c.Name == "drdynvc");
         byte[] gcc = GccData.BuildClientData(_options.Width, _options.Height, _options.Bpp,
-            (uint)selected, "VelaShell", 0x409, _options.Channels, _options.ScaleFactor,
+            (uint)selected, ClientName, 0x409, _options.Channels, _options.ScaleFactor,
             extended && (_options.AdaptiveNetwork || _udpAdvertised), _udpAdvertised, _options.AdaptiveNetwork, _options.GraphicsPipeline,
             _options.RedirectedSessionId);
         _mcs = new McsLayer(_transport);

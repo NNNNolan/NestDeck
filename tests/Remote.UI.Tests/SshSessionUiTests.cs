@@ -1305,6 +1305,62 @@ public sealed class SshSessionUiTests
     }
 
     [TestMethod]
+    [DataRow(0)]
+    [DataRow(1)]
+    public async Task DoubleClick_ConnectsHostAndSelectsTerminalFields(int viewIndex)
+    {
+        var host = await _service.CreateAsync(CreateHost("DoubleClick", "[REDACTED]"));
+        var channel = new FakeSshTerminalChannel("c59285321c39   redis:latest   Up");
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(new FakeSshSessionConnection(channel));
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var workspace = new WorkspaceViewModel(_service, factory);
+            var window = new WorkspaceWindow(workspace) { Width = 1200, Height = 800 };
+            void Click(Point point)
+            {
+                window.MouseDown(point, Avalonia.Input.MouseButton.Left);
+                window.MouseUp(point, Avalonia.Input.MouseButton.Left);
+            }
+
+            try
+            {
+                window.Show();
+                await WaitUntilAsync(() => workspace.HostLibrary.Hosts.Count == 1, "Host did not load.");
+                workspace.HostLibrary.ViewIndex = viewIndex;
+                Dispatcher.UIThread.RunJobs();
+                var name = window.GetVisualDescendants().OfType<TextBlock>()
+                    .First(text => text.IsEffectivelyVisible && text.Text == host.Name &&
+                                   text.DataContext is HostCardViewModel);
+                var target = name.TranslatePoint(new Point(5, name.Bounds.Height / 2), window)!.Value;
+                Click(target);
+                Assert.IsNull(workspace.SelectedSession);
+                Click(target);
+                await WaitUntilAsync(() => workspace.SelectedSession is SshSessionTabViewModel,
+                    "Double click did not open the SSH session.");
+                var pane = ((SshSessionTabViewModel)workspace.SelectedSession!).Panes[0];
+                await WaitUntilAsync(() => pane.Snapshot is { Rows.Length: > 0 } frame &&
+                    RowText(frame.Rows[0]).Contains("redis:latest"), "Terminal output did not load.");
+                var terminal = FindTerminalView(window);
+                foreach (var (column, expected) in new[] { (4, "c59285321c39"), (20, "redis:latest") })
+                {
+                    var point = terminal.TranslatePoint(terminal.CellBounds(column, 0, 1).Center, window)!.Value;
+                    Click(point);
+                    Click(point);
+                    Assert.AreEqual(expected, pane.GetSelectedText());
+                }
+            }
+            finally
+            {
+                window.Close();
+                await workspace.DisposeAsync();
+            }
+        });
+    }
+
+    [TestMethod]
     public async Task TerminalSelection_WorksInsideWorkspaceScrollArea()
     {
         var host = await _service.CreateAsync(CreateHost("Selection", "[REDACTED]"));

@@ -426,6 +426,13 @@ public partial class HostLibraryView : UserControl
         if (TableHit.Find<HostCardViewModel>(args.Source, HostCollection) is { } card)
         {
             library.InspectedHost = card;
+            if (args.ClickCount == 2 && args.Source is Visual source &&
+                source is not TKCode.Arc.Button && source.FindAncestorOfType<TKCode.Arc.Button>() is null &&
+                card.ConnectCommand.CanExecute(null))
+            {
+                args.Handled = true;
+                card.ConnectCommand.Execute(null);
+            }
         }
     }
 
