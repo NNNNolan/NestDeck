@@ -43,8 +43,19 @@ public partial class AiAssistantView : UserControl
         Chat.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.TypeBase)] = 11d;
         Chat.Resources[ArcDesignTokens.Key(ArcDesignTokenKind.TypeLG)] = 12d;
         Chat.Resources[TokenTextEditorTokens.Key(TokenTextEditorTokenKind.EditorLineHeight)] = 18d;
-        Chat.Resources[AiComposerTokens.Key(AiComposerTokenKind.InlineButtonGlyphSize)] = 14d;
+        Chat.Resources[AiComposerTokens.Key(AiComposerTokenKind.ButtonGlyphSize)] = 14d;
         Chat.Resources[CardTokens.Key(CardTokenKind.ContentPadding)] = new Thickness(10);
+        ApprovalMode.TemplateApplied += (_, args) =>
+        {
+            var popup = args.NameScope.Get<TKCode.Arc.Primitives.ArcPopup>("PART_Popup");
+            popup.Opened += (_, _) =>
+            {
+                if (popup.Surface is { } menu)
+                {
+                    menu.MinWidth = 144;
+                }
+            };
+        };
         ConfigureHistoryTable();
         DataContextChanged += OnDataContextChanged;
         PropertyChanged += OnAssistantViewPropertyChanged;
@@ -156,6 +167,15 @@ public partial class AiAssistantView : UserControl
         if (_sshActionTools.TryGetValue(e.Activity.Id, out var tool))
         {
             tool.Update(e.Activity);
+            return;
+        }
+
+        // Follow-up cards can arrive after the native reply has finished streaming.
+        if (e.Activity is { CanApprove: true, Status: AiSshActionActivityStatus.Pending } &&
+            Chat.CurrentConversation?.Turns.LastOrDefault()?.SelectedVersion?.Reply is { } reply &&
+            reply.Tools.OfType<AiSshActionToolItem>().Any(item => item.Activity.MessageId == e.Activity.MessageId))
+        {
+            AddSshActionTool(reply, e.Activity);
         }
     }
 

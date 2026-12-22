@@ -58,14 +58,17 @@ public sealed class AiSuggestionViewModel : LocalizedObservableObject
 public sealed class AiChatMessageViewModel : LocalizedObservableObject
 {
     private string _text;
+    private bool _isActionPlaceholder;
 
     internal AiChatMessageViewModel(
         AiRole role,
         string text,
         bool isStreaming = false,
         Guid? id = null,
-        DateTimeOffset? sentAt = null)
+        DateTimeOffset? sentAt = null,
+        bool isActionPlaceholder = false)
     {
+        _isActionPlaceholder = isActionPlaceholder;
         Id = id ?? Guid.NewGuid();
         Role = role;
         _text = text ?? throw new ArgumentNullException(nameof(text));
@@ -97,9 +100,10 @@ public sealed class AiChatMessageViewModel : LocalizedObservableObject
     internal void AppendText(string text)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        Text = string.IsNullOrWhiteSpace(Text)
+        Text = _isActionPlaceholder || string.IsNullOrWhiteSpace(Text)
             ? text
             : Text.TrimEnd() + "\n\n" + text.Trim();
+        _isActionPlaceholder = false;
     }
 
     protected override void RefreshLocalizedProperties()

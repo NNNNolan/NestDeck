@@ -654,6 +654,7 @@ public sealed partial class SshTerminalPaneViewModel
             ShellCommandPolicy.CleanOutput(
                 _terminal.Commands.ReadOutput(record, maximumOutputCharacters),
                 maximumOutputCharacters),
+            record.StartedAt.HasValue,
             record.State == CommandState.Abandoned);
     }
 
@@ -776,4 +777,5 @@ internal sealed record InlineTaskCommandResult(
     string CommandLine,
     int? ExitCode,
     string Output,
+    bool Started,
     bool Abandoned);

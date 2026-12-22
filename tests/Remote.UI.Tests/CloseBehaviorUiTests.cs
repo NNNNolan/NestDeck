@@ -14,6 +14,7 @@ using Remote.UI.Platform;
 using Remote.UI.Resources;
 using Remote.UI.ViewModels.Settings;
 using Remote.UI.ViewModels.Workspace;
+using Remote.UI.Views.Settings;
 using Remote.UI.Views.Workspace;
 using Arc = TKCode.Arc;
 
@@ -101,6 +102,27 @@ public sealed class CloseBehaviorUiTests
             await WaitUntilAsync(
                 () => closed && childClosed,
                 "The workspace or its restored child did not exit.");
+        });
+    }
+
+    [TestMethod]
+    public async Task Exit_WithUpdateButtonsBound_DisposesApplicationServicesBeforeClosing()
+    {
+        await RunWorkspaceAsync(async (window, workspace) =>
+        {
+            window.Show();
+            workspace.ShowSettingsCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            var settings = window.GetVisualDescendants().OfType<SettingsView>().Single();
+            settings.FindControl<Arc.SettingsPage>("SettingsPageHost")!
+                .Select(settings.FindControl<Arc.SettingsSection>("AboutSection")!);
+            await WaitUntilAsync(() => settings.FindControl<Arc.Button>("AboutCheckUpdatesButton")!.IsEffectivelyVisible,
+                "Update commands were not attached.");
+
+            window.CloseForApplicationExit();
+            await WaitUntilAsync(() => workspace.HasCloseError || !window.IsVisible, "Exit did not finish.");
+            Assert.IsFalse(workspace.HasCloseError, workspace.CloseError);
+            Assert.IsFalse(workspace.Appearance!.Updates.CanCheckUpdates);
         });
     }
 
@@ -270,6 +292,11 @@ public sealed class CloseBehaviorUiTests
                 appearance.ApplySaved();
                 var window =
                     provider.GetRequiredService<WorkspaceWindow>();
+                window.ApplicationServicesDisposer = async () =>
+                {
+                    await provider.DisposeAsync();
+                    return true;
+                };
                 var viewModel =
                     provider.GetRequiredService<WorkspaceViewModel>();
                 var closed = false;

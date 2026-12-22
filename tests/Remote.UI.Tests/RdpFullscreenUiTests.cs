@@ -123,9 +123,7 @@ public sealed class RdpFullscreenUiTests
                 Assert.IsTrue(FindNamed<Border>(
                     window,
                     "NavigationRail").Bounds.Width <= 0.5);
-                Assert.IsTrue(FindNamed<Border>(
-                    window,
-                    "AssistantDock").Bounds.Width <= 0.5);
+                Assert.AreEqual(1, FindNamed<Arc.ResizablePanels>(window, "AssistantSplit").Panels.Count);
 
                 await WaitForToolbarHiddenAsync(window);
                 await RevealToolbarAsync(window);
@@ -294,10 +292,9 @@ public sealed class RdpFullscreenUiTests
                     "The RDP frame did not render before fullscreen minimize.");
                 Dispatcher.UIThread.RunJobs();
                 var viewport = FindVisibleViewport(window);
-                var assistantDock = FindNamed<Border>(
-                    window,
-                    "AssistantDock");
                 workspace.ToggleAssistantCommand.Execute(null);
+                Dispatcher.UIThread.RunJobs();
+                var assistantDock = FindNamed<Border>(window, "AssistantDock");
                 await WaitUntilAsync(
                     () => workspace.IsAssistantOpen &&
                           assistantDock.IsEffectivelyVisible &&

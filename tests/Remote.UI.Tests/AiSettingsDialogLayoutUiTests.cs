@@ -597,6 +597,7 @@ public sealed class AiSettingsDialogLayoutUiTests
             window,
             "NavAiButton");
         aiNavigation.Command!.Execute(null);
+        window.UpdateLayout();
         await WaitUntilAsync(
             () =>
                 workspace.IsAssistantOpen &&

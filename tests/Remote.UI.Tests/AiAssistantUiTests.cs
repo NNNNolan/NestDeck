@@ -63,6 +63,42 @@ public sealed class AiAssistantUiTests
         }
     }
 
+    [TestMethod]
+    public Task AssistantDock_DragAndReopenKeepsWidth()
+    {
+        return UiTestRunner.RunAsync(async () =>
+        {
+            Palette.Apply(false);
+            await using var context = CreateWorkspace();
+            var window = context.Window;
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var content = FindNamed<Grid>(window, "WorkspaceContent");
+            var width = content.Bounds.Width;
+            await context.ViewModel.ToggleAssistantCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+            var dock = FindNamed<Border>(window, "AssistantDock");
+            await WaitUntilAsync(() => dock.Bounds.Width > 0, "Assistant did not open.");
+            var initial = dock.Bounds.Width;
+            foreach (var delta in new[] { -80, 40 })
+            {
+                var expected = dock.Bounds.Width - delta;
+                var start = dock.TranslatePoint(new Point(0, dock.Bounds.Height / 2), window)!.Value;
+                var end = start + new Vector(delta, 0);
+                window.MouseDown(start, MouseButton.Left);
+                window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+                window.MouseUp(end, MouseButton.Left);
+                await WaitUntilAsync(() => Math.Abs(dock.Bounds.Width - expected) <= 1, "Drag failed.");
+            }
+
+            await context.ViewModel.ToggleAssistantCommand.ExecuteAsync(null);
+            await WaitUntilAsync(() => content.Bounds.Width == width, "Workspace did not expand.");
+            await context.ViewModel.ToggleAssistantCommand.ExecuteAsync(null);
+            await WaitUntilAsync(() => Math.Abs(width - content.Bounds.Width - initial - 41) <= 1,
+                "Reopening lost the resized width.");
+        });
+    }
+
     [DataTestMethod]
     [DataRow(false, "light")]
     [DataRow(true, "dark")]
@@ -125,6 +161,7 @@ public sealed class AiAssistantUiTests
                 context.ViewModel.IsHostLibraryVisible;
             var selectedTab = context.ViewModel.SelectedTab;
             aiButton.Command!.Execute(null);
+            context.Window.UpdateLayout();
             await WaitUntilAsync(
                 () => context.ViewModel.IsAssistantOpen &&
                       context.AssistantView.IsEffectivelyVisible,
@@ -205,7 +242,7 @@ public sealed class AiAssistantUiTests
                 CreateSeededHistory());
             context.Window.Show();
             Dispatcher.UIThread.RunJobs();
-            context.ViewModel.ToggleAssistantCommand.Execute(null);
+            context.OpenAssistant();
             await WaitUntilAsync(
                 () => context.ViewModel.IsAssistantOpen &&
                       context.ViewModel.Assistant.Conversations.Count == 24,
@@ -249,9 +286,9 @@ public sealed class AiAssistantUiTests
             Assert.AreEqual(
                 24,
                 table.ItemsSource?.Cast<object>().Count());
-            Assert.IsTrue(
-                table.Bounds.Width > ArcTableCompactBreakpoint + 8,
-                $"The history table was {table.Bounds.Width:F1}px wide.");
+            await WaitUntilAsync(
+                () => table.Bounds.Width > ArcTableCompactBreakpoint + 8,
+                "The history table did not reach its two-column layout.");
             var first = context.ViewModel.Assistant.Conversations[0];
             var last = context.ViewModel.Assistant.Conversations[^1];
             AssertHistoryRowLayout(table, first);
@@ -377,7 +414,7 @@ public sealed class AiAssistantUiTests
             await using var context = CreateWorkspace(chatService: chat);
             context.Window.Show();
             Dispatcher.UIThread.RunJobs();
-            context.ViewModel.ToggleAssistantCommand.Execute(null);
+            context.OpenAssistant();
             await WaitUntilAsync(
                 () => context.ViewModel.IsAssistantOpen,
                 "The assistant dock did not open.");
@@ -454,7 +491,7 @@ public sealed class AiAssistantUiTests
             await using var context = CreateWorkspace(chatService: chat);
             context.Window.Show();
             Dispatcher.UIThread.RunJobs();
-            context.ViewModel.ToggleAssistantCommand.Execute(null);
+            context.OpenAssistant();
             await WaitUntilAsync(
                 () => context.ViewModel.IsAssistantOpen,
                 "The assistant dock did not open.");
@@ -504,7 +541,7 @@ public sealed class AiAssistantUiTests
             var chat = new UiChatService();
             await using var context = CreateWorkspace(chatService: chat);
             context.Window.Show();
-            context.ViewModel.ToggleAssistantCommand.Execute(null);
+            context.OpenAssistant();
             await WaitUntilAsync(
                 () => context.ViewModel.Assistant.ModelName == chat.Settings.Model,
                 "The assistant did not load its model setting.");
@@ -571,7 +608,7 @@ public sealed class AiAssistantUiTests
             };
             await using var context = CreateWorkspace(chatService: chat);
             context.Window.Show();
-            context.ViewModel.ToggleAssistantCommand.Execute(null);
+            context.OpenAssistant();
             await WaitUntilAsync(
                 () => context.ViewModel.Assistant.ModelName == chat.Settings.Model,
                 "The assistant did not load its model setting.");
@@ -641,7 +678,7 @@ public sealed class AiAssistantUiTests
             var chat = new UiChatService { PrepareText = _ => "[user1] safe" };
             await using var context = CreateWorkspace(chatService: chat);
             context.Window.Show();
-            context.ViewModel.ToggleAssistantCommand.Execute(null);
+            context.OpenAssistant();
             await WaitUntilAsync(
                 () => context.ViewModel.Assistant.CanEditDraft &&
                       context.ViewModel.Assistant.ModelName == chat.Settings.Model,
@@ -678,7 +715,7 @@ public sealed class AiAssistantUiTests
             await using var context = CreateWorkspace(CreateSeededHistory());
             context.Window.Show();
             Dispatcher.UIThread.RunJobs();
-            context.ViewModel.ToggleAssistantCommand.Execute(null);
+            context.OpenAssistant();
             await WaitUntilAsync(
                 () => context.ViewModel.IsAssistantOpen &&
                       context.ViewModel.Assistant.Conversations.Count == 24,
@@ -766,6 +803,7 @@ public sealed class AiAssistantUiTests
             workspace.SelectedTab = session;
             await session.ConnectAsync();
             await workspace.ToggleAssistantCommand.ExecuteAsync(null);
+            context.Window.UpdateLayout();
             var chat = FindNamed<Arc.AiChat>(context.AssistantView, "Chat");
             await WaitUntilAsync(() => chat.GetVisualDescendants().OfType<Arc.AiComposer>()
                 .Any(control => control.IsEffectivelyVisible), "The RDP chat composer did not render.");
@@ -1162,6 +1200,12 @@ public sealed class AiAssistantUiTests
         public WorkspaceViewModel ViewModel { get; }
 
         public WorkspaceWindow Window { get; }
+
+        public void OpenAssistant()
+        {
+            ViewModel.ToggleAssistantCommand.Execute(null);
+            Window.UpdateLayout();
+        }
 
         public AiAssistantView AssistantView =>
             FindNamed<AiAssistantView>(Window, "AssistantPanel");

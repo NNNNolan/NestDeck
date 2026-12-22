@@ -392,7 +392,6 @@
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="56" />
       <ColumnDefinition Width="*" />
-      <ColumnDefinition Width="Auto" />
     </Grid.ColumnDefinitions>
 
     <Border x:Name="NavigationRail"
@@ -499,57 +498,55 @@
       </Grid>
     </Border>
 
-    <Grid x:Name="WorkspaceContent"
-          Grid.Column="1"
-          Background="{DynamicResource Workspace}">
-      <Grid.RowDefinitions>
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="*" />
-      </Grid.RowDefinitions>
-      <Border IsVisible="{Binding HasEventLogWriteFailure}">
-        <arc:Alert Margin="26,10,26,0"
-                   Tone="Warning"
-                   Title="{res:Loc Key=EventLogWriteUnavailable}"
-                   Content="{res:Loc Key=EventLogWriteUnavailableDescription}"
-                   IsDismissible="True"
-                   IsOpen="{Binding HasEventLogWriteFailure, Mode=TwoWay}"
-                   AutomationProperties.Name="{res:Loc Key=EventLogWriteUnavailable}" />
-      </Border>
-      <Grid Grid.Row="1">
-        <Grid IsVisible="{Binding IsHostLibraryVisible}">
-          <hosts:HostLibraryView DataContext="{Binding HostLibrary}" />
+    <arc:ResizablePanels x:Name="AssistantSplit" Grid.Column="1" Label="{res:Loc Key=AssistantTitle}">
+      <arc:ResizablePanel MinSize="420">
+        <Grid x:Name="WorkspaceContent"
+              Background="{DynamicResource Workspace}">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+          </Grid.RowDefinitions>
+          <Border IsVisible="{Binding HasEventLogWriteFailure}">
+            <arc:Alert Margin="26,10,26,0"
+                       Tone="Warning"
+                       Title="{res:Loc Key=EventLogWriteUnavailable}"
+                       Content="{res:Loc Key=EventLogWriteUnavailableDescription}"
+                       IsDismissible="True"
+                       IsOpen="{Binding HasEventLogWriteFailure, Mode=TwoWay}"
+                       AutomationProperties.Name="{res:Loc Key=EventLogWriteUnavailable}" />
+          </Border>
+          <Grid Grid.Row="1">
+            <Grid IsVisible="{Binding IsHostLibraryVisible}">
+              <hosts:HostLibraryView DataContext="{Binding HostLibrary}" />
+            </Grid>
+            <Grid IsVisible="{Binding IsSshSessionVisible}">
+              <sessions:SshSessionView DataContext="{Binding SelectedSession}" />
+            </Grid>
+            <Grid IsVisible="{Binding IsRdpSessionVisible}">
+              <sessions:RdpSessionView x:Name="RdpSessionHost"
+                                       DataContext="{Binding SelectedRdpSession}" />
+            </Grid>
+            <Grid IsVisible="{Binding IsTerminalSessionVisible}">
+              <Border x:Name="TerminalSessionHost" DataContext="{Binding SelectedTerminalSession}" />
+            </Grid>
+            <Grid IsVisible="{Binding IsVncSessionVisible}">
+              <Border x:Name="VncSessionHost" DataContext="{Binding SelectedVncSession}" />
+            </Grid>
+            <Border x:Name="ToolsHost" IsVisible="{Binding IsToolsVisible}" />
+            <Border x:Name="SftpHost" IsVisible="{Binding IsSftpVisible}" />
+            <Border x:Name="LogsHost" IsVisible="{Binding IsLogsVisible}" />
+            <Border x:Name="SettingsHost" IsVisible="{Binding IsSettingsVisible}" />
+            <sessions:SshConnectionInteractionView
+                DataContext="{Binding TransferInteraction}" />
+          </Grid>
         </Grid>
-        <Grid IsVisible="{Binding IsSshSessionVisible}">
-          <sessions:SshSessionView DataContext="{Binding SelectedSession}" />
-        </Grid>
-        <Grid IsVisible="{Binding IsRdpSessionVisible}">
-          <sessions:RdpSessionView x:Name="RdpSessionHost"
-                                   DataContext="{Binding SelectedRdpSession}" />
-        </Grid>
-        <Grid IsVisible="{Binding IsTerminalSessionVisible}">
-          <Border x:Name="TerminalSessionHost" DataContext="{Binding SelectedTerminalSession}" />
-        </Grid>
-        <Grid IsVisible="{Binding IsVncSessionVisible}">
-          <Border x:Name="VncSessionHost" DataContext="{Binding SelectedVncSession}" />
-        </Grid>
-        <Border x:Name="ToolsHost" IsVisible="{Binding IsToolsVisible}" />
-        <Border x:Name="SftpHost" IsVisible="{Binding IsSftpVisible}" />
-        <Border x:Name="LogsHost" IsVisible="{Binding IsLogsVisible}" />
-        <Border x:Name="SettingsHost" IsVisible="{Binding IsSettingsVisible}" />
-        <sessions:SshConnectionInteractionView
-            DataContext="{Binding TransferInteraction}" />
-      </Grid>
-    </Grid>
+      </arc:ResizablePanel>
+      <arc:ResizablePanel x:Name="AssistantPane" MinSize="272" Label="{res:Loc Key=AssistantTitle}">
+        <Border x:Name="AssistantDock" ClipToBounds="True" Background="{DynamicResource Surface}" />
+      </arc:ResizablePanel>
+    </arc:ResizablePanels>
 
-    <Border x:Name="AssistantDock"
-            Grid.Column="2"
-            IsVisible="{Binding IsAssistantOpen}"
-            ClipToBounds="True"
-            BorderBrush="{DynamicResource Line}"
-            BorderThickness="1,0,0,0"
-            Background="{DynamicResource Surface}" />
-
-    <Border Grid.Row="1" Grid.ColumnSpan="3" Height="28" Background="{DynamicResource SurfaceSubtle}"
+    <Border Grid.Row="1" Grid.ColumnSpan="2" Height="28" Background="{DynamicResource SurfaceSubtle}"
             IsVisible="{Binding !IsSessionVisible}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="12,0">
       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="9" VerticalAlignment="Center">
         <Grid.Styles>
@@ -575,10 +572,10 @@
         </StackPanel>
       </Grid>
     </Border>
-    <Border x:Name="ToolScrim" Grid.ColumnSpan="3" Grid.RowSpan="2" Background="{DynamicResource HostVeil}"
+    <Border x:Name="ToolScrim" Grid.ColumnSpan="2" Grid.RowSpan="2" Background="{DynamicResource HostVeil}"
             IsVisible="False" ZIndex="8" PointerPressed="OnToolScrimPressed" />
     <Grid x:Name="RdpFullscreenOverlay"
-          Grid.ColumnSpan="3"
+          Grid.ColumnSpan="2"
           IsVisible="False"
           Panel.ZIndex="10">
       <Border x:Name="RdpFullscreenRevealZone"
@@ -717,7 +714,7 @@
     </arc:Dialog>
 
     <arc:Dialog x:Name="AiSettingsDialog"
-                Grid.ColumnSpan="3"
+                Grid.ColumnSpan="2"
                 Title="{res:Loc Key=SettingsTitle}"
                 Background="{DynamicResource Surface}"
                 BackdropBlur="0"

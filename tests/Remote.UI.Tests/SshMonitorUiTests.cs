@@ -134,7 +134,7 @@ public sealed class SshMonitorUiTests
                 Assert.IsTrue(assistant.HasSshActionResult);
                 Assert.IsFalse(assistant.CanUseSshActionResult);
                 Assert.AreEqual(1, transport.TextRequestCount);
-                Assert.IsFalse(transport.TextRequests[0].Options.Profile.Tools);
+                Assert.IsTrue(transport.TextRequests[0].Options.Profile.Tools);
                 StringAssert.Contains(
                     transport.TextRequests[0].Messages[^1].Content,
                     "Check server status");
@@ -176,7 +176,7 @@ public sealed class SshMonitorUiTests
                 Assert.AreEqual(failedAnalysisText, failedAnalysisAnswer.Text);
                 Assert.AreEqual(string.Empty, assistant.Draft);
                 Assert.AreEqual(2, transport.TextRequestCount);
-                Assert.IsFalse(
+                Assert.IsTrue(
                     transport.TextRequests[1].Options.Profile.Tools);
 
                 transport.TextException = null;
@@ -321,6 +321,9 @@ public sealed class SshMonitorUiTests
                 Assert.AreEqual(1, remote.ListedPaths.Count(path => path == selected.Path));
                 Assert.IsTrue(assistant.CanUseSshActionResult);
                 StringAssert.Contains(assistant.SshActionResultText!, privateFile);
+                var listing = transport.TextRequests.Single().Messages[^1].Content;
+                Assert.DoesNotContain(privateFile, listing);
+                StringAssert.Contains(listing, "REMOTE_");
 
                 transport.Kind = AiSshActionKind.CreateDirectory;
                 transport.Name = "child";
@@ -541,6 +544,7 @@ public sealed class SshMonitorUiTests
                 Assert.AreEqual(3, connection.ListCount);
                 Assert.IsTrue(assistant.SshActionResultText!.Contains(
                     Strings.Get("AssistantSshActionSucceeded"), StringComparison.Ordinal));
+                StringAssert.Contains(transport.TextRequests.Single().Messages[^1].Content, "Succeeded");
 
                 async Task<AiSshActionCard> ProposeAsync()
                 {
@@ -668,7 +672,7 @@ public sealed class SshMonitorUiTests
                     connection.Calls[0]);
                 Assert.AreEqual(1, transport.TextRequestCount);
                 var analysis = transport.TextRequests.Single();
-                StringAssert.Contains(analysis.SystemPrompt, "already completed the approved SSH action");
+                Assert.IsTrue(analysis.Options.Profile.Tools);
                 StringAssert.Contains(analysis.Messages[^1].Content, "docker stats --no-stream");
                 StringAssert.Contains(analysis.Messages[^1].Content, "worker 612 MiB");
                 Assert.IsFalse(assistant.CanUseSshActionResult);
@@ -711,6 +715,49 @@ public sealed class SshMonitorUiTests
                     "Changing the Shell directory did not expire the proposal.");
                 Assert.AreEqual(3, connection.Calls.Count);
                 Assert.AreEqual(AiSshActionActivityStatus.Expired, directoryActivity?.Status);
+
+                var inspect = await ProposeAsync();
+                transport.ProposeNextStep = true;
+                transport.Command = "docker ps";
+                await assistant.ApproveSshActionCommand.ExecuteAsync(inspect);
+                Assert.AreEqual(4, connection.Calls.Count);
+                Assert.AreEqual("docker ps", assistant.PendingSshAction?.Command);
+                await assistant.ApproveSshActionCommand.ExecuteAsync(assistant.PendingSshAction);
+                Assert.AreEqual(5, connection.Calls.Count);
+                Assert.AreEqual("docker ps", connection.Calls[^1].Command);
+                var results = transport.TextRequests[^1].Messages[^1].Content;
+                StringAssert.Contains(results, "docker ps");
+                StringAssert.Contains(results, "docker stats --no-stream --all");
+                Assert.IsFalse(assistant.HasPendingSshAction);
+
+                assistant.NewConversationCommand.Execute(null);
+                transport.ReviewAnswer = "LOW_RISK";
+                var prompted = false;
+                assistant.SshActionActivityChanged += (_, args) => prompted |= args.Activity.CanApprove;
+                foreach (var mode in new[] { SshApprovalMode.Auto, SshApprovalMode.FullControl })
+                {
+                    assistant.Approval = mode;
+                    var before = connection.Calls.Count;
+                    assistant.Draft = "List containers";
+                    await assistant.SubmitDraftCommand.ExecuteAsync(null);
+                    Assert.AreEqual(before + 1, connection.Calls.Count);
+                    Assert.AreEqual("docker ps", connection.Calls[^1].Command);
+                    Assert.IsFalse(assistant.HasPendingSshAction);
+                    Assert.IsFalse(prompted);
+                }
+                Assert.AreEqual(1, transport.Reviews.Count);
+                StringAssert.Contains(transport.Reviews.Single().Messages.Single().Content, "docker ps");
+                assistant.Approval = SshApprovalMode.Auto;
+                foreach (var verdict in new[] { "ASK_USER", "LOW_RISK or ASK_USER", string.Empty })
+                {
+                    transport.ReviewAnswer = verdict;
+                    var pending = await ProposeAsync();
+                    Assert.AreEqual(7, connection.Calls.Count);
+                    Assert.IsFalse(activity!.CanRememberApproval);
+                    await assistant.RejectSshActionCommand.ExecuteAsync(pending);
+                }
+                assistant.NewConversationCommand.Execute(null);
+                Assert.AreEqual(SshApprovalMode.Ask, assistant.Approval);
 
                 async Task<AiSshActionCard> ProposeAsync()
                 {
@@ -1015,9 +1062,8 @@ public sealed class SshMonitorUiTests
                     new SshActionEventLog());
                 using var key = SecretMaterial.FromString("loopback-test-only-api-key");
                 await settings.SaveAsync(
-                    "https://api.example.test/v1",
-                    "fixed-test-model",
-                    AiProtocol.OpenAiChatCompletions,
+                    new AiSettingsEdit("https://api.example.test/v1", "fixed-test-model",
+                        AiProtocol.OpenAiChatCompletions, maxToolsPerReply: 2),
                     AiKeyChange.Replace,
                     key);
 
@@ -1073,8 +1119,15 @@ public sealed class SshMonitorUiTests
                     Dispatcher.UIThread.RunJobs();
                     var send = FindNamed<Control>(composer, Arc.AiComposer.SendPart);
                     var input = FindNamed<Border>(composer, Arc.AiComposer.SurfacePart);
-                    Assert.AreEqual(54, input.Bounds.Height, 1);
-                    Assert.AreEqual(7, send.TranslatePoint(default, composer)!.Value.X - input.Bounds.Right, 1);
+                    Assert.AreEqual(Arc.AiComposerLayout.Full, composer.Layout);
+                    var sendPoint = send.TranslatePoint(default, input)!.Value;
+                    Assert.IsTrue(sendPoint.Y >= 30 && sendPoint.X + send.Bounds.Width <= input.Bounds.Width);
+                    var mode = FindNamed<Arc.Select>(window, "ApprovalMode");
+                    var modePoint = mode.TranslatePoint(default, input)!.Value;
+                    Assert.IsTrue(mode.Bounds.Width <= 86, $"Approval selector width was {mode.Bounds.Width}.");
+                    Assert.IsTrue(mode.IsEffectivelyVisible && modePoint.X >= 0 && modePoint.X + mode.Bounds.Width < sendPoint.X);
+                    Assert.IsTrue(Math.Abs(modePoint.Y - sendPoint.Y) <= 5 && modePoint.Y + mode.Bounds.Height <= input.Bounds.Height);
+                    Assert.AreEqual(SshApprovalMode.Ask, mode.SelectedValue);
                     ClickButton(window, send);
                     await WaitUntilAsync(
                         () => !chat.IsBusy &&
@@ -1225,7 +1278,7 @@ public sealed class SshMonitorUiTests
                     Assert.IsFalse(workspace.Assistant.CanUseSshActionResult);
                     Assert.AreEqual(string.Empty, workspace.Assistant.Draft);
                     Assert.AreEqual(1, transport.TextRequestCount);
-                    Assert.IsFalse(
+                    Assert.IsTrue(
                         transport.TextRequests[^1].Options.Profile.Tools);
                     Assert.IsFalse(
                         chat.GetVisualDescendants()
@@ -1301,7 +1354,7 @@ public sealed class SshMonitorUiTests
                         turnCountBeforeFailure,
                         chat.CurrentConversation.Turns.Count);
                     Assert.AreEqual(2, transport.TextRequestCount);
-                    Assert.IsFalse(
+                    Assert.IsTrue(
                         transport.TextRequests[^1].Options.Profile.Tools);
                     Assert.IsFalse(
                         chat.GetVisualDescendants()
@@ -1336,6 +1389,60 @@ public sealed class SshMonitorUiTests
                     Assert.AreEqual(
                         SampleActions.Length * 2,
                         connection.Commands.Count);
+
+                    chat.Send("Compare two server samples", []);
+                    await WaitUntilAsync(() => !chat.IsBusy && workspace.Assistant.HasPendingSshAction,
+                        "No first sample approval.");
+                    var comparison = chat.CurrentConversation!.Turns.Last().SelectedVersion!.Reply;
+                    transport.ProposeNextStep = true;
+                    var firstCard = workspace.Assistant.PendingSshAction!;
+                    await workspace.Assistant.AllowSshActionSessionCommand.ExecuteAsync(firstCard);
+                    await WaitUntilAsync(() => comparison.Tools.Count == 2 && workspace.Assistant.HasPendingSshAction,
+                        "The next approval did not appear on the original reply.");
+                    Assert.AreEqual(SampleActions.Length * 3, connection.Commands.Count);
+                    var next = (AiSshActionToolItem)comparison.Tools[1];
+                    Assert.IsTrue(next.IsPending);
+                    Assert.AreNotEqual(firstCard.ActivityId, next.Activity.Id);
+                    await WaitUntilAsync(() => chat.GetVisualDescendants().OfType<Arc.Button>().Any(button =>
+                            button.IsEffectivelyVisible && ReferenceEquals(button.Command, next.ApproveOnceCommand)),
+                        "The second approval button did not render.");
+                    transport.TextAnswer = "Two samples received";
+                    await next.ApproveOnceCommand.ExecuteAsync(null);
+                    Assert.AreEqual(SampleActions.Length * 4, connection.Commands.Count);
+                    Assert.IsFalse(workspace.Assistant.HasPendingSshAction);
+                    Assert.AreEqual(4, transport.TextRequestCount);
+                    Assert.IsTrue(transport.TextRequests[^2].Options.Profile.Tools);
+                    Assert.IsFalse(transport.TextRequests[^1].Options.Profile.Tools);
+                    var latest = transport.TextRequests[^1].Messages[^1].Content;
+                    StringAssert.Contains(latest, "Compare two server samples");
+                    Assert.AreEqual(2, latest.Split("Succeeded", StringSplitOptions.None).Length - 1);
+                    await WaitUntilAsync(() => comparison.Text.Contains("Two samples received", StringComparison.Ordinal),
+                        "Final answer did not appear in the original reply.");
+
+                    workspace.Assistant.NewConversationCommand.Execute(null);
+                    await WaitUntilAsync(() => TryGetHittableButtonPoint(window, mode, out _),
+                        "The approval selector was not ready after changing conversations.");
+                    ClickButton(window, mode);
+                    Assert.IsTrue(mode.IsOpen);
+                    var options = window.GetVisualDescendants().OfType<Control>()
+                        .Single(control => control.GetType().Name == "SelectOptionView" && control.IsEffectivelyVisible);
+                    await WaitUntilAsync(() => options.Bounds.Width >= 120, "Approval menu too narrow");
+                    SaveWindowSnapshot(window, GetSnapshotDirectory(), "ssh-assistant-approval-open");
+                    var middle = options.TranslatePoint(new Point(options.Bounds.Width / 2, options.Bounds.Height / 2), window)!.Value;
+                    window.MouseDown(middle, MouseButton.Left);
+                    window.MouseUp(middle, MouseButton.Left);
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.IsFalse(mode.IsOpen);
+                    Assert.AreEqual(SshApprovalMode.Auto, workspace.Assistant.Approval);
+                    transport.TextAnswer = "Automatic sample received";
+                    chat.Send("Sample server status", []);
+                    await WaitUntilAsync(() => !chat.IsBusy && connection.Commands.Count == SampleActions.Length * 5 &&
+                        chat.CurrentConversation!.Turns.Last().SelectedVersion!.Reply.Text.Contains(transport.TextAnswer, StringComparison.Ordinal),
+                        "The automatic status query did not return its analysis.");
+                    Assert.IsFalse(workspace.Assistant.HasPendingSshAction);
+                    Assert.AreEqual(transport.TextAnswer, workspace.Assistant.Messages[^1].Text);
+                    workspace.Assistant.NewConversationCommand.Execute(null);
+                    Assert.AreEqual(SshApprovalMode.Ask, mode.SelectedValue);
                 }
                 finally
                 {
@@ -3542,11 +3649,17 @@ public sealed class SshMonitorUiTests
 
         public bool RejectTools { get; set; }
 
+        public bool ProposeNextStep { get; set; }
+
         public string? ProposedWorkingDirectory { get; set; }
 
         public bool RequiresWorkingDirectory { get; private set; }
 
         public Exception? TextException { get; set; }
+
+        public string ReviewAnswer { get; set; } = "ASK_USER";
+
+        public List<AiRequest> Reviews { get; } = [];
 
         public string TextAnswer { get; set; } = "Text answer";
 
@@ -3559,16 +3672,27 @@ public sealed class SshMonitorUiTests
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
         {
             Assert.IsTrue(request.SystemPrompt!.Contains("You have no tools", StringComparison.Ordinal));
-            _textRequests.Add(request);
-            Interlocked.Increment(ref _textRequestCount);
             await Task.CompletedTask;
             token.ThrowIfCancellationRequested();
+            if (request.SystemPrompt.Contains("LOW_RISK", StringComparison.Ordinal))
+            {
+                Reviews.Add(request);
+                yield return ReviewAnswer;
+                yield break;
+            }
+            yield return RecordAnswerRequest(request);
+        }
+
+        private string RecordAnswerRequest(AiRequest request)
+        {
+            _textRequests.Add(request);
+            Interlocked.Increment(ref _textRequestCount);
             if (TextException is { } exception)
             {
                 throw exception;
             }
 
-            yield return TextAnswer;
+            return TextAnswer;
         }
 
         public Task<AiSshChatTurn> CompleteSshTurnAsync(
@@ -3578,6 +3702,17 @@ public sealed class SshMonitorUiTests
             if (RejectTools)
             {
                 throw new AiServiceException(AiErrorCategory.ToolsUnsupported, "Test model rejects tools");
+            }
+
+            if (request.Messages[^1].Content.Contains("Approved result:", StringComparison.Ordinal))
+            {
+                var answer = RecordAnswerRequest(request);
+                if (!ProposeNextStep)
+                {
+                    return Task.FromResult(new AiSshChatTurn(answer, []));
+                }
+
+                ProposeNextStep = false;
             }
 
             var tool = tools.Single(tool => tool.Kind == Kind);

@@ -22,6 +22,7 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
     private readonly SshPromptPresentation _prompts = new();
     private FrameSnapshot? _shellFrame;
     private FrameSnapshot? _lastMainFrame;
+    private TaskCompletionSource? _parserReady;
     private string? _selectedShellText;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private SshPaneHandle? _handle;
@@ -466,6 +467,17 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
         _writeGate.Dispose();
     }
 
+    internal Task WaitForParserReadyAsync(CancellationToken cancellationToken)
+    {
+        if (_terminal.IsParserGround)
+        {
+            return Task.CompletedTask;
+        }
+
+        _parserReady ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+        return _parserReady.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+    }
+
     private void WriteOutput(ReadOnlySpan<byte> data)
     {
         if (Volatile.Read(ref _disposed) != 0)
@@ -484,6 +496,13 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
         }
 
         PublishFrame(force: promptChanged || capturedBoundary);
+
+        // A split control sequence can finish without changing any cells or publishing a frame.
+        if (_parserReady is { } ready && _terminal.IsParserGround)
+        {
+            _parserReady = null;
+            ready.TrySetResult();
+        }
     }
 
     private async Task ReadLoopAsync(
@@ -576,6 +595,8 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
 
     private void StopReads()
     {
+        _parserReady?.TrySetCanceled();
+        _parserReady = null;
         var cancellation = _readCancellation;
         _readCancellation = null;
         Interlocked.Increment(ref _readVersion);

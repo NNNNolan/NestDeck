@@ -70,7 +70,6 @@ public partial class AiAssistantView
 
         if (_composer is not null)
         {
-            _composer.TemplateApplied -= OnComposerTemplateApplied;
             _composer.PropertyChanged -= OnComposerPropertyChanged;
             _composer.SizeChanged -= OnComposerSizeChanged;
         }
@@ -78,12 +77,12 @@ public partial class AiAssistantView
         _composer = e.NameScope.Find<Arc.AiComposer>(Arc.AiChat.ComposerPart);
         if (_composer is not null)
         {
+            _composer.Layout = Arc.AiComposerLayout.Full;
             _composer.MinLines = 2;
-            _composer.MaxLines = 4;
+            _composer.MaxLines = 6;
             _composer.MaxFileSize = AiImageAttachment.MaximumBytes;
             _composer.LongPasteCharacters = 0;
             _composer.LongPasteLines = 0;
-            _composer.TemplateApplied += OnComposerTemplateApplied;
             _composer.PropertyChanged += OnComposerPropertyChanged;
             _composer.SizeChanged += OnComposerSizeChanged;
             RefreshComposer();
@@ -103,19 +102,6 @@ public partial class AiAssistantView
         if (property is not null && part.GetValue(property) is AvaloniaObject message)
         {
             label[!TextBlock.TextProperty] = message[!MessageTimeProperty];
-        }
-    }
-
-    private static void OnComposerTemplateApplied(object? sender, TemplateAppliedEventArgs args)
-    {
-        if (args.NameScope.Find<Control>(Arc.AiComposer.SendPart) is { } send)
-        {
-            send.Margin = new Thickness(8, 0, -38, 0);
-        }
-
-        if (args.NameScope.Find<TemplatedControl>(Arc.AiComposer.EditorPart) is { } editor)
-        {
-            editor.Padding = new Thickness(9, 8);
         }
     }
 

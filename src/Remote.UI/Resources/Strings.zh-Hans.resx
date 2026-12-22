@@ -40,6 +40,13 @@
   <data name="NavLogsUnavailable" xml:space="preserve"><value>当前版本暂不提供日志</value></data>
   <data name="NavSettingsUnavailable" xml:space="preserve"><value>当前版本暂不提供设置</value></data>
   <data name="AssistantTitle" xml:space="preserve"><value>AI 助手</value></data>
+  <data name="AssistantApprovalMode" xml:space="preserve"><value>操作审批</value></data>
+  <data name="AssistantApprovalAsk" xml:space="preserve"><value>请求审批</value></data>
+  <data name="AssistantApprovalAuto" xml:space="preserve"><value>帮我批准</value></data>
+  <data name="AssistantApprovalFull" xml:space="preserve"><value>完全控制</value></data>
+  <data name="AssistantApprovalAskTip" xml:space="preserve"><value>执行前请求审批</value></data>
+  <data name="AssistantApprovalAutoTip" xml:space="preserve"><value>由 AI 审查 SSH 命令，仅自动批准低风险命令和状态、目录查询</value></data>
+  <data name="AssistantApprovalFullTip" xml:space="preserve"><value>自动批准当前对话的所有 SSH 工具，包括执行命令</value></data>
   <data name="AssistantHistory" xml:space="preserve"><value>对话历史</value></data>
   <data name="AssistantNewConversation" xml:space="preserve"><value>新建对话</value></data>
   <data name="AssistantSettings" xml:space="preserve"><value>AI 设置</value></data>

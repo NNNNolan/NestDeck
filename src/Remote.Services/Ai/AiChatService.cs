@@ -147,6 +147,7 @@ internal enum AiTextPurpose
     Translation,
     SshInlineCompletion,
     SshActionResult,
+    SshCommandReview,
     InlineTask,
     Prediction,
 }
@@ -173,9 +174,12 @@ public sealed partial class AiChatService : IAiChatService
         or {"explanation":"answer to the user's request","command":null}.
         After a command runs, interpret lastOutput together with exitCode in light of
         the original request. Report concrete findings from that bounded output, including
-        relevant names, numbers and units. If it answers the request, return the answer
-        with command set to JSON null. If evidence is missing, explain what is missing;
-        do not repeat a command just to obtain the same result.
+        relevant names, numbers and units. If a step is still needed to fulfill the
+        request, propose the next command for the user to review. Do not repeat a command
+        just to obtain the same result. When the request is complete or requires user
+        input, explain the result or ask for the missing input with command set to null.
+        If resultUnknown is true, the shell returned without confirming completion.
+        Report the uncertainty and never assume success or retry a change automatically.
         The explanation is displayed locally and never sent to the shell. The command
         must be one bounded, foreground, non-interactive command that does not request
         a password, open an editor, start a background process, or switch hosts. Use
@@ -370,7 +374,7 @@ public sealed partial class AiChatService : IAiChatService
                 configuration,
                 conversationId,
                 text,
-                purpose == AiTextPurpose.Chat ? host?.Protocol : null,
+                purpose is AiTextPurpose.Chat or AiTextPurpose.SshActionResult ? host?.Protocol : null,
                 purpose)
             {
                 LocalText = redacted.Text,
@@ -726,6 +730,7 @@ public sealed partial class AiChatService : IAiChatService
                 AiTextPurpose.Translation => TranslationSystemPrompt,
                 AiTextPurpose.SshInlineCompletion => InlineCompletionSystemPrompt,
                 AiTextPurpose.SshActionResult => SshActionResultSystemPrompt,
+                AiTextPurpose.SshCommandReview => SshCommandReviewSystemPrompt,
                 AiTextPurpose.InlineTask => InlineTaskSystemPrompt,
                 AiTextPurpose.Prediction => PredictionSystemPrompt,
                 _ => DefaultSystemPrompt,

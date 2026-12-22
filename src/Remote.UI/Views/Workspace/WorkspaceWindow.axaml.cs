@@ -48,6 +48,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
     {
         Interval = TimeSpan.FromMilliseconds(650),
     };
+    private IReadOnlyList<double>? _assistantSizes;
     private RdpSessionTabViewModel? _rdpFullscreenSession;
     private WindowState _rdpFullscreenRestoreState = WindowState.Normal;
     private bool _focusRdpViewportAfterRestore;
@@ -102,6 +103,8 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         _keyboardGrab = keyboardGrab;
         _launcherHotkey = launcherHotkey;
         DataContext = viewModel;
+        AssistantSplit.Panels.Remove(AssistantPane);
+        UpdateAssistantDock();
         LoadVisiblePages();
         ClosingBehavior = WindowClosingBehavior.OwnerWindowOnly;
         Palette.AttachWindow(this, workspace: true);
@@ -300,7 +303,6 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         TitleBarActions.Measure(Size.Infinity);
         HostSidebarToggle.Measure(Size.Infinity);
         var windowWidth = Bounds.Width > 0 ? Bounds.Width : Width;
-        AssistantDock.Width = windowWidth <= 1280 ? 276 : 304;
         SessionTabs.MaxWidth = Math.Max(
             100,
             windowWidth - 216 - HostSidebarToggle.DesiredSize.Width - TitleBarActions.DesiredSize.Width);
@@ -677,7 +679,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         WorkspaceTitleBar.IsVisible = false;
         RdpSessionHost.SetFullscreen(true);
         WorkspaceRoot.ColumnDefinitions[0].MaxWidth = 0;
-        WorkspaceRoot.ColumnDefinitions[2].Width = new GridLength(0);
+        UpdateAssistantDock();
         WorkspaceContent.RowDefinitions[0].Height = new GridLength(0);
         AssistantDock.IsHitTestVisible = false;
         RdpFullscreenOverlay.IsVisible = true;
@@ -705,7 +707,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         WorkspaceTitleBar.IsVisible = true;
         RdpSessionHost.SetFullscreen(false);
         WorkspaceRoot.ColumnDefinitions[0].MaxWidth = double.PositiveInfinity;
-        WorkspaceRoot.ColumnDefinitions[2].Width = GridLength.Auto;
+        UpdateAssistantDock();
         WorkspaceContent.RowDefinitions[0].Height = GridLength.Auto;
         AssistantDock.IsHitTestVisible = true;
         if (WindowState != WindowState.Minimized)
@@ -1068,10 +1070,36 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         AssistantDock.Child = null;
     }
 
+    private void UpdateAssistantDock()
+    {
+        AssistantDock.IsVisible = _viewModel.IsAssistantOpen && _rdpFullscreenSession is null;
+        if (AssistantDock.IsVisible == AssistantSplit.Panels.Contains(AssistantPane))
+        {
+            return;
+        }
+
+        if (!AssistantDock.IsVisible)
+        {
+            _assistantSizes = AssistantSplit.Sizes?.ToArray();
+            AssistantSplit.Panels.Remove(AssistantPane);
+            return;
+        }
+
+        AssistantSplit.Panels.Add(AssistantPane);
+        var available = Math.Max(1, AssistantSplit.Bounds.Width - AssistantSplit.Gap);
+        var share = Math.Min(50, (available <= 1000 ? 275 : 320) * 100 / available);
+        AssistantSplit.Sizes = _assistantSizes ?? [100 - share, share];
+    }
+
     private void OnWorkspacePropertyChanged(
         object? sender,
         PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(WorkspaceViewModel.IsAssistantOpen))
+        {
+            UpdateAssistantDock();
+        }
+
         if (e.PropertyName is nameof(WorkspaceViewModel.IsToolsVisible) or
             nameof(WorkspaceViewModel.IsSftpVisible) or
             nameof(WorkspaceViewModel.IsTerminalSessionVisible) or

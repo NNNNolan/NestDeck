@@ -242,11 +242,8 @@ public partial class SshTerminalPaneView
         _inlineTaskPausedObservation = null;
         _inlineTaskCommandRecordId = null;
         _inlineTaskState = InlineTaskUiState.Planning;
-        if (!pane.TryWriteInlineTaskNote(request))
-        {
-            FailInlineTask("AiSshInlineTaskUnavailable");
-            return;
-        }
+        // A local transcript entry is optional when the shell is mid-escape or has no spare rows.
+        pane.TryWriteInlineTaskNote(request);
 
         await RequestInlineTaskStepAsync(pane, observation: null);
     }
@@ -284,21 +281,40 @@ public partial class SshTerminalPaneView
                 preview,
                 pane.Session.InlineHistory,
                 cancellation.Token);
+            var validPlan = TryParseInlineTaskPlan(response, out var plan);
+            if (validPlan && plan.Command is not null)
+            {
+                cancellation.Token.ThrowIfCancellationRequested();
+                await pane.WaitForParserReadyAsync(cancellation.Token);
+            }
+
             if (!IsInlineTaskRequestCurrent(pane, epoch, generation, cancellation))
             {
                 return;
             }
 
-            if (!TryParseInlineTaskPlan(response, out var plan))
+            if (promptRecordId is null || pane.GetInlineTaskCommandRecordId() != promptRecordId ||
+                !pane.CanCompleteInput || pane.HasSensitivePrompt())
             {
-                FailInlineTask("AiSshInlineTaskInvalidResponse");
+                FailInlineTask("AiSshInlineTaskUnavailable");
                 return;
             }
 
-            if (promptRecordId is null || pane.GetInlineTaskCommandRecordId() != promptRecordId ||
-                !pane.TryWriteInlineTaskNote(plan.Explanation))
+            if (!validPlan)
+            {
+                FailInlineTask("AiSshInlineTaskInvalidResponse");
+                var text = ShellCommandPolicy.CleanOutput(response, MaximumInlineTaskResponseLength);
+                if (text.Length > 0 && !pane.TryWriteInlineTaskNote(text))
+                {
+                    OpenInlineTaskInput(pane, text);
+                }
+                return;
+            }
+
+            if (!pane.TryWriteInlineTaskNote(plan.Explanation) && plan.Command is not null)
             {
                 FailInlineTask("AiSshInlineTaskUnavailable");
+                OpenInlineTaskInput(pane, plan.Explanation + "\n" + plan.Command);
                 return;
             }
 
@@ -326,6 +342,13 @@ public partial class SshTerminalPaneView
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
+        }
+        catch (TimeoutException)
+        {
+            if (IsInlineTaskRequestCurrent(pane, epoch, generation, cancellation))
+            {
+                FailInlineTask("AiSshInlineTaskUnavailable");
+            }
         }
         catch (AiServiceException exception)
         {
@@ -426,6 +449,18 @@ public partial class SshTerminalPaneView
             return false;
         }
 
+        response = response.Trim();
+        var newline = response.IndexOf('\n');
+        if (newline >= 3 && response.StartsWith("```", StringComparison.Ordinal) &&
+            response.EndsWith("```", StringComparison.Ordinal))
+        {
+            var language = response[3..newline].Trim();
+            if (language.Length == 0 || language.Equals("json", StringComparison.OrdinalIgnoreCase))
+            {
+                response = response[(newline + 1)..^3];
+            }
+        }
+
         try
         {
             using var document = JsonDocument.Parse(response);
@@ -434,7 +469,7 @@ public partial class SshTerminalPaneView
                 !root.TryGetProperty("explanation", out var explanationElement) ||
                 explanationElement.ValueKind != JsonValueKind.String ||
                 explanationElement.GetString() is not { } explanation ||
-                explanation.Length is 0 or > 4096 ||
+                explanation.Length == 0 ||
                 explanation.Any(static character =>
                     char.IsControl(character) && character is not ('\r' or '\n' or '\t')))
             {
@@ -485,24 +520,25 @@ public partial class SshTerminalPaneView
             MaximumInlineTaskOutputLength);
         if (result is null)
         {
-            if (!pane.HasInlineTaskCommandRecord(recordId))
+            // Filling the command invalidated the draft. A fresh input boundary without a
+            // completed record means the shell redrew the prompt without tracking execution.
+            if (pane.CanCompleteInput || !pane.HasInlineTaskCommandRecord(recordId))
             {
-                _inlineTaskCommandRecordId = null;
                 FailInlineTask("AiSshInlineTaskUnknownResult");
             }
 
             return;
         }
 
-        if (result.Abandoned)
+        // Some shells start a fresh primary prompt without reporting the previous exit status.
+        if (!pane.CanCompleteInput || pane.GetInlineTaskCommandRecordId() is not { } nextId || nextId == recordId)
         {
-            FailInlineTask("AiSshInlineTaskUnknownResult");
             return;
         }
 
-        // Bash can send command end, directory and input start in separate SSH packets.
-        if (!pane.CanCompleteInput)
+        if (result.Abandoned && !result.Started && result.Output.Length == 0)
         {
+            FailInlineTask("AiSshInlineTaskUnknownResult");
             return;
         }
 

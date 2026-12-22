@@ -290,10 +290,7 @@ public sealed class AiSshActionToolItem : Arc.AiChatTool
         HasCommand = CommandText.Length != 0;
         HasPurpose = PurposeText.Length != 0;
         HasResult = ResultText.Length != 0;
-        CanUseResult =
-            activity.CanUseResult &&
-            HasResult &&
-            !activity.UsesAutomaticAnalysis;
+        CanUseResult = activity.CanUseResult && HasResult;
         ApproveOnceCommand.NotifyCanExecuteChanged();
         AllowSessionCommand.NotifyCanExecuteChanged();
         RejectCommand.NotifyCanExecuteChanged();

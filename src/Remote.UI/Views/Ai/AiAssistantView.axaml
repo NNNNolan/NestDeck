@@ -85,14 +85,11 @@
       <Setter Property="BorderThickness" Value="0,1,0,0" />
     </Style>
     <Style Selector="arc|AiComposer /template/ Border#PART_Surface[IsVisible=True]">
-      <Setter Property="Margin" Value="0,0,37,0" />
-      <Setter Property="MinHeight" Value="54" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="CornerRadius" Value="12" />
       <Setter Property="Background" Value="{DynamicResource Surface}" />
     </Style>
     <Style Selector="arc|AiComposer /template/ :is(TemplatedControl)#PART_Editor[IsVisible=True]">
-      <Setter Property="FontSize" Value="{DynamicResource UiFontSize11}" />
+      <Setter Property="FontSize" Value="{DynamicResource UiFontSize12}" />
     </Style>
     <Style Selector="arc|AiComposer /template/ :is(TemplatedControl)#PART_Send[IsVisible=True]">
       <Setter Property="Width" Value="30" />
@@ -101,6 +98,9 @@
     <Style Selector=":is(TemplatedControl)#PART_Send /template/ Border#PART_Frame[IsVisible=True]">
       <Setter Property="CornerRadius" Value="7" />
       <Setter Property="Background" Value="{DynamicResource Ink}" />
+    </Style>
+    <Style Selector="arc|Select#ApprovalMode /template/ arc|ArcGlyph#PART_Chevron[IsVisible=True]">
+      <Setter Property="Margin" Value="2,0,0,0" />
     </Style>
     <Style Selector="arc|Button.approval">
       <Setter Property="FontSize" Value="{DynamicResource UiFontSize11}" />
@@ -317,7 +317,7 @@
                   <arc:Button Classes="approval" Content="{res:Loc Key=AssistantSshReject}"
                               Command="{Binding RejectCommand}" Variant="Secondary" Size="Small" />
                   <arc:Button Classes="approval" Content="{res:Loc Key=AssistantSshAllowSession}"
-                              Command="{Binding AllowSessionCommand}" Variant="Secondary" Size="Small" />
+                              IsVisible="{Binding Activity.CanRememberApproval}" Command="{Binding AllowSessionCommand}" Variant="Secondary" Size="Small" />
                   <arc:Button Classes="approval" Content="{res:Loc Key=AssistantSshApproveOnce}"
                               Command="{Binding ApproveOnceCommand}" Variant="Primary" Size="Small" />
                 </WrapPanel>
@@ -404,6 +404,16 @@
         </DataTemplate>
       </ItemsControl.ItemTemplate>
     </ItemsControl>
+
+    <arc:Select x:Name="ApprovalMode" Grid.Row="2" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                Margin="19,0,0,19" Size="Small" MinWidth="0" Variant="Ghost" FontSize="{DynamicResource UiFontSize12}"
+                IsVisible="{Binding CanChooseSshApproval}" ToolTip.Tip="{Binding ApprovalHint}"
+                AutomationProperties.Name="{res:Loc Key=AssistantApprovalMode}"
+                SelectedValue="{Binding Approval, Mode=TwoWay}">
+      <arc:SelectItem Content="{res:Loc Key=AssistantApprovalAsk}" Value="{x:Static vm:SshApprovalMode.Ask}" />
+      <arc:SelectItem Content="{res:Loc Key=AssistantApprovalAuto}" Value="{x:Static vm:SshApprovalMode.Auto}" />
+      <arc:SelectItem Content="{res:Loc Key=AssistantApprovalFull}" Value="{x:Static vm:SshApprovalMode.FullControl}" />
+    </arc:Select>
 
     <StackPanel Grid.Row="3" Margin="12,0" Spacing="6">
       <TextBlock x:Name="AssistantStatusText"

@@ -199,8 +199,10 @@ public sealed partial class App : Application
             await services.DisposeAsync().ConfigureAwait(false);
             return true;
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            System.Diagnostics.Trace.TraceError("Remote.Shutdown.ServiceDisposalFailed {0} {1}",
+                exception.GetType().Name, exception.StackTrace);
             return false;
         }
     }

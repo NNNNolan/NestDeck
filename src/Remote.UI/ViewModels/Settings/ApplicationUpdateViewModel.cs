@@ -168,11 +168,10 @@ public sealed partial class ApplicationUpdateViewModel :
             return;
         }
 
+        // The service provider may resume disposal off the UI thread. Bound buttons
+        // must not receive command notifications while the window is shutting down.
         _lifetime.Cancel();
         _lifetime.Dispose();
-        OnPropertyChanged(nameof(CanCheckUpdates));
-        CheckForUpdatesCommand.NotifyCanExecuteChanged();
-        InstallUpdateCommand.NotifyCanExecuteChanged();
     }
 
     protected override void RefreshLocalizedProperties()

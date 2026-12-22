@@ -1191,6 +1191,140 @@ public sealed class SshInlineTaskUiTests
     }
 
     [TestMethod]
+    [DataRow(true, false, false)]
+    [DataRow(false, false, false)]
+    [DataRow(true, true, false)]
+    [DataRow(false, false, true)]
+    public async Task InlineTask_FollowsTrackedCommandsWithWrappedJson(
+        bool reportsExit, bool partialEscape, bool redrawOnly)
+    {
+        var host = await _service.CreateAsync(CreateHost());
+        var channel = new FakeSshTerminalChannel("\u001b]133;A\a$ \u001b]133;B\a");
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(new FakeSshSessionConnection(channel));
+
+        await UiTestRunner.RunAsync(async () =>
+        {
+            UseTestTheme();
+            using var secrets = new UiMemorySecretStore();
+            using var models = new AiModelCatalogClient();
+            var redactor = new SensitiveTextRedactor();
+            var settings = new AiSettingsService(Path.Combine(_testDirectory, "ai.db"), secrets, models, redactor);
+            using var key = SecretMaterial.FromString(string.Join('-', "inline", "task", "test", "key"));
+            await settings.SaveAsync(new AiSettingsEdit("https://ai.example.test/v1", "inline-task-test",
+                AiProtocol.OpenAiChatCompletions, enableInlineTask: true), AiKeyChange.Replace, key);
+            var releaseReply = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var streamer = new InlineTaskStreamer { ThirdReplyGate = releaseReply.Task };
+            streamer.Replies.Enqueue("""{"explanation":"Read first value","command":"printf first"}""");
+            streamer.Replies.Enqueue("""
+                ```json
+                {"explanation":"Read second value","command":"printf second"}
+                ```
+                """);
+            streamer.Replies.Enqueue("""
+                ```json
+                {"explanation":"Both values received","command":null}
+                ```
+                """);
+            var chat = new AiChatService(settings, streamer, redactor, new ConversationAliasRegistry());
+            await using var workspace = new WorkspaceViewModel(_service, factory, aiChatService: chat)
+            {
+                AiRuntimeSettingsService = settings,
+            };
+            await workspace.ConnectHostAsync(host);
+            var pane = workspace.SelectedSession!.Panes[0];
+            var view = new SshTerminalPaneView { DataContext = pane };
+            var window = new Window { Width = 800, Height = 600, DataContext = workspace, Content = view };
+            try
+            {
+                window.Show();
+                await WaitUntilAsync(() => pane.CanCompleteInput && view.InlineRuntimeSettings is not null &&
+                    view.FindControl<TerminalView>("Terminal")!.IsFocused, "Terminal did not become ready.");
+                window.KeyPress(Key.Enter, RawInputModifiers.Alt, PhysicalKey.Enter, string.Empty);
+                window.KeyRelease(Key.Enter, RawInputModifiers.Alt, PhysicalKey.Enter, string.Empty);
+                await WaitUntilAsync(() => view.IsInlineTaskInputFocused, "Task input did not open.");
+                window.KeyTextInput("Read both values");
+                Enter();
+                foreach (var value in new[] { "first", "second" })
+                {
+                    if (value == "second" && partialEscape)
+                    {
+                        await WaitUntilAsync(() => streamer.Requests.Count == 2, "Missing first command result.");
+                        Assert.AreEqual("printf first\r", StripCsiSequences(ChannelText(channel)));
+                        channel.EmitOutput("0m");
+                    }
+                    await WaitUntilAsync(() => view.InlineTaskStateName is "WaitingForExecution" or "Failed",
+                        $"No approval for {value}.");
+                    Assert.AreEqual("WaitingForExecution", view.InlineTaskStateName, view.InlineTaskStatusText);
+                    await WaitUntilAsync(() => ChannelText(channel).EndsWith("printf " + value, StringComparison.Ordinal),
+                        "Only the proposed command should be sent before Enter.");
+                    channel.EmitOutput("printf " + value);
+                    await WaitUntilAsync(() => ScreenText(pane).Contains("$ printf " + value, StringComparison.Ordinal),
+                        "The shell did not echo the command.");
+                    var row = pane.Snapshot!.Cursor.Row;
+                    Enter();
+                    channel.EmitOutput("\r\n\u001b[?2004l\r");
+                    await WaitUntilAsync(() => pane.Snapshot!.Cursor.Row != row, "Missing line break before command start.");
+                    Assert.AreEqual("Observing", view.InlineTaskStateName, view.InlineTaskStatusText);
+                    if (redrawOnly)
+                    {
+                        channel.EmitOutput("\u001b]133;A\a$ \u001b]133;B\a");
+                        await WaitUntilAsync(() => pane.CanCompleteInput, "Missing redrawn prompt.");
+                        Assert.AreEqual("Failed", view.InlineTaskStateName);
+                        Assert.AreEqual(Strings.Get("AiSshInlineTaskUnknownResult"), view.InlineTaskStatusText);
+                        Assert.AreEqual(1, streamer.Requests.Count);
+                        return;
+                    }
+                    var end = reportsExit ? "\u001b]133;D;0\a" : "\r\n";
+                    var split = partialEscape && value == "first" ? "\u001b[" : string.Empty;
+                    channel.EmitOutput("\u001b]133;C\a" + value + end + "\u001b]133;A\a$ \u001b]133;B\a" + split);
+                }
+
+                await WaitUntilAsync(() => streamer.Requests.Count == 3, "The second result did not reach AI.");
+                if (partialEscape)
+                {
+                    channel.EmitOutput("\u001b]7;file:///work\a\u001b[");
+                    await WaitUntilAsync(() => pane.GetShellWorkingDirectory() == "/work", "Missing split SSH packet.");
+                }
+                releaseReply.SetResult();
+                await WaitUntilAsync(() => view.InlineTaskStateName is "Completed" or "Failed", "No final answer.");
+                Assert.AreEqual("Completed", view.InlineTaskStateName, view.InlineTaskStatusText);
+                Assert.AreEqual("Both values received", view.FindControl<SelectableTextBlock>("InlineReplyText")!.Text);
+                Assert.IsTrue(view.IsInlineTaskInputOpen);
+                if (partialEscape)
+                {
+                    channel.EmitOutput("0mready");
+                    await WaitUntilAsync(() => ScreenText(pane).Contains("$ ready", StringComparison.Ordinal),
+                        "The local note broke the shell's pending escape sequence.");
+                }
+                else
+                {
+                    StringAssert.Contains(ScreenText(pane), "✦ Both values received");
+                }
+                Assert.AreEqual(3, streamer.Requests.Count);
+                Assert.AreEqual("printf first\rprintf second\r", StripCsiSequences(ChannelText(channel)));
+                for (var i = 1; i <= 2; i++)
+                {
+                    using var observation = System.Text.Json.JsonDocument.Parse(streamer.Requests[i].Messages[^1].Content);
+                    Assert.AreEqual(i, observation.RootElement.GetProperty("completedSteps").GetInt32());
+                    Assert.AreEqual(!reportsExit, observation.RootElement.GetProperty("resultUnknown").GetBoolean());
+                    Assert.AreEqual(i == 1 ? "first" : "second", observation.RootElement.GetProperty("lastOutput").GetString());
+                }
+
+                void Enter()
+                {
+                    window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, string.Empty);
+                    window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, string.Empty);
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
     public async Task InlineTask_InvalidResponseStopsWithoutWritingACommand()
     {
         var host = await _service.CreateAsync(CreateHost());
@@ -1299,6 +1433,7 @@ public sealed class SshInlineTaskUiTests
                 Assert.AreEqual(
                     Strings.Get("AiSshInlineTaskInvalidResponse"),
                     view.InlineTaskStatusText);
+                StringAssert.Contains(ScreenText(pane), "not json");
                 var writesAfter = Encoding.UTF8.GetString(
                     channel.Writes
                         .Skip(writesBefore)
@@ -1510,6 +1645,8 @@ public sealed class SshInlineTaskUiTests
     {
         internal Task? SecondReplyGate { get; init; }
 
+        internal Task? ThirdReplyGate { get; init; }
+
         internal Queue<string> Replies { get; } = new();
 
         internal List<AiRequest> Requests { get; } = [];
@@ -1525,6 +1662,10 @@ public sealed class SshInlineTaskUiTests
             if (Requests.Count == 2 && SecondReplyGate is { } gate)
             {
                 await gate.WaitAsync(cancellationToken);
+            }
+            if (Requests.Count == 3 && ThirdReplyGate is { } finalGate)
+            {
+                await finalGate.WaitAsync(cancellationToken);
             }
 
             Assert.IsTrue(

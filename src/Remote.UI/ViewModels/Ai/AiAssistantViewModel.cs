@@ -173,6 +173,10 @@ public sealed partial class AiAssistantViewModel : LocalizedObservableObject, ID
 
     public bool CanEditDraft => !IsArchived;
 
+    public bool CanChooseSshApproval =>
+        _service is AiChatService { SupportsSshActions: true } && !IsArchived && _boundSessionConnected &&
+        ReferenceEquals(_active, _environmentScope) && _active.Protocol == ConnectionProtocol.Ssh;
+
     public bool CanAttachImage =>
         _service is AiChatService && !IsArchived && _boundSessionConnected &&
         ReferenceEquals(_active, _environmentScope) && _active.Protocol == ConnectionProtocol.Rdp;
@@ -246,6 +250,7 @@ public sealed partial class AiAssistantViewModel : LocalizedObservableObject, ID
         }
 
         _isOpen = false;
+        Approval = SshApprovalMode.Ask;
         _settingsVersion++;
         CancelSettingsLoad();
         var wasSending = _operation is not null;
@@ -286,6 +291,7 @@ public sealed partial class AiAssistantViewModel : LocalizedObservableObject, ID
             return;
         }
 
+        Approval = SshApprovalMode.Ask;
         CancelActiveOperation();
         SetStatus(ResolveBaseStatus());
     }
@@ -311,6 +317,7 @@ public sealed partial class AiAssistantViewModel : LocalizedObservableObject, ID
             return;
         }
 
+        Approval = SshApprovalMode.Ask;
         var previousSessionId = _boundSessionId;
         var paneChanged = _boundPaneId != paneId;
         CancelActiveOperation();
@@ -516,7 +523,8 @@ public sealed partial class AiAssistantViewModel : LocalizedObservableObject, ID
             prepared.Conversation.ConfirmedMessages.Add(
                 new AiMessage(AiRole.Assistant, displayedAnswer));
             answerMessage = new AiChatMessageViewModel(
-                AiRole.Assistant, displayedAnswer, sentAt: prepared.Conversation.LastActivityUtc);
+                AiRole.Assistant, displayedAnswer, sentAt: prepared.Conversation.LastActivityUtc,
+                isActionPlaceholder: string.IsNullOrWhiteSpace(answer));
             prepared.Conversation.Messages.Add(answerMessage);
         }
 
@@ -558,7 +566,7 @@ public sealed partial class AiAssistantViewModel : LocalizedObservableObject, ID
                 }
             }
 
-            operation.Answer = displayedAnswer;
+            operation.Answer = answerMessage?.Text ?? displayedAnswer;
         }
     }
 
@@ -1004,6 +1012,7 @@ public sealed partial class AiAssistantViewModel : LocalizedObservableObject, ID
 
     private void ApplyScope()
     {
+        OnPropertyChanged(nameof(CanChooseSshApproval));
         ApplyDraft(_active.Current.Draft);
         RefreshMessages();
         RefreshConversations();
@@ -1599,6 +1608,7 @@ public sealed partial class AiAssistantViewModel : LocalizedObservableObject, ID
         if (!isTranslation && _service is AiChatService { SupportsSshActions: true } &&
             !scope.IsArchived && scope.SessionId == _sshActionSession?.SessionId)
         {
+            operation.ApprovalRevision = _approvalRevision;
             operation.SshSession = _sshActionSession;
             operation.SshTargets = _sshActionSession?.CaptureAiActionTargets() ?? [];
         }
@@ -1609,7 +1619,6 @@ public sealed partial class AiAssistantViewModel : LocalizedObservableObject, ID
 
     private void CancelActiveOperation(bool preserveTranslationReview = false)
     {
-        CancelSshActionFollowUps();
         if (!preserveTranslationReview)
         {
             SetTranslationReview(null);
@@ -1944,6 +1953,8 @@ public sealed partial class AiAssistantViewModel : LocalizedObservableObject, ID
         public CancellationToken Token => Cancellation.Token;
 
         public bool IsTranslation { get; } = isTranslation;
+
+        public long ApprovalRevision { get; set; }
 
         public SshSessionTabViewModel? SshSession { get; set; }
 

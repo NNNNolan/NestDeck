@@ -40,6 +40,13 @@
   <data name="NavLogsUnavailable" xml:space="preserve"><value>Logs are unavailable in this build</value></data>
   <data name="NavSettingsUnavailable" xml:space="preserve"><value>Settings are unavailable in this build</value></data>
   <data name="AssistantTitle" xml:space="preserve"><value>AI assistant</value></data>
+  <data name="AssistantApprovalMode" xml:space="preserve"><value>Action approval</value></data>
+  <data name="AssistantApprovalAsk" xml:space="preserve"><value>Ask first</value></data>
+  <data name="AssistantApprovalAuto" xml:space="preserve"><value>Auto review</value></data>
+  <data name="AssistantApprovalFull" xml:space="preserve"><value>Full control</value></data>
+  <data name="AssistantApprovalAskTip" xml:space="preserve"><value>Ask before executing actions</value></data>
+  <data name="AssistantApprovalAutoTip" xml:space="preserve"><value>AI reviews SSH commands. Automatically approve only low-risk commands, status checks and directory listings.</value></data>
+  <data name="AssistantApprovalFullTip" xml:space="preserve"><value>Automatically approve all SSH tools in this conversation, including shell commands</value></data>
   <data name="AssistantHistory" xml:space="preserve"><value>Conversation history</value></data>
   <data name="AssistantNewConversation" xml:space="preserve"><value>New conversation</value></data>
   <data name="AssistantSettings" xml:space="preserve"><value>AI settings</value></data>
