@@ -27,6 +27,7 @@ Remote 使用此目录中的 SSH、SFTP 和 RDP 协议库。源码固定到下�
 - `rdp/Wire/RdpGatewayStream.cs` 在网关 TLS 验证拒绝时保留叶证书 PEM，并抛出带网关标识的证书异常。证书校验和独立 SHA-256 pin 策略保持不变。
 - `rdp/Channels/CliprdrChannel.cs` 和 `rdp/RdpManagedSession.cs` 暴露已协商的文件剪贴板能力，使 Remote 能明确拒绝不受支持的文件发布。
 - `rdp/Input/FastPathInput.cs`、`rdp/RdpConnection.cs`、`rdp/RdpManagedSession.cs` 和 `rdp/RdpSessionContract.cs` 补齐额外鼠标按钮、锁定键同步、Unicode 按下与松开，以及 Extended1 扫描码，保持 Remote 已有输入契约。
+- `rdp/Channels/SmartCardPcscNative.cs` 将 macOS `PCSC.framework` 改为运行时通过 `NativeLibrary` 按需加载，避免在程序集元数据中留下静态框架引用导致 iOS 原生链接失败。
 
 `src/Remote.Rdp/RdpClipboardCodec.cs` 中的剪贴板编解码与文件处理基于同一提交的 `plugins/VelaShell.Plugin.Rdp/RdpClipboardCodec.cs` 和 `RdpClipboardFiles.cs` 适配，沿用 `rdp/LICENSE` 的 MIT 许可。
 
