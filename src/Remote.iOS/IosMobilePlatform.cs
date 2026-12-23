@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using Foundation;
 using ObjCRuntime;
 using Remote.Core.Security;
@@ -57,12 +58,7 @@ public sealed class IosMobilePlatform : IMobilePlatform
             : screen.Bounds;
         var width = bounds.Width;
         var height = bounds.Height;
-        var orientation = scene is null
-            ? UIInterfaceOrientation.Portrait
-            : OperatingSystem.IsIOSVersionAtLeast(26)
-                ? scene.EffectiveGeometry.InterfaceOrientation
-                : scene.InterfaceOrientation;
-        var landscape = orientation is
+        var landscape = scene?.EffectiveGeometry.InterfaceOrientation is
             UIInterfaceOrientation.LandscapeLeft or
             UIInterfaceOrientation.LandscapeRight;
         if (landscape && width < height)
@@ -85,51 +81,55 @@ public sealed class IosMobilePlatform : IMobilePlatform
             (int)Math.Round(height * scale));
     }
 
-    public ValueTask SetOrientationAsync(
+    public async ValueTask SetOrientationAsync(
         MobileOrientation orientation,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var completion = new TaskCompletionSource(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        UIApplication.SharedApplication.BeginInvokeOnMainThread(() =>
+        await Dispatcher.UIThread.InvokeAsync(async () =>
         {
-            try
+            cancellationToken.ThrowIfCancellationRequested();
+            var scene = FindScene()
+                ?? throw new InvalidOperationException("当前没有可用的 iOS 窗口场景");
+            var mask = orientation switch
             {
-                var scene = FindScene()
-                    ?? throw new InvalidOperationException("当前没有可用的 iOS 窗口场景");
-                var window = FindKeyWindow(scene);
-                window?.RootViewController?
-                    .SetNeedsUpdateOfSupportedInterfaceOrientations();
-                var mask = orientation switch
+                MobileOrientation.Portrait => UIInterfaceOrientationMask.Portrait,
+                MobileOrientation.Landscape => UIInterfaceOrientationMask.Landscape,
+                _ => UIInterfaceOrientationMask.AllButUpsideDown,
+            };
+
+            // RequestGeometryUpdate reports only errors. Observe the initial and subsequent scene orientations.
+            var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var observer = scene.AddObserver(
+                "effectiveGeometry",
+                NSKeyValueObservingOptions.Initial | NSKeyValueObservingOptions.New,
+                _ =>
                 {
-                    MobileOrientation.Portrait => UIInterfaceOrientationMask.Portrait,
-                    MobileOrientation.Landscape => UIInterfaceOrientationMask.Landscape,
-                    _ => UIInterfaceOrientationMask.AllButUpsideDown,
-                };
-                var request = new UIWindowSceneGeometryPreferencesIOS(mask);
-                scene.RequestGeometryUpdate(request, error =>
-                {
-                    if (error is null)
+                    var current = scene.EffectiveGeometry.InterfaceOrientation;
+                    var currentMask = (UIInterfaceOrientationMask)(1UL << (int)current);
+                    if ((mask & currentMask) != 0)
                     {
                         completion.TrySetResult();
                     }
-                    else
-                    {
-                        completion.TrySetException(
-                            new InvalidOperationException(
-                                $"无法切换 iOS 屏幕方向 {error.LocalizedDescription}"));
-                    }
                 });
-            }
-            catch (Exception exception)
+            if (completion.Task.IsCompleted)
             {
-                completion.TrySetException(exception);
+                return;
+            }
+
+            FindKeyWindow(scene)?.RootViewController?.SetNeedsUpdateOfSupportedInterfaceOrientations();
+            using var request = new UIWindowSceneGeometryPreferencesIOS(mask);
+            scene.RequestGeometryUpdate(request, error => completion.TrySetException(
+                new InvalidOperationException($"无法切换 iOS 屏幕方向 {error.LocalizedDescription}")));
+            try
+            {
+                await completion.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken);
+            }
+            catch (TimeoutException exception)
+            {
+                throw new TimeoutException("切换 iOS 屏幕方向超时", exception);
             }
         });
-        return new ValueTask(completion.Task.WaitAsync(
-            TimeSpan.FromSeconds(3),
-            cancellationToken));
     }
 
     public ValueTask SetKeepAwakeAsync(
