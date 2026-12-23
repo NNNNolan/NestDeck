@@ -5,6 +5,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repository = Split-Path $PSScriptRoot -Parent
 $licensePaths = @(
+    'LICENSE'
     'vendor/velashell/ssh/LICENSE'
     'vendor/velashell/ssh/NOTICE.md'
     'vendor/velashell/rdp/LICENSE'

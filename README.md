@@ -54,6 +54,8 @@ SSH 密码、API Key 等敏感值只写入 Windows Credential Manager 或 Linux 
 
 ## 上游与许可
 
+Remote 采用 [MIT 许可证](LICENSE)。仓库中的第三方代码和资源遵循各自的许可条款。
+
 SSH、SFTP 和 RDP 使用 VelaShell 的 C# 协议实现。源码迁入 `vendor/velashell`，固定到以下上游提交，通过 `ProjectReference` 随应用编译，不依赖 `project` 参考目录。
 
 | 模块 | 上游仓库与源码路径 | 固定提交 | 本地目录 |
