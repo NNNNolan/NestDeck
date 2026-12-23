@@ -128,7 +128,7 @@ jobs:
             runner: ubuntu-24.04
             package: android.apk
           - platform: ios
-            runner: macos-26
+            runner: xcode-27
             package: ios-arm64-unsigned.ipa
     runs-on: ${{ matrix.runner }}
     env:
@@ -183,10 +183,13 @@ jobs:
         shell: bash
         run: |
           project=src/Remote.iOS/Remote.iOS.csproj
-          xcode=$(dotnet msbuild "$project" -getProperty:RecommendedXcodeVersion)
-          if [[ -d "/Applications/Xcode_$xcode.app" ]]; then
-            sudo xcode-select --switch "/Applications/Xcode_$xcode.app/Contents/Developer"
+          xcode=$(dotnet msbuild "$project" -nologo -getProperty:RecommendedXcodeVersion)
+          developer_dir="/Applications/Xcode_$xcode.app/Contents/Developer"
+          if [[ ! -d "$developer_dir" ]]; then
+            echo "::error::The installed .NET iOS SDK requires Xcode $xcode. Expected $developer_dir on this runner."
+            exit 1
           fi
+          sudo xcode-select --switch "$developer_dir"
           xcodebuild -version
           dotnet publish "$project" -c Release -f net11.0-ios -r ios-arm64 \
             -p:ApplicationDisplayVersion="${RELEASE_VERSION%%-*}" -p:ApplicationVersion="$GITHUB_RUN_NUMBER" \
