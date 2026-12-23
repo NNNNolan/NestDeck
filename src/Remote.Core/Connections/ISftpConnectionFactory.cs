@@ -22,3 +22,12 @@ public interface ISftpConnectionFactory
         ISshConnectionInteraction interaction,
         CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// An authenticated SSH session that can open the SFTP subsystem on the same transport.
+/// </summary>
+public interface ISshFileSessionConnection
+{
+    ValueTask<ISftpDirectorySession> OpenSftpAsync(
+        CancellationToken cancellationToken);
+}

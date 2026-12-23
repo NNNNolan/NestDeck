@@ -32,6 +32,7 @@ public partial class SshTerminalPaneView : UserControl
     private readonly Dictionary<Control, TextBlock> _completionDescriptions = [];
     private int _selectedCompletion = -1;
     private CancellationTokenSource? _pathCompletion;
+    private bool _tabPending;
     private long _shownCompletionRevision;
     private ViewportPoint? _selectionStart;
     private IPointer? _selectionPointer;
@@ -67,6 +68,11 @@ public partial class SshTerminalPaneView : UserControl
         Terminal.LostFocus += OnTerminalLostFocus;
         Terminal.SizeChanged += OnTerminalSizeChanged;
         Terminal.PropertyChanged += OnTerminalPropertyChanged;
+        HistoryScroll.AddHandler(PointerPressedEvent, (_, _) =>
+        {
+            _pane?.ActivateCommand.Execute(null);
+            QueueFocus();
+        }, RoutingStrategies.Tunnel);
         Terminal.Layers.Add(new TerminalSelectionLayer());
         Terminal.Layers.Add(new InlineCompletionLayer(this));
         InlineTaskPopover.Closed += (_, args) =>
@@ -223,6 +229,7 @@ public partial class SshTerminalPaneView : UserControl
                 return;
             }
 
+            SyncHistoryScroll();
             if (!CanShowCompletions(pane) ||
                 pane.CompletionRevision != _shownCompletionRevision)
             {
@@ -267,6 +274,7 @@ public partial class SshTerminalPaneView : UserControl
 
         _pane = pane;
         _pane.PropertyChanged += OnPanePropertyChanged;
+        SyncHistoryScroll();
         QueueFit();
         QueueFocus();
     }
@@ -280,11 +288,54 @@ public partial class SshTerminalPaneView : UserControl
 
         _pane.PropertyChanged -= OnPanePropertyChanged;
         _pane = null;
+        HistoryScroll.IsVisible = false;
         _inputRevision++;
         InvalidateInlineTask();
         HideCompletions();
         ResetTerminalSelection(releaseCapture: true);
         _localKeys.Clear();
+    }
+
+    private void SyncHistoryScroll()
+    {
+        if (_pane?.Snapshot is not { Scrollbar: var bar } || bar.Length <= 0 ||
+            bar.Total <= bar.Length || _pane.IsAlternateScreenActive)
+        {
+            HistoryScroll.IsVisible = false;
+            return;
+        }
+
+        // The terminal renders only the visible rows. Give Arc the corresponding full history height.
+        HistoryScroll.IsVisible = true;
+        HistoryExtent.Height = HistoryScroll.Viewport.Height * bar.Total / bar.Length;
+        var travel = HistoryScroll.Extent.Height - HistoryScroll.Viewport.Height;
+        HistoryScroll.Offset = new Vector(0, travel * bar.Offset / (bar.Total - bar.Length));
+    }
+
+    private void OnHistoryScrollChanged(object? sender, ScrollChangedEventArgs e)
+    {
+        if (!HistoryScroll.IsVisible || _pane?.Snapshot is not { Scrollbar: var bar })
+        {
+            return;
+        }
+
+        if (e.ExtentDelta.Y != 0 || e.ViewportDelta.Y != 0)
+        {
+            SyncHistoryScroll();
+            return;
+        }
+
+        var travel = HistoryScroll.Extent.Height - HistoryScroll.Viewport.Height;
+        if (travel <= 0)
+        {
+            return;
+        }
+
+        var row = (long)Math.Round(HistoryScroll.Offset.Y / travel * (bar.Total - bar.Length));
+        if (row != bar.Offset)
+        {
+            _pane.ScrollViewport(ViewportScroll.ToRow(row));
+        }
     }
 
     private void OnTerminalSizeChanged(object? sender, SizeChangedEventArgs e)
@@ -508,7 +559,8 @@ public partial class SshTerminalPaneView : UserControl
             return true;
         }
 
-        if (modifiers != KeyMods.None || _completions.Count == 0)
+        var pendingPathKey = _pathCompletion is not null && input.Key is TerminalKey.Tab or TerminalKey.Escape;
+        if (modifiers != KeyMods.None || (_completions.Count == 0 && !pendingPathKey))
         {
             return false;
         }
@@ -521,6 +573,9 @@ public partial class SshTerminalPaneView : UserControl
 
         switch (input.Key)
         {
+            case TerminalKey.Tab when _completions.Count == 0:
+                _tabPending = true;
+                return true;
             case TerminalKey.ArrowDown:
             case TerminalKey.ArrowUp:
                 var step = input.Key == TerminalKey.ArrowDown ? 1 : -1;
@@ -662,6 +717,10 @@ public partial class SshTerminalPaneView : UserControl
                 pane.CompletionRevision == _shownCompletionRevision)
             {
                 AddCompletions(pane, paths);
+                if (_tabPending && paths.Count == 1)
+                {
+                    AcceptCompletion(pane, paths[0]);
+                }
             }
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested)
@@ -790,9 +849,13 @@ public partial class SshTerminalPaneView : UserControl
         }
 
         _inputRevision++;
-        pane.TrackCompletionText(completion.InsertText);
+        pane.TrackCompletionText(completion.InsertText, isPath: completion.Kind == PosixCompletionKind.Path);
         HideCompletions();
         _ = pane.Session.SendTextInputAsync(pane, completion.InsertText);
+        if (completion.Kind == PosixCompletionKind.Path && completion.InsertText.EndsWith('/'))
+        {
+            ShowCompletions(pane, explicitlyRequested: true);
+        }
     }
 
     private void UpdateCompletionSelection()
@@ -827,6 +890,7 @@ public partial class SshTerminalPaneView : UserControl
         CancelCompletionTranslations();
         var request = _pathCompletion;
         _pathCompletion = null;
+        _tabPending = false;
         request?.Cancel();
         _selectedCompletion = -1;
         _completions = [];

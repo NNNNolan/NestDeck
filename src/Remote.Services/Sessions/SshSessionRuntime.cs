@@ -2386,6 +2386,19 @@ public sealed class SshSessionRuntime : IAsyncDisposable
 
         public SshPaneHandle Handle { get; }
 
+        public ISshFileSessionConnection? FileConnection
+        {
+            get
+            {
+                lock (_runtime._gate)
+                {
+                    return !IsEnded && Generation == _runtime._generation
+                        ? _runtime._connection as ISshFileSessionConnection
+                        : null;
+                }
+            }
+        }
+
         public bool IsEnded => Volatile.Read(ref _ended) != 0;
 
         public void MarkEnded() => Interlocked.Exchange(ref _ended, 1);
@@ -2482,6 +2495,8 @@ public sealed class SshPaneHandle
     public Guid Id => _lease.Id;
 
     public long Generation => _lease.Generation;
+
+    public ISshFileSessionConnection? FileConnection => _lease.FileConnection;
 
     public ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken) =>
         _lease.ReadAsync(buffer, cancellationToken);

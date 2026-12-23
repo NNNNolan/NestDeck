@@ -117,7 +117,11 @@ public sealed class SshConnectionFactory :
                         cancellationToken)
                     .ConfigureAwait(false)
                     ?? throw new InvalidOperationException("The SSH connection factory returned no connection.");
-                return new ScopedSessionConnection(connection, scopedSecrets, trust);
+                return new ScopedSessionConnection(
+                    connection,
+                    scopedSecrets,
+                    trust,
+                    spec.Endpoint);
             }
             finally
             {
@@ -500,20 +504,24 @@ public sealed class SshConnectionFactory :
     private sealed class ScopedSessionConnection :
         ISshDockerCommandSession,
         ISshDockerTerminalSession,
-        ISshShellCommandSession
+        ISshShellCommandSession,
+        ISshFileSessionConnection
     {
         private readonly ISshSessionConnection _connection;
         private readonly ScopedSecretProvider _secrets;
+        private readonly NetworkEndpoint _endpoint;
         private int _disposed;
 
         public ScopedSessionConnection(
             ISshSessionConnection connection,
             ScopedSecretProvider secrets,
-            HostKeyTrustService trust)
+            HostKeyTrustService trust,
+            NetworkEndpoint endpoint)
         {
             _connection = connection;
             _secrets = secrets;
             Trust = trust;
+            _endpoint = endpoint;
         }
 
         public HostKeyTrustService Trust { get; }
@@ -553,6 +561,24 @@ public sealed class SshConnectionFactory :
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             return _connection.OpenTerminalAsync(size, cancellationToken);
+        }
+
+        public ValueTask<ISftpDirectorySession> OpenSftpAsync(
+            CancellationToken cancellationToken)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            if (_connection is not ISshSharedTransport shared || !_connection.IsConnected)
+            {
+                throw new HostConnectionException(
+                    HostConnectionError.Disconnected,
+                    "The authenticated SSH transport is unavailable for SFTP.");
+            }
+
+            return SftpConnector.ConnectSharedAsync(
+                shared.Connection,
+                shared.HostKeyFingerprint,
+                _endpoint,
+                cancellationToken);
         }
 
         public ValueTask<SshCommandResult> RunFixedAsync(

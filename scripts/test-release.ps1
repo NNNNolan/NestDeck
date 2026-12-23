@@ -66,6 +66,7 @@ try {
     Set-Content -LiteralPath packages/release-notes.md -Value 'Installation package test notes'
     $packageNames = @(
         'Remote-1.2.3-online-setup.exe'
+        'Remote-1.2.3-android.apk', 'Remote-1.2.3-ios-arm64-unsigned.ipa'
         'Remote-1.2.3-win-x64.zip', 'Remote-1.2.3-win-x64-setup.exe'
         'Remote-1.2.3-win-arm64.zip', 'Remote-1.2.3-win-arm64-setup.exe'
         'Remote-1.2.3-linux-x64.tar.gz', 'Remote-1.2.3-linux-arm64.tar.gz'
@@ -78,7 +79,7 @@ try {
     foreach ($name in $packageNames) { Set-Content -LiteralPath (Join-Path packages $name) -Value $name }
     & "$PSScriptRoot/finalize-release.ps1" -Version 1.2.3 -Directory packages
     $checksums = Get-Content -LiteralPath packages/SHA256SUMS.txt
-    if ($checksums.Count -ne 18) { throw 'Checksums must cover all packages and licenses.' }
+    if ($checksums.Count -ne ($packageNames.Count + 1)) { throw 'Checksums must cover all packages and licenses.' }
     $zipHash = (Get-FileHash -LiteralPath packages/Remote-1.2.3-win-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($checksums -notcontains "$zipHash  Remote-1.2.3-win-x64.zip") { throw 'The package checksum is incorrect.' }
     foreach ($failure in @('missing', 'empty', 'unexpected')) {

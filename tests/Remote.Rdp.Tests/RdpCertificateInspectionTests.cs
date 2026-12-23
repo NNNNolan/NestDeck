@@ -58,6 +58,24 @@ public sealed class RdpCertificateInspectionTests
     }
 
     [TestMethod]
+    public void ResolveSupportedProtocolsDropsTls13OnIosOnly()
+    {
+        var ios = VelaShell.Rdp.Security.RdpTls.ResolveSupportedProtocols(
+            SslProtocols.Tls12 | SslProtocols.Tls13,
+            isIosOverride: true);
+        var iosTls13Only = VelaShell.Rdp.Security.RdpTls.ResolveSupportedProtocols(
+            SslProtocols.Tls13,
+            isIosOverride: true);
+        var android = VelaShell.Rdp.Security.RdpTls.ResolveSupportedProtocols(
+            SslProtocols.Tls12 | SslProtocols.Tls13,
+            isIosOverride: false);
+
+        Assert.AreEqual(SslProtocols.Tls12, ios);
+        Assert.AreEqual(SslProtocols.Tls12, iosTls13Only);
+        Assert.AreEqual(SslProtocols.Tls12 | SslProtocols.Tls13, android);
+    }
+
+    [TestMethod]
     public async Task RejectedCertificate_CompletesFailedWithoutRetry()
     {
         var material = CreateCertificate(DesktopHost);

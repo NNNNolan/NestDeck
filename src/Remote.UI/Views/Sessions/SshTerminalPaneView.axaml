@@ -122,6 +122,13 @@
                                TextBlink="False"
                                UnfocusedCursorStyle="Hollow"
                                AutomationProperties.Name="{Binding AccessibleName}" />
+        <arc:ScrollArea x:Name="HistoryScroll"
+                        HorizontalAlignment="Right" Width="11"
+                        IsVisible="False" Focusable="False"
+                        FadeLength="0" OverlayScrollbarMode="Always"
+                        ScrollChanged="OnHistoryScrollChanged">
+          <Control x:Name="HistoryExtent" />
+        </arc:ScrollArea>
         <arc:Button x:Name="InlineTaskButton"
                     IsVisible="False"
                     Variant="Ghost"

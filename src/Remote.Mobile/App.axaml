@@ -1,0 +1,363 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:vm="using:Remote.Mobile.ViewModels"
+             xmlns:views="using:Remote.Mobile.Views"
+             x:Class="Remote.Mobile.App"
+             RequestedThemeVariant="Light">
+  <Application.DataTemplates>
+    <DataTemplate DataType="vm:HostsViewModel">
+      <views:HostsView />
+    </DataTemplate>
+    <DataTemplate DataType="vm:SessionsViewModel">
+      <views:SessionsView />
+    </DataTemplate>
+    <DataTemplate DataType="vm:AiViewModel">
+      <views:AiView />
+    </DataTemplate>
+    <DataTemplate DataType="vm:SettingsViewModel">
+      <views:SettingsView />
+    </DataTemplate>
+    <DataTemplate DataType="vm:SshWorkspaceViewModel">
+      <views:SshWorkspaceView />
+    </DataTemplate>
+    <DataTemplate DataType="vm:RdpWorkspaceViewModel">
+      <views:RdpWorkspaceView />
+    </DataTemplate>
+  </Application.DataTemplates>
+  <Application.Styles>
+    <Style Selector="TextBlock">
+      <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.page-title">
+      <Setter Property="FontSize" Value="{DynamicResource UiFontSize24}" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="LineHeight" Value="30" />
+    </Style>
+    <Style Selector="TextBlock.sheet-title">
+      <Setter Property="FontSize" Value="{DynamicResource UiFontSize18}" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="LineHeight" Value="24" />
+    </Style>
+    <Style Selector="TextBlock.section">
+      <Setter Property="FontSize" Value="{DynamicResource UiFontSize12}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource Subdued}" />
+    </Style>
+    <Style Selector="TextBlock.label">
+      <Setter Property="FontSize" Value="{DynamicResource UiFontSize12}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+    </Style>
+    <Style Selector="TextBlock.body">
+      <Setter Property="FontSize" Value="{DynamicResource UiFontSize14}" />
+      <Setter Property="LineHeight" Value="21" />
+    </Style>
+    <Style Selector="TextBlock.caption">
+      <Setter Property="FontSize" Value="{DynamicResource UiFontSize12}" />
+      <Setter Property="Foreground" Value="{DynamicResource Subdued}" />
+      <Setter Property="LineHeight" Value="17" />
+    </Style>
+    <Style Selector="TextBlock.muted">
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+    </Style>
+    <Style Selector="TextBlock.accent">
+      <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="TextBlock.danger">
+      <Setter Property="Foreground" Value="{DynamicResource Danger}" />
+    </Style>
+    <Style Selector="TextBlock.mono">
+      <Setter Property="FontFamily" Value="{DynamicResource TerminalFontFamily}" />
+    </Style>
+    <Style Selector="TextBlock.item-title">
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="LineHeight" Value="20" />
+    </Style>
+    <Style Selector="arc|Button.nav">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="6,4" />
+      <Setter Property="MinHeight" Value="56" />
+      <Setter Property="MinWidth" Value="64" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="arc|Button.nav.active">
+      <Setter Property="Background" Value="{DynamicResource AccentWash}" />
+      <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="arc|Button.nav arc|ArcGlyph">
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+    </Style>
+    <Style Selector="arc|Button.nav TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+    </Style>
+    <Style Selector="arc|Button.nav.active arc|ArcGlyph">
+      <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="arc|Button.nav.active TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="arc|Button.icon">
+      <Setter Property="Variant" Value="Ghost" />
+      <Setter Property="Padding" Value="10" />
+      <Setter Property="MinWidth" Value="42" />
+      <Setter Property="MinHeight" Value="42" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="arc|Button.primary">
+      <Setter Property="Background" Value="{DynamicResource Ink}" />
+      <Setter Property="Foreground" Value="{DynamicResource Surface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Ink}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="MinHeight" Value="46" />
+    </Style>
+    <Style Selector="arc|Button.primary TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Surface}" />
+    </Style>
+    <Style Selector="arc|Button.primary arc|ArcGlyph">
+      <Setter Property="Foreground" Value="{DynamicResource Surface}" />
+    </Style>
+    <Style Selector="arc|Button.secondary">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="MinHeight" Value="44" />
+    </Style>
+    <Style Selector="arc|Button.text">
+      <Setter Property="Variant" Value="Ghost" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+      <Setter Property="Padding" Value="6,4" />
+      <Setter Property="MinHeight" Value="36" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="arc|Button.chip">
+      <Setter Property="Variant" Value="Secondary" />
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="MinHeight" Value="36" />
+      <Setter Property="FontSize" Value="{DynamicResource UiFontSize13}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="arc|Button.chip.active">
+      <Setter Property="Background" Value="{DynamicResource AccentWash}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
+      <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="arc|Button.key">
+      <Setter Property="Variant" Value="Secondary" />
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="MinWidth" Value="46" />
+      <Setter Property="MinHeight" Value="42" />
+      <Setter Property="FontFamily" Value="{DynamicResource TerminalFontFamily}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="arc|Button.key.active">
+      <Setter Property="Background" Value="{DynamicResource AccentWash}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
+      <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="arc|Button.row">
+      <Setter Property="Variant" Value="Ghost" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="14,0" />
+      <Setter Property="MinHeight" Value="48" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector="arc|Button.card">
+      <Setter Property="Variant" Value="Secondary" />
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Padding" Value="12" />
+      <Setter Property="MinHeight" Value="96" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="arc|Button.theme-preview">
+      <Setter Property="Variant" Value="Secondary" />
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Padding" Value="10" />
+      <Setter Property="MinHeight" Value="122" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="arc|Button.theme-preview.selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="arc|Button.overlay-card">
+      <Setter Property="Variant" Value="Secondary" />
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="10" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="arc|Button.rdp-tool">
+      <Setter Property="Variant" Value="Ghost" />
+      <Setter Property="Background" Value="#1D2026" />
+      <Setter Property="Foreground" Value="#F2F2F2" />
+      <Setter Property="BorderBrush" Value="#30343C" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="MinHeight" Value="36" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="arc|Button.rdp-tool arc|ArcGlyph">
+      <Setter Property="Foreground" Value="#F2F2F2" />
+    </Style>
+    <Style Selector="arc|Button.rdp-tool TextBlock">
+      <Setter Property="Foreground" Value="#F2F2F2" />
+    </Style>
+    <Style Selector="arc|Button.rdp-tool.active">
+      <Setter Property="Background" Value="#274A7A" />
+      <Setter Property="BorderBrush" Value="#6BA3FF" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+    <Style Selector="arc|Button.rdp-tool.active arc|ArcGlyph">
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+    <Style Selector="arc|Button.rdp-tool.active TextBlock">
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+    <Style Selector="arc|Input">
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="FontSize" Value="{DynamicResource UiFontSize14}" />
+    </Style>
+    <Style Selector="arc|PasswordField">
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="FontSize" Value="{DynamicResource UiFontSize14}" />
+    </Style>
+    <Style Selector="arc|SearchField">
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="FontSize" Value="{DynamicResource UiFontSize14}" />
+    </Style>
+    <Style Selector="arc|Select">
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="FontSize" Value="{DynamicResource UiFontSize14}" />
+    </Style>
+    <Style Selector="arc|SegmentedControl">
+      <Setter Property="MinHeight" Value="42" />
+    </Style>
+    <Style Selector="Border.card">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="14" />
+    </Style>
+    <Style Selector="Border.group-card">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="14" />
+    </Style>
+    <Style Selector="Border.tag">
+      <Setter Property="Background" Value="{DynamicResource SurfaceAlt}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="8,3" />
+    </Style>
+    <Style Selector="Border.tile">
+      <Setter Property="Background" Value="{DynamicResource SurfaceAlt}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Width" Value="42" />
+      <Setter Property="Height" Value="42" />
+    </Style>
+    <Style Selector="Border.tile.accent">
+      <Setter Property="Background" Value="{DynamicResource AccentWash}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
+    </Style>
+    <Style Selector="Border.divider">
+      <Setter Property="Background" Value="{DynamicResource Hairline}" />
+      <Setter Property="Height" Value="1" />
+    </Style>
+    <Style Selector="Border.sheet">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1,1,1,0" />
+      <Setter Property="CornerRadius" Value="20,20,0,0" />
+      <Setter Property="Padding" Value="16,10,16,16" />
+    </Style>
+    <Style Selector="Border.grabber">
+      <Setter Property="Background" Value="{DynamicResource Line}" />
+      <Setter Property="CornerRadius" Value="2" />
+      <Setter Property="Width" Value="38" />
+      <Setter Property="Height" Value="4" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.error">
+      <Setter Property="Background" Value="{DynamicResource DangerWash}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Danger}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="12,8" />
+    </Style>
+    <Style Selector="Border.chat-bubble">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="12,10" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="MaxWidth" Value="320" />
+    </Style>
+    <Style Selector="Border.chat-bubble.user">
+      <Setter Property="Background" Value="{DynamicResource SurfaceAlt}" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+    </Style>
+    <Style Selector="Border.inline-ai-panel">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Padding" Value="12" />
+    </Style>
+    <Style Selector="Border.capsule">
+      <Setter Property="Background" Value="{DynamicResource Ink}" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Padding" Value="14,0" />
+      <Setter Property="Height" Value="46" />
+    </Style>
+  </Application.Styles>
+</Application>

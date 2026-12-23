@@ -44,7 +44,8 @@ public sealed record SshCommandResult(int? ExitStatus, string StandardOutput, st
 public sealed partial class SshSession :
     ISshDockerCommandSession,
     ISshDockerTerminalSession,
-    ISshShellCommandSession
+    ISshShellCommandSession,
+    ISshSharedTransport
 {
     // Top-level `;` or `||` in the command must not run after a failed directory change.
     private const string ShellDirectoryGuard = " || exit 1; ";
@@ -70,6 +71,10 @@ public sealed partial class SshSession :
     }
 
     private SshConnection Connection => _lease.Connection;
+
+    SshConnection ISshSharedTransport.Connection => Connection;
+
+    string ISshSharedTransport.HostKeyFingerprint => _lease.Fingerprint;
 
     public bool IsConnected => Volatile.Read(ref _disposed) == 0 && Connection.CloseReason is null;
 

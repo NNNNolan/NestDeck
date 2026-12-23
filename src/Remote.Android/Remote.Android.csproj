@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <Nullable>enable</Nullable>
+    <ApplicationId>com.tkcode.remote</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Android" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Remote.Mobile\Remote.Mobile.csproj" />
+  </ItemGroup>
+
+  <Target Name="IncludeMultiArchVsDbgRemoteCoreClrSupport"
+          AfterTargets="IncludeVsDbgRemoteCoreClrSupportInAndroidBundle"
+          BeforeTargets="_GenerateEnvironmentFiles;_GeneratePackageManagerJava;_CreateBaseApkInputs;_PrepareBuildApk"
+          Condition="'$(AndroidAttachDebugger)' == 'true' AND '$(UseMonoRuntime)' != 'true' AND '$(RuntimeIdentifier)' == '' AND '$(RemoteMscordbiTargetRootDir)' != ''">
+    <PropertyGroup>
+      <_VsDbgArm64Path>$(RemoteMscordbiTargetRootDir)android-arm64\$(RemoteMscordbiTargetFileName).so</_VsDbgArm64Path>
+      <_VsDbgX64Path>$(RemoteMscordbiTargetRootDir)android-x64\$(RemoteMscordbiTargetFileName).so</_VsDbgX64Path>
+    </PropertyGroup>
+    <ItemGroup>
+      <AndroidNativeLibrary Include="$(_VsDbgArm64Path)" Abi="arm64-v8a" Condition="Exists('$(_VsDbgArm64Path)')" />
+      <AndroidNativeLibrary Include="$(_VsDbgX64Path)" Abi="x86_64" Condition="Exists('$(_VsDbgX64Path)')" />
+    </ItemGroup>
+    <ItemGroup Condition="Exists('$(_VsDbgArm64Path)') OR Exists('$(_VsDbgX64Path)')">
+      <RuntimeEnvironmentVariable Include="CORECLR_ENABLE_PROFILING" Value="1" />
+      <RuntimeEnvironmentVariable Include="CORECLR_PROFILER" Value="{9DC623E8-C88F-4FD5-AD99-77E67E1D9631}" />
+      <RuntimeEnvironmentVariable Include="CORECLR_PROFILER_PATH" Value="$(RemoteMscordbiTargetFileName).so" />
+    </ItemGroup>
+  </Target>
+</Project>

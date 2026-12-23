@@ -15,6 +15,9 @@
   <Project Path="src/Remote.AI/Remote.AI.csproj" />
   <Project Path="src/Remote.Services/Remote.Services.csproj" />
   <Project Path="src/Remote.UI/Remote.UI.csproj" />
+  <Project Path="src/Remote.Mobile/Remote.Mobile.csproj" />
+  <Project Path="src/Remote.Android/Remote.Android.csproj" />
+  <Project Path="src/Remote.iOS/Remote.iOS.csproj" />
   <Project Path="tests/Remote.Core.Tests/Remote.Core.Tests.csproj" />
   <Project Path="tests/Remote.Data.Tests/Remote.Data.Tests.csproj" />
   <Project Path="tests/Remote.Security.Tests/Remote.Security.Tests.csproj" />
@@ -27,4 +30,5 @@
   <Project Path="tests/Remote.Services.Tests/Remote.Services.Tests.csproj" />
   <Project Path="tests/Remote.UI.Tests/Remote.UI.Tests.csproj" />
   <Project Path="tests/Remote.IntegrationTests/Remote.IntegrationTests.csproj" />
+  <Project Path="tests/Remote.Mobile.Tests/Remote.Mobile.Tests.csproj" />
 </Solution>

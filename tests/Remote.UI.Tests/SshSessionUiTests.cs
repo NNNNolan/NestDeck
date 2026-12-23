@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -840,6 +841,133 @@ public sealed class SshSessionUiTests
     }
 
     [TestMethod]
+    public async Task TerminalCompletion_RedrawnPathAfterNativeTabDoesNotStartANewCommand()
+    {
+        const string prompt = "\u001b]133;A\a$ \u001b]133;B\a";
+        var host = await _service.CreateAsync(CreateHost("Shell completion", "[REDACTED]"));
+        var channel = new FakeSshTerminalChannel(prompt);
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(new FakeSshSessionConnection(channel));
+
+        await RunUiAsync(async () =>
+        {
+            await using var workspace = new WorkspaceViewModel(_service, factory);
+            await workspace.ConnectHostAsync(host);
+            var pane = workspace.SelectedSession!.Panes[0];
+            await WaitUntilAsync(() => pane.CanCompleteInput, "No primary prompt.");
+            pane.TrackCompletionText("cp dsh-");
+            var tab = new KeyInput(TerminalKey.Tab, KeyAction.Press, KeyMods.None);
+            pane.TrackCompletionKey(in tab);
+            channel.EmitOutput("cp dsh-\r\ndsh-config  dsh-data\r\n" + prompt + "cp dsh-");
+            await WaitUntilAsync(() => pane.Snapshot!.Cursor.Column == "$ cp dsh-".Length,
+                "The shell did not redraw the partial command.");
+
+            Assert.AreEqual(0, pane.GetCompletions().Count);
+            pane.TrackCompletionText("c");
+            Assert.AreEqual(0, pane.GetCompletions().Count);
+
+            channel.EmitOutput("c^C\r\n" + prompt);
+            await WaitUntilAsync(() => pane.CanCompleteInput, "No new prompt after interrupt.");
+            pane.TrackCompletionText("c");
+            Assert.IsTrue(pane.GetCompletions().Any(item => item.DisplayText == "cat"));
+        });
+    }
+
+    [TestMethod]
+    [DataRow("cd ", true)]
+    [DataRow("cp -r source.txt ", false)]
+    [DataRow("vi ", false)]
+    [DataRow("vim ", false)]
+    [DataRow("nano ", false)]
+    [DataRow("sudo mv ", false, true)]
+    public async Task TerminalCompletion_TabOnDirectoryShowsItsChildren(
+        string command, bool directoriesOnly, bool earlyTab = false)
+    {
+        var host = await _service.CreateAsync(CreateHost("Nested completion", "[REDACTED]"));
+        var channel = new FakeSshTerminalChannel("\u001b]7;file:///work\a\u001b]133;A\a$ \u001b]133;B\a");
+        var factory = new UiSshConnectionFactory();
+        var name = earlyTab ? "dsh-config John's" : "dsh-config";
+        var directory = "/work/" + name;
+        var inserted = earlyTab ? "dsh-c'onfig John'\\''s'/" : "dsh-config/";
+        UiSftpDirectorySession CreateFiles()
+        {
+            var files = new UiSftpDirectorySession { WorkingDirectory = "/work" };
+            files.SetEntries("/work",
+                new FileEntry(directory, name, FileEntryKind.Directory, 0, null),
+                new FileEntry("/work/dsh-data", "dsh-data", FileEntryKind.Directory, 0, null));
+            files.SetEntries(directory,
+                new FileEntry(directory + "/logs", "logs", FileEntryKind.Directory, 0, null),
+                new FileEntry(directory + "/local.txt", "local.txt", FileEntryKind.File, 0, null));
+            return files;
+        }
+
+        var shared = new SharedSftpConnection(channel, CreateFiles);
+        factory.EnqueueConnection(shared);
+        var filesFactory = new UiSftpConnectionFactory();
+        filesFactory.EnqueueSession(CreateFiles());
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            await using var workspace = new WorkspaceViewModel(_service, factory, filesFactory: filesFactory);
+            await workspace.ConnectHostAsync(host);
+            var session = (SshSessionTabViewModel)workspace.SelectedSession!;
+            var pane = session.Panes[0];
+            if (!earlyTab)
+            {
+                await session.Files!.EnsureOpenAsync(session.Generation);
+            }
+
+            var view = new SshTerminalPaneView { DataContext = pane };
+            var window = new Window { Width = 800, Height = 600, Content = view };
+            try
+            {
+                window.Show();
+                var terminal = FindTerminalView(window);
+                terminal.Focus();
+                await WaitUntilAsync(() => pane.CanCompleteInput && terminal.IsFocused, "No primary prompt.");
+                var rows = view.FindControl<StackPanel>("CompletionRows")!;
+                string[] Names() => rows.Children.OfType<Arc.Button>()
+                    .Select(row => AutomationProperties.GetName(row)!.TrimEnd()).ToArray();
+
+                var before = channel.Writes.Count;
+                window.KeyTextInput(command + "dsh-");
+                window.KeyTextInput("c");
+                if (!earlyTab)
+                {
+                    await WaitUntilAsync(() => Names().Contains(name + "/"), "Missing path candidate.");
+                    CollectionAssert.AreEqual(new[] { name + "/" }, Names());
+                }
+
+                window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, string.Empty);
+                window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, string.Empty);
+                await WaitUntilAsync(() => channel.Writes.Count >= before + 3, "Missing insert after Tab.");
+                channel.EmitOutput(command + inserted);
+                await WaitUntilAsync(() => Names().Contains("logs/"), "Missing child directory after Tab.");
+                CollectionAssert.AreEqual(directoriesOnly ? new[] { "logs/" } : new[] { "local.txt", "logs/" }, Names());
+                Assert.AreEqual(command + inserted,
+                    Encoding.UTF8.GetString(channel.Writes.Skip(before).SelectMany(bytes => bytes).ToArray()));
+                Assert.AreEqual(earlyTab ? 0 : 1, filesFactory.ConnectCount);
+                Assert.AreEqual(earlyTab ? 2 : 0, shared.Sessions.Count);
+                Assert.IsTrue(shared.Sessions.All(session => session.IsDisposed));
+
+                if (!directoriesOnly)
+                {
+                    window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, string.Empty);
+                    window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, string.Empty);
+                    await WaitUntilAsync(() => channel.Writes.Count >= before + 4, "Missing file insert.");
+                    Assert.AreEqual("local.txt", Encoding.UTF8.GetString(channel.Writes.Last()));
+                    Assert.AreEqual(0, rows.Children.Count);
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
     public async Task TerminalCompletion_CdAutomaticallyListsOnlyDirectories()
     {
         var host = await _service.CreateAsync(CreateHost("Directory completion", "192.0.2.40"));
@@ -1260,6 +1388,70 @@ public sealed class SshSessionUiTests
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken)
                 .ConfigureAwait(false);
         }
+    }
+
+    [TestMethod]
+    public async Task TerminalHistory_ShowsScrollbarOnOverflowAndTracksWheelAndDrag()
+    {
+        var host = await _service.CreateAsync(CreateHost("History", "127.0.0.1"));
+        var channel = new FakeSshTerminalChannel("first");
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(new FakeSshSessionConnection(channel));
+
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            await using var workspace = new WorkspaceViewModel(_service, factory);
+            var window = new WorkspaceWindow(workspace) { Width = 1200, Height = 800 };
+            try
+            {
+                window.Show();
+                await workspace.ConnectHostAsync(host);
+                var pane = ((SshSessionTabViewModel)workspace.SelectedSession!).Panes[0];
+                var terminal = FindTerminalView(window);
+                var scroll = window.GetVisualDescendants().OfType<Arc.ScrollArea>()
+                    .Single(area => area.Name == "HistoryScroll");
+                await WaitUntilAsync(() => terminal.IsFocused && pane.Snapshot is { } frame &&
+                    RowText(frame.Rows[0]).StartsWith("first", StringComparison.Ordinal), "No terminal output.");
+                var rows = pane.Snapshot!.Rows.Length;
+                channel.EmitOutput(string.Concat(Enumerable.Repeat("\r\nline", rows - 1)));
+                await WaitUntilAsync(() => pane.Snapshot!.Cursor.Row == rows - 1, "Page did not fill.");
+                Assert.IsFalse(scroll.IsVisible);
+
+                channel.EmitOutput("\r\nextra");
+                await WaitUntilAsync(() => scroll.IsEffectivelyVisible && scroll.Offset.Y > 0,
+                    "The first history row should reveal the scrollbar.");
+                channel.EmitOutput(string.Concat(Enumerable.Repeat("\r\nmore", rows)));
+                await WaitUntilAsync(() => scroll.Offset.Y >= scroll.Viewport.Height &&
+                    scroll.Offset.Y == scroll.Extent.Height - scroll.Viewport.Height, "Not at bottom.");
+                var point = terminal.TranslatePoint(terminal.CellBounds(2, 0, 1).Center, window)!.Value;
+                window.MouseWheel(point, new Vector(0, 1), RawInputModifiers.None);
+                await WaitUntilAsync(() => pane.IsViewingHistory &&
+                    scroll.Offset.Y < scroll.Extent.Height - scroll.Viewport.Height, "Wheel did not move the thumb.");
+
+                var start = scroll.TranslatePoint(new Point(5, scroll.Bounds.Height * 0.7), window)!.Value;
+                var top = scroll.TranslatePoint(new Point(5, 1), window)!.Value;
+                window.MouseDown(start, Avalonia.Input.MouseButton.Left);
+                window.MouseMove(top, RawInputModifiers.LeftMouseButton);
+                window.MouseUp(top, Avalonia.Input.MouseButton.Left);
+                await WaitUntilAsync(() => pane.Snapshot!.Scrollbar.Offset == 0, "Dragging did not reach history start.");
+                StringAssert.StartsWith(RowText(pane.Snapshot!.Rows[0]), "first");
+                await WaitUntilAsync(() => terminal.IsFocused, "Dragging lost keyboard focus.");
+
+                window.KeyTextInput("x");
+                await WaitUntilAsync(() => !pane.IsViewingHistory &&
+                    scroll.Offset.Y == scroll.Extent.Height - scroll.Viewport.Height,
+                    "Thumb did not return to bottom.");
+                channel.EmitOutput("\u001b[?1049h");
+                await WaitUntilAsync(() => !scroll.IsVisible, "Alternate screen showed shell history.");
+                channel.EmitOutput("\u001b[?1049l");
+                await WaitUntilAsync(() => scroll.IsVisible, "Shell history was not restored.");
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
     }
 
     [TestMethod]
@@ -3831,6 +4023,20 @@ public sealed class SshSessionUiTests
             }
 
             await Task.Delay(25);
+        }
+    }
+
+    private sealed class SharedSftpConnection(FakeSshTerminalChannel channel, Func<UiSftpDirectorySession> create)
+        : FakeSshSessionConnection(channel), ISshFileSessionConnection
+    {
+        public List<UiSftpDirectorySession> Sessions { get; } = [];
+
+        public ValueTask<ISftpDirectorySession> OpenSftpAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var session = create();
+            Sessions.Add(session);
+            return ValueTask.FromResult<ISftpDirectorySession>(session);
         }
     }
 

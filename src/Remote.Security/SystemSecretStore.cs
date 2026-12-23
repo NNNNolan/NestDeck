@@ -39,6 +39,12 @@ public sealed class SystemSecretStore : ISecretStore, IDisposable
         return new SystemSecretStore(backend);
     }
 
+    public static SystemSecretStore Create(ISecretStore backend)
+    {
+        ArgumentNullException.ThrowIfNull(backend);
+        return new SystemSecretStore(backend);
+    }
+
     public ValueTask<SecretMaterial?> ResolveAsync(
         SecretReference reference,
         CancellationToken cancellationToken)

@@ -21,7 +21,7 @@ internal static class RdpTls
 {
     private const string ServerAuthOid = "1.3.6.1.5.5.7.3.1";
 
-    /// <summary>The protocols offered on a first attempt, on every platform.</summary>
+    /// <summary>The protocols offered on a first attempt, filtered per OS in <see cref="ResolveSupportedProtocols" />.</summary>
     internal const SslProtocols DefaultProtocols = SslProtocols.Tls12 | SslProtocols.Tls13;
 
     internal static SslClientAuthenticationOptions CreateClientAuthenticationOptions(string targetHost, bool pinned,
@@ -30,7 +30,7 @@ internal static class RdpTls
         return new SslClientAuthenticationOptions
         {
             TargetHost = targetHost,
-            EnabledSslProtocols = protocols,
+            EnabledSslProtocols = ResolveSupportedProtocols(protocols),
             AllowRenegotiation = false,
             // Every RDP connection gets a full handshake. By default SslStream resumes the previous TLS session to
             // the same host within the process (the abbreviated handshake carries no certificate), and Windows'
@@ -109,6 +109,17 @@ internal static class RdpTls
             throw;
         }
         return ssl;
+    }
+
+    internal static SslProtocols ResolveSupportedProtocols(SslProtocols protocols, bool? isIosOverride = null)
+    {
+        if (isIosOverride ?? OperatingSystem.IsIOS())
+        {
+            SslProtocols filtered = protocols & ~SslProtocols.Tls13;
+            return filtered == SslProtocols.None ? SslProtocols.Tls12 : filtered;
+        }
+
+        return protocols;
     }
 
     internal enum RevocationProblem { None, Unknown, Revoked }

@@ -28,7 +28,32 @@ public static class RemoteServiceRegistration
         this IServiceCollection services,
         string? databasePath = null)
     {
+        return AddRemoteServices(
+            services,
+            databasePath,
+            static () => SystemSecretStore.CreateDefault());
+    }
+
+    public static IServiceCollection AddRemoteServices(
+        this IServiceCollection services,
+        string databasePath,
+        ISecretStore secretStore)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
+        ArgumentNullException.ThrowIfNull(secretStore);
+        return AddRemoteServices(
+            services,
+            databasePath,
+            () => SystemSecretStore.Create(secretStore));
+    }
+
+    private static IServiceCollection AddRemoteServices(
+        IServiceCollection services,
+        string? databasePath,
+        Func<SystemSecretStore> createSecretStore)
+    {
         ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(createSecretStore);
         var resolvedDatabasePath = databasePath ?? SqliteHostStore.GetDefaultDatabasePath();
 
         services.AddSingleton(_ => new SqliteHostStore(resolvedDatabasePath));
@@ -43,7 +68,7 @@ public static class RemoteServiceRegistration
         services.AddSingleton<IRdpCertificateTrustStore>(
             _ => new SqliteRdpCertificateTrustStore(resolvedDatabasePath));
         services.AddSingleton<RdpCertificateTrustService>();
-        services.AddSingleton<ISecretStore>(_ => SystemSecretStore.CreateDefault());
+        services.AddSingleton<ISecretStore>(_ => createSecretStore());
         services.AddSingleton<SensitiveTextRedactor>();
         services.AddSingleton<ConversationAliasRegistry>();
         services.AddSingleton<IConversationAliasRegistry>(static provider =>

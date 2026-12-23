@@ -1,10 +1,12 @@
 using System.Net.Sockets;
 using Remote.Core.Connections;
+using Remote.Core.Files;
 using Remote.Core.Security;
 using Remote.Security;
 using Remote.Ssh;
 using VelaShell.Ssh.Channels;
 using VelaShell.Ssh.Diagnostics;
+using VelaShell.Ssh.Session;
 using VelaShell.Ssh.Sftp;
 
 namespace Remote.Sftp;
@@ -73,6 +75,52 @@ public sealed class SftpConnector
             }
 
             throw failure;
+        }
+    }
+
+    /// <summary>
+    /// Opens the SFTP subsystem on an already authenticated transport.
+    /// The returned session owns only its subsystem channel, never the shared SSH connection.
+    /// </summary>
+    public static async ValueTask<ISftpDirectorySession> ConnectSharedAsync(
+        SshConnection connection,
+        string hostFingerprint,
+        NetworkEndpoint endpoint,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentException.ThrowIfNullOrWhiteSpace(hostFingerprint);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        SftpFileSystem? fileSystem = null;
+        try
+        {
+            fileSystem = await SftpFileSystem
+                .ConnectAsync(connection, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+            return new SftpSession(
+                new VelaSftpFileSystemBackend(fileSystem),
+                NonOwningAsyncDisposable.Instance,
+                endpoint,
+                hostFingerprint);
+        }
+        catch (OperationCanceledException)
+        {
+            if (fileSystem is not null)
+            {
+                await fileSystem.DisposeAsync().ConfigureAwait(false);
+            }
+
+            throw;
+        }
+        catch (Exception exception)
+        {
+            if (fileSystem is not null)
+            {
+                await fileSystem.DisposeAsync().ConfigureAwait(false);
+            }
+
+            throw MapException(exception);
         }
     }
 
@@ -172,5 +220,12 @@ public sealed class SftpConnector
             1 => errors[0],
             _ => new AggregateException("SFTP connection cleanup failed.", errors),
         };
+    }
+
+    private sealed class NonOwningAsyncDisposable : IAsyncDisposable
+    {
+        public static NonOwningAsyncDisposable Instance { get; } = new();
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

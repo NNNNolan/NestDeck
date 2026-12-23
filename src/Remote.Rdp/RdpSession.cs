@@ -699,6 +699,7 @@ public sealed partial class RdpSession : IAsyncDisposable
 
         return new RdpClientOptions
         {
+            Transport = RdpTransportMode.Tcp,
             Host = _plan.Host,
             Port = _plan.Port,
             Username = _plan.Username,

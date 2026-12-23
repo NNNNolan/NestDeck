@@ -1,10 +1,21 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using VelaShell.Rdp;
 
 namespace Remote.Rdp.Tests;
 
 [TestClass]
 public sealed class RdpSessionResolutionTests
 {
+    [TestMethod]
+    public async Task SessionStart_UsesTcpWithDynamicResolution()
+    {
+        await using var fixture = await RdpTestFixtures.CreateConnectedSessionAsync();
+
+        var options = fixture.Factory.Attempts.Single();
+        Assert.AreEqual(RdpTransportMode.Tcp, options.Transport);
+        Assert.IsTrue(options.DynamicResolution);
+    }
+
     [TestMethod]
     public async Task ViewportBeforeStart_OverridesImportedSizeAndSetsScale()
     {

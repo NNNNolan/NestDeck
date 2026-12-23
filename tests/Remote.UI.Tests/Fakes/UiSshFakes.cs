@@ -65,7 +65,7 @@ internal delegate ValueTask<ISshSessionConnection> ConnectStep(
     IProgress<SshConnectionPhase>? progress,
     CancellationToken cancellationToken);
 
-internal sealed class FakeSshSessionConnection : ISshSessionConnection
+internal class FakeSshSessionConnection : ISshSessionConnection
 {
     private readonly Queue<FakeSshTerminalChannel> _channels;
     private readonly List<PtySize> _openSizes = [];

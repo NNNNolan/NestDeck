@@ -1,0 +1,146 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:vm="using:Remote.Mobile.ViewModels"
+             x:Class="Remote.Mobile.Views.SessionsView"
+             x:DataType="vm:SessionsViewModel"
+             Background="{DynamicResource Canvas}">
+  <Grid RowDefinitions="Auto,Auto,*">
+    <StackPanel Grid.Row="0" Margin="14,16,14,12" Spacing="3">
+      <TextBlock Text="会话" Classes="page-title" />
+      <TextBlock Text="{Binding ActiveCountText}" Classes="caption" />
+    </StackPanel>
+
+    <Border Grid.Row="1" Margin="14,0,14,12">
+      <arc:SegmentedControl SelectedIndex="{Binding SelectedSectionIndex, Mode=TwoWay}">
+        <arc:SegmentedItem Content="{Binding ActiveCountText}" />
+        <arc:SegmentedItem Content="最近" />
+      </arc:SegmentedControl>
+    </Border>
+
+    <arc:ScrollArea Grid.Row="2" FadeLength="18">
+      <Grid Margin="14,0,14,16">
+        <StackPanel IsVisible="{Binding ShowActive}" Spacing="8">
+          <ItemsControl ItemsSource="{Binding Active}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Spacing="8" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:SessionItem">
+                <Border Classes="card" Padding="12">
+                  <StackPanel Spacing="10">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <Border Grid.Column="0" Classes="tile">
+                        <Panel>
+                          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Terminal}" Size="18"
+                                        IsVisible="{Binding IsSsh}"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
+                          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Monitor}" Size="18"
+                                        IsVisible="{Binding IsRdp}"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Panel>
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="10,0,8,0" Spacing="2">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <TextBlock Text="{Binding HostName}" Classes="item-title"
+                                     MaxWidth="170" TextTrimming="CharacterEllipsis"
+                                     TextWrapping="NoWrap" />
+                          <Border Classes="tag" Padding="6,2" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding ProtocolLabel}" FontSize="10.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Muted}" />
+                          </Border>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <Border Width="7" Height="7" CornerRadius="4"
+                                  Background="{DynamicResource Success}" VerticalAlignment="Center" />
+                          <TextBlock Text="{Binding Status}" Classes="caption" />
+                        </StackPanel>
+                      </StackPanel>
+                      <arc:Button Grid.Column="2" Classes="icon" HorizontalAlignment="Right"
+                                  Click="OnCloseSessionClick">
+                        <arc:ArcGlyph Data="{x:Static arc:ArcIcons.X}" Size="18" />
+                      </arc:Button>
+                    </Grid>
+
+                    <Border Background="{DynamicResource SurfaceAlt}"
+                            BorderBrush="{DynamicResource Hairline}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="10,8">
+                      <TextBlock Text="{Binding Detail}" Classes="mono caption"
+                                 TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                    </Border>
+
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Grid.Column="0" Text="{Binding Duration}" Classes="caption"
+                                 VerticalAlignment="Center" />
+                      <arc:Button Grid.Column="1" Classes="text" Click="OnOpenSessionClick">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                          <TextBlock Text="返回" FontSize="13" FontWeight="SemiBold"
+                                     Foreground="{DynamicResource Accent}" />
+                          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ChevronRight}" Size="14"
+                                        Foreground="{DynamicResource Accent}" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </arc:Button>
+                    </Grid>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <StackPanel IsVisible="{Binding !HasActive}" HorizontalAlignment="Center" Spacing="8" Margin="0,56,0,0">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Activity}" Size="32"
+                          Foreground="{DynamicResource Subdued}" HorizontalAlignment="Center" />
+            <TextBlock Text="没有进行中的会话" FontSize="15" FontWeight="SemiBold" />
+            <TextBlock Text="连接主机后会话会显示在这里" Classes="caption" />
+          </StackPanel>
+        </StackPanel>
+
+        <StackPanel IsVisible="{Binding ShowRecent}" Spacing="8">
+          <Border Classes="group-card" Padding="0" IsVisible="{Binding HasRecent}">
+            <ItemsControl ItemsSource="{Binding Recent}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:SessionItem">
+                  <StackPanel>
+                    <Grid ColumnDefinitions="Auto,*,Auto" Margin="12,10">
+                      <Border Grid.Column="0" Classes="tile" Width="36" Height="36">
+                        <Panel>
+                          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Terminal}" Size="16"
+                                        IsVisible="{Binding IsSsh}"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
+                          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Monitor}" Size="16"
+                                        IsVisible="{Binding IsRdp}"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Panel>
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="10,0,8,0"
+                                  Background="Transparent"
+                                  PointerPressed="OnRecentPressed">
+                        <TextBlock Text="{Binding HostName}" Classes="item-title" />
+                        <TextBlock Text="{Binding Detail}" Classes="mono caption"
+                                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                        <TextBlock Text="{Binding Status}" Classes="caption" />
+                      </StackPanel>
+                      <arc:Button Grid.Column="2" Classes="text" Content="重连"
+                                  VerticalAlignment="Center" Click="OnReconnectSessionClick" />
+                    </Grid>
+                    <Border Classes="divider" Margin="12,0" />
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Border>
+
+          <StackPanel IsVisible="{Binding !HasRecent}" HorizontalAlignment="Center" Spacing="8" Margin="0,56,0,0">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Clock3}" Size="32"
+                          Foreground="{DynamicResource Subdued}" HorizontalAlignment="Center" />
+            <TextBlock Text="没有最近会话" FontSize="15" FontWeight="SemiBold" />
+          </StackPanel>
+        </StackPanel>
+      </Grid>
+    </arc:ScrollArea>
+  </Grid>
+</UserControl>

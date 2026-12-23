@@ -119,6 +119,11 @@ internal static class NlaSecurityContext
     /// </summary>
     internal static string UnixPackage(string domain, string username, string password, string targetHost)
     {
+        if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+        {
+            return "NTLM";
+        }
+
         string target = NegotiateSecurityContext.ServiceTarget(targetHost);
         if (target.Length == 0)
         {
@@ -141,7 +146,8 @@ internal static class NlaSecurityContext
             });
             _ = kerberos.GetOutgoingBlob([], out status);
         }
-        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or TypeInitializationException)
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or TypeInitializationException
+            or PlatformNotSupportedException or NotSupportedException)
         {
             return "NTLM";
         }

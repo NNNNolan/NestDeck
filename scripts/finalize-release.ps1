@@ -7,7 +7,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Directory = [IO.Path]::GetFullPath($Directory, (Get-Location).Path)
-$expectedNames = @("Remote-$Version-online-setup.exe")
+$expectedNames = @(
+    "Remote-$Version-online-setup.exe"
+    "Remote-$Version-android.apk"
+    "Remote-$Version-ios-arm64-unsigned.ipa"
+)
 foreach ($architecture in @('x64', 'arm64')) {
     $expectedNames += "Remote-$Version-win-$architecture.zip"
     $expectedNames += "Remote-$Version-win-$architecture-setup.exe"

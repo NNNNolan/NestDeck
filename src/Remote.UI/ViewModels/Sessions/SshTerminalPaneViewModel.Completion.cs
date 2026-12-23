@@ -24,6 +24,7 @@ public sealed partial class SshTerminalPaneViewModel
     private bool _primaryPromptPending;
     private string? _completionDraft;
     private ShellAnchor? _completionStart;
+    private long _inputStartRevision;
     private bool _predictionPending;
     private string? _pendingSubmittedCommand;
     private string? _lastPublicCommandName;
@@ -101,7 +102,8 @@ public sealed partial class SshTerminalPaneViewModel
 
     internal IReadOnlyList<PosixCompletionCandidate> GetCompletions()
     {
-        if (!CanCompleteInput || _completionDraft is not { } draft)
+        if (!CanCompleteInput || HasRedrawnInput() || _completionDraft is not { } draft ||
+            !draft.All(IsSimpleInputCharacter) || TryGetPathArgument(draft, out _, out _))
         {
             return [];
         }
@@ -129,10 +131,11 @@ public sealed partial class SshTerminalPaneViewModel
         return candidates.DistinctBy(candidate => candidate.InsertText).Take(8).ToArray();
     }
 
-    internal void TrackCompletionText(string text)
+    internal void TrackCompletionText(string text, bool isPath = false)
     {
-        if (!CanCompleteInput || _completionDraft is not { } draft ||
-            text.Length > MaximumDraftLength - draft.Length || !text.All(IsSimpleInputCharacter))
+        if (!CanCompleteInput || HasRedrawnInput() || _completionDraft is not { } draft ||
+            text.Length > MaximumDraftLength - draft.Length ||
+            (isPath ? text.Any(char.IsControl) : !text.All(IsSimpleInputCharacter)))
         {
             _predictionPending = false;
             InvalidateCompletionDraft();
@@ -144,6 +147,11 @@ public sealed partial class SshTerminalPaneViewModel
         _completionDraft = draft + text;
         CompletionRevision++;
     }
+
+    // Readline can repeat OSC 133 A/B followed by the existing input after listing Tab matches.
+    private bool HasRedrawnInput() =>
+        CompletionRevision == _inputStartRevision && _completionStart is { } start && _shellFrame is { } frame &&
+        (frame.Cursor.Row != start.ViewportRow(frame) || frame.Cursor.Column != start.Column);
 
     internal void TrackCompletionKey(in KeyInput key)
     {
@@ -215,29 +223,12 @@ public sealed partial class SshTerminalPaneViewModel
         CancellationToken cancellationToken)
     {
         if (!CanCompleteInput || _completionDraft is not { } draft ||
-            _session.Files?.Pane is not { IsReady: true } files ||
-            files.RemoteWorkingDirectory is not { } home ||
-            !SftpPathRules.IsAbsolute(home, FilePathStyle.Posix))
-        {
-            return [];
-        }
-
-        var boundary = draft.LastIndexOf(' ');
-        if (boundary < 0 || !AcceptsPath(draft[..boundary]))
-        {
-            return [];
-        }
-
-        var directoryChange = IsDirectoryChange(draft[..boundary]);
-        var prefix = draft[(boundary + 1)..];
-        if (prefix.StartsWith('-') ||
-            (!explicitlyRequested && !directoryChange && !prefix.Contains('/')) ||
+            !TryGetPathArgument(draft, out var prefix, out var directoriesOnly) ||
             (prefix.StartsWith('~') && !prefix.StartsWith("~/", StringComparison.Ordinal)))
         {
             return [];
         }
 
-        var workingDirectory = GetShellWorkingDirectory();
         var slash = prefix.LastIndexOf('/');
         var folder = prefix[..(slash + 1)];
         var namePrefix = prefix[(slash + 1)..];
@@ -246,18 +237,19 @@ public sealed partial class SshTerminalPaneViewModel
             return [];
         }
 
-        string directory;
-        if (folder.StartsWith('/') || folder.StartsWith("~/", StringComparison.Ordinal))
+        var directory = folder;
+        if (!folder.StartsWith('/') && !folder.StartsWith("~/", StringComparison.Ordinal))
         {
-            directory = SftpPathRules.ResolveTyped(folder, home, home, FilePathStyle.Posix);
+            if (GetShellWorkingDirectory() is not { } workingDirectory)
+            {
+                return [];
+            }
+
+            directory = workingDirectory.TrimEnd('/') + "/" + folder;
         }
-        else if (workingDirectory is not null)
-        {
-            directory = folder.Length == 0
-                ? workingDirectory
-                : SftpPathRules.ResolveTyped(folder, workingDirectory, home, FilePathStyle.Posix);
-        }
-        else
+
+        var files = _session.Files?.Pane;
+        if (files?.IsReady != true && _handle?.FileConnection is null)
         {
             return [];
         }
@@ -274,7 +266,7 @@ public sealed partial class SshTerminalPaneViewModel
         return entries.Where(entry =>
                 entry.Name.Length > 0 && entry.Name is not ("." or "..") &&
                 !entry.Name.Contains('/') && !entry.Name.Any(char.IsControl) &&
-                (!directoryChange || entry.Kind == FileEntryKind.Directory) &&
+                (!directoriesOnly || entry.Kind == FileEntryKind.Directory) &&
                 entry.Name.StartsWith(namePrefix, StringComparison.Ordinal) &&
                 (namePrefix.StartsWith('.') || !entry.Name.StartsWith('.')))
             .OrderBy(entry => entry.Name, StringComparer.Ordinal)
@@ -282,7 +274,7 @@ public sealed partial class SshTerminalPaneViewModel
             {
                 var trailer = entry.Kind == FileEntryKind.Directory ? "/" : string.Empty;
                 var suffix = entry.Name[namePrefix.Length..];
-                if (namePrefix.Length == 0 && folder.Length == 0 && suffix.StartsWith('-'))
+                if (namePrefix.Length == 0 && folder.Length == 0 && (suffix.StartsWith('-') || suffix.StartsWith('~')))
                 {
                     suffix = "./" + suffix;
                 }
@@ -297,14 +289,14 @@ public sealed partial class SshTerminalPaneViewModel
     }
 
     private async Task<IReadOnlyList<FileEntry>> GetPathDirectoryEntriesAsync(
-        SftpPaneViewModel files,
+        SftpPaneViewModel? files,
         string directory,
         bool refresh,
         CancellationToken cancellationToken)
     {
-        var filesId = files.InstanceId;
-        var remoteGeneration = files.RemoteGeneration;
-        var navigationRevision = files.NavigationRevision;
+        var filesId = files?.InstanceId ?? PaneId;
+        var remoteGeneration = files?.RemoteGeneration ?? _readVersion;
+        var navigationRevision = files?.NavigationRevision ?? 0;
         if (_pathDirectoryRequest is { } request &&
             request.Matches(filesId, remoteGeneration, navigationRevision, directory))
         {
@@ -345,12 +337,33 @@ public sealed partial class SshTerminalPaneViewModel
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        var task = files.ListDirectoryAsync(directory, files.RemoteSessionToken);
+        var task = ListPathDirectoryAsync(files, directory);
         var nextRequest = new PathDirectoryRequest(
             filesId, remoteGeneration, navigationRevision, directory, task);
         _pathDirectoryRequest = nextRequest;
         _ = ObservePathDirectoryRequestAsync(nextRequest);
         return await task.WaitAsync(cancellationToken).ConfigureAwait(true);
+    }
+
+    private async Task<IReadOnlyList<FileEntry>> ListPathDirectoryAsync(SftpPaneViewModel? files, string directory)
+    {
+        if (files is { IsReady: true, RemoteWorkingDirectory: { } home })
+        {
+            var path = SftpPathRules.ResolveTyped(directory, home, home, FilePathStyle.Posix);
+            return await files.ListDirectoryAsync(path, files.RemoteSessionToken).ConfigureAwait(true);
+        }
+
+        // A closed file dock must not trigger a second login or open the file panel.
+        if (_handle?.FileConnection is not { } connection || _readCancellation is not { } lifetime)
+        {
+            return [];
+        }
+
+        var token = lifetime.Token;
+        await using var session = await connection.OpenSftpAsync(token).ConfigureAwait(false);
+        var resolved = SftpPathRules.ResolveTyped(
+            directory, session.WorkingDirectory, session.WorkingDirectory, FilePathStyle.Posix);
+        return await session.ListAsync(resolved, token).ConfigureAwait(false);
     }
 
     private async Task ObservePathDirectoryRequestAsync(PathDirectoryRequest request)
@@ -464,6 +477,7 @@ public sealed partial class SshTerminalPaneViewModel
                 }
 
                 _completionDraft = _primaryPromptPending ? string.Empty : null;
+                _inputStartRevision = CompletionRevision;
                 _pendingAnchor = _primaryPromptPending ? SemanticPromptKind.InputStart : null;
                 _primaryPromptPending = false;
                 break;
@@ -594,6 +608,11 @@ public sealed partial class SshTerminalPaneViewModel
 
     private static bool IsPublicHistory(string draft)
     {
+        if (!draft.All(IsSimpleInputCharacter))
+        {
+            return false;
+        }
+
         var words = draft.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var preceding = string.Empty;
         foreach (var word in words)
@@ -699,15 +718,81 @@ public sealed partial class SshTerminalPaneViewModel
         return false;
     }
 
-    private static bool AcceptsPath(string preceding)
+    private static bool TryGetPathArgument(string draft, out string prefix, out bool directoriesOnly)
     {
-        var words = preceding.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return words.Length > 0 && (words[0] is "cd" or "cat" or "ls") &&
-            words.Skip(1).All(word => word.StartsWith('-'));
+        prefix = string.Empty;
+        directoriesOnly = false;
+        if (!draft.Contains(' '))
+        {
+            return false;
+        }
+
+        var words = ReadPathArguments(draft, out prefix);
+        var index = words is ["sudo", ..] ? 1 : 0;
+        if (index >= words.Count || (prefix.StartsWith('-') && !words.Contains("--")))
+        {
+            return false;
+        }
+
+        var command = words[index];
+        if (command is "cd" or "pushd" or "mkdir" or "rmdir")
+        {
+            directoriesOnly = true;
+            return command is "mkdir" or "rmdir" || words.Skip(index + 1).All(word => word.StartsWith('-'));
+        }
+
+        return command switch
+        {
+            "chmod" or "chown" or "chgrp" or "grep" or "rg" =>
+                words.Skip(index + 1).Any(word => !word.StartsWith('-')),
+            "ls" or "tree" or "du" or "find" or
+            "cp" or "mv" or "rm" or "ln" or "touch" or "file" or "stat" or "diff" or "realpath" or "readlink" or
+            "cat" or "less" or "more" or "head" or "tail" or "wc" or "sort" or "uniq" or "tee" or
+            "vi" or "vim" or "nvim" or "nano" or "view" or "emacs" or "source" or "." => true,
+            _ => false,
+        };
     }
 
-    private static bool IsDirectoryChange(string preceding) =>
-        preceding.Split(' ', StringSplitOptions.RemoveEmptyEntries) is ["cd", ..];
+    // Decode only the single-quoted suffixes emitted by EscapePathSuffix, including embedded apostrophes.
+    private static List<string> ReadPathArguments(string draft, out string prefix)
+    {
+        var words = new List<string>();
+        var word = new StringBuilder();
+        for (var i = 0; i < draft.Length; i++)
+        {
+            if (draft[i] == '\'')
+            {
+                var end = draft.IndexOf('\'', i + 1);
+                if (end < 0)
+                {
+                    prefix = string.Empty;
+                    return [];
+                }
+
+                word.Append(draft, i + 1, end - i - 1);
+                i = end;
+            }
+            else if (draft[i] == '\\' && i + 1 < draft.Length && draft[i + 1] == '\'')
+            {
+                word.Append(draft[++i]);
+            }
+            else if (draft[i] == ' ')
+            {
+                if (word.Length > 0)
+                {
+                    words.Add(word.ToString());
+                    word.Clear();
+                }
+            }
+            else
+            {
+                word.Append(draft[i]);
+            }
+        }
+
+        prefix = word.ToString();
+        return words;
+    }
 
     private static string EscapePathSuffix(string suffix) =>
         suffix.All(character => IsSimpleInputCharacter(character) && character is not (' ' or '~'))
