@@ -60,15 +60,14 @@ header {
 nav, .utilities, footer { font-size: 14px; color: #bdc3bd; }
 nav { gap: clamp(23px, 2.7vw, 42px); }
 footer a:not(.brand) .icon { font-size: .8em; }
-nav :is(a, button):hover, .github a:hover, .language:hover, footer a:hover, .platforms a:hover { color: var(--light); }
+nav :is(a, button):hover, .utilities > a:hover, .language:hover, footer a:hover, .platforms a:hover { color: var(--light); }
 .utilities { margin-left: auto; gap: 23px; }
 .language { gap: 8px; position: relative; cursor: pointer; }
 .language .icon:first-child { font-size: 16px; }
 .language .icon:last-of-type { font-size: 11px; }
 .language select { position: absolute; inset: 0; width: 100%; opacity: 0; }
 option { color: var(--text); background: var(--surface); }
-.github { display: flex; align-items: center; gap: 6px; font-size: 20px; line-height: 1; border-left: 1px solid #343835; padding-left: 23px; }
-.github .star { color: #ffcf55; font-size: 16px; }
+.github { font-size: 20px; border-left: 1px solid #343835; padding-left: 23px; line-height: 1; }
 .menu, .menu[aria-expanded=false] i:last-child, .menu[aria-expanded=true] i:first-child { display: none; }
 .hero { overflow: clip; border-bottom: 1px solid var(--line); }
 .hero-inner {
@@ -226,7 +225,6 @@ footer .mark { transform: scale(.8); }
   .packages:empty { display: none; }
 }
 @media (max-width: 560px) {
-  .utilities { gap: 12px; }
   .language .icon:last-of-type { display: none; }
   .language { font-size: 13px; gap: 5px; }
   .button { font-size: 14px; min-height: 46px; padding: 0 18px; gap: 7px; }
@@ -252,9 +250,6 @@ footer .mark { transform: scale(.8); }
   .intro, .availability { font-size: 14px; }
   footer .wrap { flex-wrap: wrap; gap: 12px 22px; }
   footer .brand { width: 100%; }
-}
-@media (max-width: 360px), (801px <= width <= 860px) {
-  .language span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   :root { scroll-behavior: auto; }
