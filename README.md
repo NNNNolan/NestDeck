@@ -1,84 +1,59 @@
 # NestDeck
 
-NestDeck 是基于 .NET 11、Avalonia 和 TKCode.Arc 的远程连接管理工具，支持 Windows、Linux、macOS、Android 和 iOS。
+English | [简体中文](README.zh-CN.md) | [Download](https://github.com/NNNNolan/NestDeck/releases) | [Changelog](CHANGELOG.md)
 
-Remote 桌面版按旧文件名查找更新。首次升级时，请退出旧版，手动下载安装 NestDeck 并启动一次。新版沿用原有的主机库、设置和凭据。Windows 原目录安装和 Linux 系统包会在首次启动时迁移已启用的登录启动项。[下载版本](https://github.com/NNNNolan/Remote/releases) | [更新日志](CHANGELOG.md)
+NestDeck is a cross-platform SSH, SFTP, RDP, and VNC client with local terminals, SSH tunnels, and container management for Docker and Podman. It uses .NET 11, Avalonia, and TKCode.Arc.
 
-## 功能
+## Upgrading from Remote
 
-- 主机库与常见客户端配置导入
-- SSH 终端、分屏和快速启动
-- SFTP 文件浏览与传输队列
-- Docker 容器查看和常用操作
-- 会话监控、事件日志和 AI 助手
-- RDP 和 VNC 远程桌面
-- Telnet 和串口终端
+**For your first desktop upgrade, quit Remote, download and install NestDeck manually, then open it once.** The old updater looks for packages under their previous names. NestDeck reuses your hosts, settings, and saved credentials. If Remote was set to launch at login, NestDeck migrates that setting on Linux system packages and on Windows installations in the original directory.
 
-## 数据位置
+## Desktop
 
-桌面数据继续存放在 `LocalApplicationData/Remote`。主数据库名为 `remote.db`。
+The Windows, Linux, and macOS releases include self-contained installers and portable packages for x64 and ARM64.
 
-| 系统 | 数据目录 | 主数据库 |
+- **Hosts and sessions** Import host profiles from other clients, launch sessions from quick search, split terminals into panes, and drag tabs to reorder them.
+- **Local terminals** Choose an installed shell when you add a local host. Opening the same profile again starts a separate terminal in a new tab.
+- **SSH** Connect through up to eight jump hosts and one SOCKS5 or HTTP CONNECT proxy. You can save proxy credentials with the host.
+- **SSH tunnels** Save local, remote, and dynamic SOCKS5 forwarding rules. Name a tunnel, start it automatically on connection, or control it from the session toolbar.
+- **Files and containers** Browse remote directories and queue SFTP transfers. After connecting over SSH, NestDeck detects Docker or Podman so you can manage containers from the same session.
+- **Other connections** Access remote desktops over RDP or VNC and connect to devices over Telnet or a serial port.
+- **Monitoring and AI** View SSH metrics and event logs or work with the built-in AI assistant.
+
+### Read-only MCP server
+
+Open **Settings → MCP** to copy a JSON or TOML configuration. Both stdio (`--mcp`) and the loopback HTTP server expose the application version and an anonymized host inventory. The HTTP server also reports the connection state of open tabs and the SSH metrics and container statistics already collected by the desktop app.
+
+## Android and iOS
+
+Manage hosts, switch between SSH and RDP sessions, browse and transfer files over SFTP, and use the AI assistant. Install the APK on Android. Sign the ARM64 IPA before installing it on iOS.
+
+## Data and credentials
+
+NestDeck keeps desktop data in the original `Remote` directory.
+
+| System | Data directory | Main database |
 | --- | --- | --- |
 | Windows | `%LOCALAPPDATA%\Remote` | `%LOCALAPPDATA%\Remote\remote.db` |
 | Linux | `${XDG_DATA_HOME:-$HOME/.local/share}/Remote` | `${XDG_DATA_HOME:-$HOME/.local/share}/Remote/remote.db` |
 | macOS | `~/Library/Application Support/Remote` | `~/Library/Application Support/Remote/remote.db` |
 
-- `remote.db` 保存主机、主机密钥信任、事件日志和脱敏 AI 历史。
-- `appearance.json` 保存主题、语言、快捷键和字体偏好。
-- `ai-settings.json` 保存 AI 非秘密配置。
-- `close-behavior.json` 保存关闭窗口偏好。
+- `remote.db` stores hosts, trusted host keys, event logs, and redacted AI history.
+- `appearance.json` stores theme, language, shortcut, and font preferences.
+- `ai-settings.json` stores non-sensitive AI settings.
+- `close-behavior.json` stores what happens when you close the window.
 
-Windows 使用凭据管理器保存 SSH 密码和 API Key，Linux 使用 Secret Service。Android 和 iOS 沿用原应用标识 `com.tkcode.remote`。
+Windows uses Credential Manager for SSH passwords, proxy passwords, and API keys. Linux uses Secret Service via `secret-tool`. Android and iOS retain the application ID `com.tkcode.remote`.
 
-## 工程结构
+## Build and run
 
-解决方案将桌面启动项目 `NestDeck` 放在顶层。其余项目按共享库、协议、移动端和测试分组。[解决方案](NestDeck.slnx) | [PC 启动项目](src/NestDeck/NestDeck.csproj)
-
-| 路径 | 内容 |
-| --- | --- |
-| `src/NestDeck` | PC 启动入口、Avalonia 桌面界面、托盘和更新器 |
-| `src/NestDeck.Mobile` | Android 和 iOS 共用的界面及平台接口 |
-| `src/NestDeck.Android`、`src/NestDeck.iOS` | 移动端启动项目及系统集成 |
-| `src/NestDeck.Core` | 共享模型与接口 |
-| `src/NestDeck.Services` | 应用服务和业务编排 |
-| `src/NestDeck.Data` | SQLite 持久化 |
-| `src/NestDeck.Security` | 主机密钥校验和系统凭据存储 |
-| `src/NestDeck.Importers` | 主机配置导入 |
-| `src/Protocols/NestDeck.Protocols.{Ssh,Rdp,Vnc}` | SSH、SFTP、RDP 和 VNC 协议实现 |
-| `src/NestDeck.Ssh`、`src/NestDeck.Sftp` | SSH 会话、终端适配和远程文件操作 |
-| `src/NestDeck.Rdp`、`src/NestDeck.Vnc` | 远程桌面会话、证书和剪贴板集成 |
-| `src/NestDeck.Terminal` | Telnet 和串口会话 |
-| `src/NestDeck.Transfers` | 上传下载队列 |
-| `src/NestDeck.AI` | AI 客户端和历史记录 |
-| `tests` | 模块测试、界面测试及 `NestDeck.IntegrationTests` |
-| `build`、`scripts` | 各平台打包、校验和发布脚本 |
-
-## 上游参考与许可
-
-NestDeck 采用 MIT 许可证。三个协议库在本仓库维护，由各端通过 `ProjectReference` 一起构建。第三方代码与资源遵循各自的许可条款。[项目许可](LICENSE)
-
-| 本地库 | 参考来源 | 许可与声明 |
-| --- | --- | --- |
-| `NestDeck.Protocols.Ssh`（含 SFTP） | [joesdu/VelaShell 的独立 SSH 库，cee32a0](https://github.com/joesdu/VelaShell/tree/cee32a0db41fc213e67aa35503351682f584b442/src/VelaShell.Ssh) | [MIT](src/Protocols/NestDeck.Protocols.Ssh/LICENSE) 和 [NOTICE](src/Protocols/NestDeck.Protocols.Ssh/NOTICE.md) |
-| `NestDeck.Protocols.Rdp` | [VelaShell/velashell-plugins 的 RDP 库，afd9ab0](https://github.com/VelaShell/velashell-plugins/tree/afd9ab0907e9591a25c2cad8dd02b1e99fc5697c/src/VelaShell.Rdp) | [MIT](src/Protocols/NestDeck.Protocols.Rdp/LICENSE) 和 [第三方声明](src/Protocols/NestDeck.Protocols.Rdp/THIRD-PARTY-NOTICES.txt) |
-| `NestDeck.Protocols.Vnc` | [VelaShell/velashell-plugins 的 VNC 库，afd9ab0](https://github.com/VelaShell/velashell-plugins/tree/afd9ab0907e9591a25c2cad8dd02b1e99fc5697c/src/VelaShell.Vnc) | [MIT](src/Protocols/NestDeck.Protocols.Vnc/LICENSE) |
-
-SSH 的 MIT 许可适用于表中的独立子库，宿主项目采用 AGPL 许可。SSH 源码注释中的 `spec/` 和 `design/` 路径以协议文档的 `zh/ssh` 目录为基准。[SSH 协议文档](https://github.com/VelaShell/velashell-docs/tree/main/zh/ssh)
-
-RDP 图形解码保留 FreeRDP 的 Apache-2.0 许可和 Microsoft 等第三方声明。RDP 剪贴板适配参考插件仓库同一提交的 `RdpClipboardCodec.cs` 和 `RdpClipboardFiles.cs`。[剪贴板参考实现](https://github.com/VelaShell/velashell-plugins/tree/afd9ab0907e9591a25c2cad8dd02b1e99fc5697c/plugins/VelaShell.Plugin.Rdp)
-
-桌面安装包与便携包通过 `LICENSES.txt` 携带版权和许可声明。
-
-## 构建与运行
-
-桌面端需要 .NET SDK `11.0.100` 或同一功能带的更新补丁版。执行以下命令可直接启动桌面应用。
+Use .NET SDK `11.0.100` or a later patch in the same feature band. Run the desktop app from the repository root.
 
 ```powershell
 dotnet run --project src/NestDeck/NestDeck.csproj
 ```
 
-完整解决方案还需要 Android 和 iOS 工作负载。运行 SSH 环回测试时，按说明配置 Node.js 和 `REMOTE_SSH2_MODULE`。[环回测试说明](tests/NestDeck.IntegrationTests/Fixtures/README.md)
+The full solution also requires the Android and iOS workloads. For SSH loopback tests, install Node.js and set `REMOTE_SSH2_MODULE` as described in the [fixture guide](tests/NestDeck.IntegrationTests/Fixtures/README.md).
 
 ```powershell
 dotnet restore NestDeck.slnx --disable-parallel
@@ -86,40 +61,69 @@ dotnet build NestDeck.slnx --no-restore --disable-build-servers -maxcpucount:1 -
 dotnet test NestDeck.slnx --no-build --no-restore -maxcpucount:1 -- RunConfiguration.MaxCpuCount=1
 ```
 
-## 平台打包
+## Project layout
 
-桌面发布使用 Native AOT 单文件，无需安装 .NET。第三方原生库嵌入可执行文件，启动时校验并释放到用户缓存。每个平台必须在对应系统的原生工具链上编译。
+The [solution](NestDeck.slnx) opens with the [NestDeck desktop project](src/NestDeck/NestDeck.csproj) at the top level. The other projects are grouped into shared libraries, protocols, mobile apps, and tests.
 
-| 系统 | RID | 包内单文件主程序 |
+| Path | Purpose |
+| --- | --- |
+| `src/NestDeck` | Desktop entry point, Avalonia views, system tray and updater |
+| `src/NestDeck.Mobile` | Shared Android and iOS views and platform interfaces |
+| `src/NestDeck.Android`, `src/NestDeck.iOS` | Mobile entry points and OS integration |
+| `src/NestDeck.Core` | Shared models and interfaces |
+| `src/NestDeck.Services` | Application services and session coordination |
+| `src/NestDeck.Data` | SQLite persistence |
+| `src/NestDeck.Security` | Host key verification and system credential storage |
+| `src/NestDeck.Importers` | Host configuration importers |
+| `src/Protocols/NestDeck.Protocols.{Ssh,Rdp,Vnc}` | SSH, SFTP, RDP and VNC protocol implementations |
+| `src/NestDeck.Ssh`, `src/NestDeck.Sftp` | SSH sessions, terminal integration and remote file operations |
+| `src/NestDeck.Rdp`, `src/NestDeck.Vnc` | Remote desktop sessions, certificates and clipboard integration |
+| `src/NestDeck.Terminal` | Telnet and serial sessions |
+| `src/NestDeck.Transfers` | Upload and download queues |
+| `src/NestDeck.AI` | AI client and conversation history |
+| `tests` | Module, UI and integration tests, including `NestDeck.IntegrationTests` |
+| `build`, `scripts` | Packaging, verification and release scripts |
+
+## Packaging
+
+Desktop builds use Native AOT and run without a separate .NET installation. The executable embeds native libraries, verifies them at startup, and extracts them to a per-user cache. Build each target on its host operating system with the native toolchain.
+
+| System | RID | Executable |
 | --- | --- | --- |
 | Windows x64 | `win-x64` | `NestDeck-win-x64.exe` |
 | Windows ARM64 | `win-arm64` | `NestDeck-win-arm64.exe` |
 | Linux x64 | `linux-x64` | `NestDeck-linux-x64` |
 | Linux ARM64 | `linux-arm64` | `NestDeck-linux-arm64` |
 | macOS Intel | `osx-x64` | `NestDeck-osx-x64` |
-| macOS Apple 芯片 | `osx-arm64` | `NestDeck-osx-arm64` |
+| macOS Apple silicon | `osx-arm64` | `NestDeck-osx-arm64` |
 
-本机打包示例
+For example, publish a Windows x64 build locally with PowerShell.
 
 ```powershell
 ./scripts/publish.ps1 -RuntimeIdentifier win-x64 -Version 1.2.3
 ```
 
-脚本将单个可执行文件复制到 `artifacts/release`，从该位置运行 `--smoke-test`，验证主机配置、原生终端、外观设置和真实窗口初始化。Linux 构建需要 clang 和 zlib 开发包，运行桌面需要 X11 和 Fontconfig。无显示环境的打包验证使用 `xvfb-run -a pwsh -NoProfile -File scripts/publish.ps1 -RuntimeIdentifier linux-x64 -Version 1.2.3`。Windows 需要 Visual Studio C++ 桌面开发工具，macOS 需要 Xcode 命令行工具。
+The script copies the executable to `artifacts/release` and runs `--smoke-test` there to check host profiles, the native terminal, appearance settings, and window initialization.
 
-各平台的发布附件以版本号命名，下表以 `1.2.3` 为例。
+- **Windows** Install the Visual Studio desktop development tools for C++.
+- **Linux** Install Clang and zlib development packages for the build, and X11 and Fontconfig for the desktop app. For a headless build, run `xvfb-run -a pwsh -NoProfile -File scripts/publish.ps1 -RuntimeIdentifier linux-x64 -Version 1.2.3`.
+- **macOS** Install the Xcode command line tools.
 
-| 平台 | Release 附件 |
+Release assets include the version in their filenames. These examples use `1.2.3`.
+
+| Platform | Release assets |
 | --- | --- |
-| Windows | `NestDeck-1.2.3-online-setup.exe`，`NestDeck-1.2.3-win-{x64,arm64}-setup.exe`，`NestDeck-1.2.3-win-{x64,arm64}.zip` |
-| Linux | `nestdeck-1.2.3-1.{x86_64,aarch64}.rpm`，`nestdeck_1.2.3_{amd64,arm64}.deb`，`NestDeck-1.2.3-{x86_64,aarch64}.AppImage`，`NestDeck-1.2.3-linux-{x64,arm64}.tar.gz` |
-| macOS | `NestDeck-1.2.3-osx-{x64,arm64}.dmg`，`NestDeck-1.2.3-osx-{x64,arm64}.tar.gz` |
+| Windows | `NestDeck-1.2.3-online-setup.exe`, `NestDeck-1.2.3-win-{x64,arm64}-setup.exe`, `NestDeck-1.2.3-win-{x64,arm64}.zip` |
+| Linux | `nestdeck-1.2.3-1.{x86_64,aarch64}.rpm`, `nestdeck_1.2.3_{amd64,arm64}.deb`, `NestDeck-1.2.3-{x86_64,aarch64}.AppImage`, `NestDeck-1.2.3-linux-{x64,arm64}.tar.gz` |
+| macOS | `NestDeck-1.2.3-osx-{x64,arm64}.dmg`, `NestDeck-1.2.3-osx-{x64,arm64}.tar.gz` |
 | Android | `NestDeck-1.2.3-android.apk` |
-| iOS | `NestDeck-1.2.3-ios-arm64-unsigned.ipa`，安装前需要签名 |
+| iOS | `NestDeck-1.2.3-ios-arm64-unsigned.ipa` (sign before installing) |
 
-Windows 安装器使用 Inno Setup，按用户安装并创建快捷方式与卸载入口。在线安装器按系统架构下载同版本 ZIP，并验证编译时记录的 SHA256。离线安装器内置主程序。卸载保留 `%LOCALAPPDATA%\Remote` 中的数据。Linux 系统包提供 `nestdeck` 命令和桌面入口，保留 `remote` 包标识及命令链接。AppImage 添加执行权限后运行，tar.gz 解压后进入目录执行 `./nestdeck`。macOS 的 DMG 包含 `NestDeck.app` 与 Applications 拖放入口，使用 ad hoc 签名，未进行 Apple 公证。
+The Windows installer uses Inno Setup and installs per user. The online installer downloads the matching ZIP for the system architecture and checks its SHA-256 digest. The offline installer includes the executable. Uninstalling keeps the data in `%LOCALAPPDATA%\Remote`.
 
-本机生成 Windows 安装包
+Linux system packages add a desktop entry and the `nestdeck` command, retaining the `remote` package identity and command alias. Mark the AppImage as executable or extract the tarball and run `./nestdeck`. On macOS, drag `NestDeck.app` from the DMG into Applications. The app uses an ad hoc signature and is not notarized by Apple.
+
+Build a Windows installer locally with PowerShell.
 
 ```powershell
 ./scripts/write-licenses.ps1
@@ -127,17 +131,36 @@ $iscc = ./scripts/install-inno.ps1
 ./scripts/package-windows.ps1 -Version 1.2.3 -RuntimeIdentifier win-x64 -BinaryPath artifacts/release/NestDeck-win-x64.exe -OutputDirectory artifacts/release -IsccPath $iscc
 ```
 
-Linux 运行 `bash build/linux-packages/build.sh 1.2.3 linux-x64 artifacts/release/NestDeck-linux-x64 artifacts/release`，macOS 运行 `bash scripts/package-macos.sh 1.2.3 osx-arm64 artifacts/release/NestDeck-osx-arm64 artifacts/release`。两者均需先运行 `./scripts/write-licenses.ps1` 和 `python3 scripts/export-icon.py src/NestDeck/Assets/NestDeck.ico artifacts/package-assets/NestDeck.png`。Linux 打包额外需要 rpm、desktop-file-utils、curl、python3 和 dpkg-deb。AppImage 工具由脚本下载固定版本并验证校验和。
+For Linux and macOS, first run `./scripts/write-licenses.ps1` and `python3 scripts/export-icon.py src/NestDeck/Assets/NestDeck.ico artifacts/package-assets/NestDeck.png`.
 
-当前 `TKCode.Arc.Terminal` 没有提供 `win-x86` 原生终端库，因此 Release 不包含 x86。尝试该 RID 会明确报出缺少原生库。
+- **Linux** Run `bash build/linux-packages/build.sh 1.2.3 linux-x64 artifacts/release/NestDeck-linux-x64 artifacts/release`. Packaging requires rpm, desktop-file-utils, curl, Python 3, and dpkg-deb. The script verifies downloaded AppImage tools against pinned hashes.
+- **macOS** Run `bash scripts/package-macos.sh 1.2.3 osx-arm64 artifacts/release/NestDeck-osx-arm64 artifacts/release`.
 
-## GitHub Release
+A `win-x86` build requires a matching native terminal library from `TKCode.Arc.Terminal`. Current desktop releases target x64 and ARM64.
 
-GitHub Actions 监听 `v*` 标签推送，校验标签提交属于 `master` 历史，并去掉 `v` 作为应用版本号。六个桌面目标的 AOT 编译、单文件 smoke 验证和打包完成后，工作流汇总 17 个桌面包、Android APK 和未签名的 iOS ARM64 IPA，生成 `LICENSES.txt` 与 `SHA256SUMS.txt`。所有附件上传并核对完整后，才公开带更新日志的 Release。[发布工作流](.github/workflows/release.yml)
+## GitHub releases
+
+The [release workflow](.github/workflows/release.yml) runs when you push a `v*` tag. It checks that the tagged commit belongs to the history of `master` and uses the tag without the leading `v` as the application version. After building and smoke-testing six desktop targets, it verifies 17 desktop packages, an Android APK, and an unsigned iOS ARM64 IPA. It generates `LICENSES.txt` and `SHA256SUMS.txt` and publishes the release once all uploads pass verification.
 
 ```powershell
 git tag v1.2.3
 git push origin v1.2.3
 ```
 
-工作流优先读取 `changelogs/release-notes-1.2.3.md`，缺少文件时使用上一版本到当前标签的提交生成更新日志。[更新日志说明](changelogs/README.md)
+For the example above, the workflow reads bilingual release notes from `changelogs/release-notes-1.2.3.md`. If the file is absent, it generates notes from the commits since the previous release. [Release notes guide](changelogs/README.md)
+
+## Upstream projects and licenses
+
+NestDeck uses the [MIT license](LICENSE). The three protocol libraries live in this repository and build with the applications through `ProjectReference`. Third-party code and assets retain their own licenses.
+
+| Local library | Upstream source | License and notices |
+| --- | --- | --- |
+| `NestDeck.Protocols.Ssh` (including SFTP) | [joesdu/VelaShell SSH library, cee32a0](https://github.com/joesdu/VelaShell/tree/cee32a0db41fc213e67aa35503351682f584b442/src/VelaShell.Ssh) | [MIT](src/Protocols/NestDeck.Protocols.Ssh/LICENSE) and [NOTICE](src/Protocols/NestDeck.Protocols.Ssh/NOTICE.md) |
+| `NestDeck.Protocols.Rdp` | [VelaShell/velashell-plugins RDP library, afd9ab0](https://github.com/VelaShell/velashell-plugins/tree/afd9ab0907e9591a25c2cad8dd02b1e99fc5697c/src/VelaShell.Rdp) | [MIT](src/Protocols/NestDeck.Protocols.Rdp/LICENSE) and [third-party notices](src/Protocols/NestDeck.Protocols.Rdp/THIRD-PARTY-NOTICES.txt) |
+| `NestDeck.Protocols.Vnc` | [VelaShell/velashell-plugins VNC library, afd9ab0](https://github.com/VelaShell/velashell-plugins/tree/afd9ab0907e9591a25c2cad8dd02b1e99fc5697c/src/VelaShell.Vnc) | [MIT](src/Protocols/NestDeck.Protocols.Vnc/LICENSE) |
+
+The standalone SSH library uses the MIT license. Its upstream host application uses the AGPL. Paths beginning with `spec/` and `design/` in SSH comments are relative to the [SSH documentation directory](https://github.com/VelaShell/velashell-docs/tree/main/zh/ssh).
+
+The RDP graphics decoder retains FreeRDP's Apache-2.0 license and third-party notices, including those from Microsoft. The clipboard integration references `RdpClipboardCodec.cs` and `RdpClipboardFiles.cs` from the [same plugin revision](https://github.com/VelaShell/velashell-plugins/tree/afd9ab0907e9591a25c2cad8dd02b1e99fc5697c/plugins/VelaShell.Plugin.Rdp).
+
+Desktop installers and portable packages include copyright and license notices in `LICENSES.txt`.

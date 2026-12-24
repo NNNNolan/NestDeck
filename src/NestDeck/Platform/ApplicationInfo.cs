@@ -6,7 +6,7 @@ namespace NestDeck.Platform;
 internal static class ApplicationInfo
 {
     public const string Author = "NNNNolan";
-    public const string RepositoryUrl = "https://github.com/NNNNolan/Remote";
+    public const string RepositoryUrl = "https://github.com/NNNNolan/NestDeck";
     public const string LatestReleaseUrl = RepositoryUrl + "/releases/latest";
     public const string ReleaseTagUrlPrefix = RepositoryUrl + "/releases/tag/";
 

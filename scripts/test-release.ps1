@@ -22,7 +22,7 @@ function Assert-Rejected {
 Push-Location $testDirectory
 try {
     $env:GITHUB_OUTPUT = Join-Path $testDirectory 'github-output.txt'
-    $env:GITHUB_REPOSITORY = 'NNNNolan/Remote'
+    $env:GITHUB_REPOSITORY = 'NNNNolan/NestDeck'
     Run-Git init --initial-branch=master
     Run-Git config user.name 'Release tests'
     Run-Git config user.email 'release-tests@localhost'
@@ -32,11 +32,15 @@ try {
     Run-Git tag v1.0.0-beta.1
     & "$PSScriptRoot/prepare-release.ps1" -Tag v1.0.0 -OutputDirectory output
     $notes = Get-Content -LiteralPath output/release-notes.md -Raw
-    if ($notes -notmatch 'first release feature' -or $notes -notmatch '新增与改进') {
+    if ($notes -notmatch 'first release feature' -or -not $notes.Contains('Features and improvements / 新增与改进')) {
         throw 'The first release did not include its actual changes.'
     }
     if (-not $notes.StartsWith('# NestDeck 1.0.0') -or -not $notes.Contains('NestDeck-1.0.0-online-setup.exe')) {
         throw 'The release title or installer name does not match the product.'
+    }
+    if (-not $notes.Contains('## Downloads / 下载') -or -not $notes.Contains('### Installation') -or
+        -not $notes.Contains('### 安装说明')) {
+        throw 'The download and installation instructions must include English and Simplified Chinese.'
     }
     if ((Get-Content -LiteralPath $env:GITHUB_OUTPUT -Raw) -notmatch 'version=1.0.0') {
         throw 'The tag prefix was not removed from the version.'
@@ -48,13 +52,14 @@ try {
     & "$PSScriptRoot/prepare-release.ps1" -Tag v1.1.0 -OutputDirectory output
     $notes = Get-Content -LiteralPath output/release-notes.md -Raw
     if ($notes -notmatch 'corrected native startup' -or $notes -match 'first release feature' -or
-        -not $notes.Contains('https://github.com/NNNNolan/Remote/compare/v1.0.0...v1.1.0')) {
+        -not $notes.Contains("https://github.com/$env:GITHUB_REPOSITORY/compare/v1.0.0...v1.1.0")) {
         throw 'The incremental release notes used the wrong commit range.'
     }
     New-Item -ItemType Directory -Path changelogs -Force | Out-Null
-    Set-Content -LiteralPath changelogs/release-notes-1.1.0.md -Value '人工整理的更新内容' -Encoding utf8
+    $curated = "## English`n`nCurated changes`n`n## 简体中文`n`n人工整理的更新内容"
+    Set-Content -LiteralPath changelogs/release-notes-1.1.0.md -Value $curated -Encoding utf8
     & "$PSScriptRoot/prepare-release.ps1" -Tag v1.1.0 -OutputDirectory output
-    if ((Get-Content -LiteralPath output/release-notes.md -Raw) -notmatch '人工整理的更新内容') {
+    if (-not (Get-Content -LiteralPath output/release-notes.md -Raw).Contains($curated)) {
         throw 'Curated release notes were not used.'
     }
     Assert-Rejected v1.1

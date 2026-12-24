@@ -1,6 +1,38 @@
-# 更新日志
+# Changelog
 
-## 未发布
+[English](#english) | [简体中文](#简体中文)
+
+## English
+
+### 1.0.8
+
+Remote is now NestDeck. For the first desktop upgrade, quit Remote, install NestDeck manually, and open it once. Your hosts, settings, and saved credentials carry over. [Full release notes](changelogs/release-notes-1.0.8.md#english)
+
+- Configure SSH jump hosts, SOCKS5 or HTTP CONNECT proxies, and named tunnels that can start automatically.
+- Open independent local terminals and drag tabs to reorder them. Windows tray and taskbar icons scale more clearly across displays.
+- Manage Docker or Podman containers with automatic engine detection after SSH connects.
+- Query anonymized host information and session status through the read-only MCP server.
+
+### 1.0.7
+
+Added Android and iOS clients and improved path completion, terminal scrolling, and AI command approval on desktop. [Full release notes](changelogs/release-notes-1.0.7.md#english)
+
+## 简体中文
+
+### 1.0.8
+
+Remote 更名为 NestDeck。首次升级桌面版时，请先退出 Remote，手动下载安装 NestDeck 并启动一次。原有主机、设置和已保存的凭据可继续使用。[1.0.8 更新说明](changelogs/release-notes-1.0.8.md#简体中文)
+
+- SSH 支持多级跳板、SOCKS5 和 HTTP CONNECT 代理，以及可命名、保存和自动启动的隧道。
+- 桌面端新增 Local 本地终端，支持多开和拖动标签排序。优化 Windows 任务栏和托盘图标的清晰度。
+- SSH 连接后自动识别 Docker 或 Podman，可在同一面板管理容器。
+- 新增只读 MCP 服务，可查询脱敏主机清单和会话状态。
+
+### 1.0.7
+
+新增 Android 和 iOS 客户端，改进桌面 SSH 路径补全、终端滚动和 AI 操作审批。[1.0.7 更新说明](changelogs/release-notes-1.0.7.md#简体中文)
+
+## 开发与验证记录
 
 ### 发布与打包
 

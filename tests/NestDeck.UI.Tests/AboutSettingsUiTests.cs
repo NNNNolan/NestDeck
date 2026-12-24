@@ -53,7 +53,7 @@ public sealed class AboutSettingsUiTests
             Palette.Apply(dark: false);
             var opened = new List<Uri>();
             using var handler = new StubHttpMessageHandler(
-                "https://github.com/NNNNolan/Remote/releases/tag/v1.0.2");
+                ApplicationInfo.ReleaseTagUrlPrefix + "v1.0.2");
             using var updates = new ApplicationUpdateViewModel(
                 new ApplicationUpdateService(handler, "1.0.1"),
                 opened.Add);
@@ -119,7 +119,7 @@ public sealed class AboutSettingsUiTests
                         window,
                         "AboutAuthorText").Text);
                 Assert.AreEqual(
-                    "https://github.com/NNNNolan/Remote",
+                    ApplicationInfo.RepositoryUrl,
                     FindNamed<SelectableTextBlock>(
                         window,
                         "AboutRepositoryUrlText").Text);
@@ -157,7 +157,7 @@ public sealed class AboutSettingsUiTests
                 CollectionAssert.AreEqual(
                     new[]
                     {
-                        "https://github.com/NNNNolan/Remote",
+                        ApplicationInfo.RepositoryUrl,
                     },
                     opened.Select(uri => uri.AbsoluteUri).ToArray());
 

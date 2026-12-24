@@ -15,6 +15,9 @@ namespace NestDeck.UI.Tests;
 [TestClass]
 public sealed class ApplicationUpdateTests
 {
+    private const string ExpectedRepositoryPath = "/NNNNolan/NestDeck";
+    private const string ExpectedRepositoryUrl = "https://github.com" + ExpectedRepositoryPath;
+
     private CultureInfo _originalCulture = null!;
 
     [TestInitialize]
@@ -45,9 +48,7 @@ public sealed class ApplicationUpdateTests
         Assert.AreEqual("NestDeck", Strings.Get("AppTitle"));
         Assert.AreEqual(projectVersion, ApplicationInfo.Version);
         Assert.AreEqual("NNNNolan", ApplicationInfo.Author);
-        Assert.AreEqual(
-            "https://github.com/NNNNolan/Remote",
-            ApplicationInfo.RepositoryUrl);
+        Assert.AreEqual(ExpectedRepositoryUrl, ApplicationInfo.RepositoryUrl);
     }
 
     [DataTestMethod]
@@ -97,7 +98,7 @@ public sealed class ApplicationUpdateTests
     {
         const string tag = "v0.0.14";
         var handler = new StubHttpMessageHandler(_ =>
-            Redirect($"https://github.com/NNNNolan/Remote/releases/tag/{tag}"));
+            Redirect($"{ExpectedRepositoryUrl}/releases/tag/{tag}"));
         var service = new ApplicationUpdateService(handler, "0.0.13");
 
         var result = await service.CheckAsync();
@@ -107,12 +108,12 @@ public sealed class ApplicationUpdateTests
             result.Status);
         Assert.AreEqual("0.0.14", result.LatestVersion);
         Assert.AreEqual(
-            $"https://github.com/NNNNolan/Remote/releases/tag/{tag}",
+            $"{ExpectedRepositoryUrl}/releases/tag/{tag}",
             result.ReleaseUri?.AbsoluteUri);
         var request = handler.Requests.Single();
         Assert.AreEqual(HttpMethod.Get, request.Method);
         Assert.AreEqual(
-            "https://github.com/NNNNolan/Remote/releases/latest",
+            ExpectedRepositoryUrl + "/releases/latest",
             request.Uri?.AbsoluteUri);
         Assert.AreEqual("NestDeck/0.0.13", request.UserAgent);
     }
@@ -121,7 +122,7 @@ public sealed class ApplicationUpdateTests
     public async Task CheckAsync_RelativeRedirect_ResolvesReleaseTag()
     {
         var handler = new StubHttpMessageHandler(_ =>
-            Redirect("/NNNNolan/Remote/releases/tag/v0.0.14"));
+            Redirect(ExpectedRepositoryPath + "/releases/tag/v0.0.14"));
         var service = new ApplicationUpdateService(handler, "0.0.13");
 
         var result = await service.CheckAsync();
@@ -130,7 +131,7 @@ public sealed class ApplicationUpdateTests
             UpdateCheckStatus.UpdateAvailable,
             result.Status);
         Assert.AreEqual(
-            "https://github.com/NNNNolan/Remote/releases/tag/v0.0.14",
+            ExpectedRepositoryUrl + "/releases/tag/v0.0.14",
             result.ReleaseUri?.AbsoluteUri);
     }
 
@@ -141,7 +142,7 @@ public sealed class ApplicationUpdateTests
         string tag)
     {
         var handler = new StubHttpMessageHandler(_ =>
-            Redirect($"https://github.com/NNNNolan/Remote/releases/tag/{tag}"));
+            Redirect($"{ExpectedRepositoryUrl}/releases/tag/{tag}"));
         var service = new ApplicationUpdateService(handler, "0.0.13");
 
         var result = await service.CheckAsync();
@@ -159,7 +160,7 @@ public sealed class ApplicationUpdateTests
             "0.0.13");
         var redirect = new ApplicationUpdateService(
             new StubHttpMessageHandler(_ =>
-                Redirect("https://github.com/NNNNolan/Remote/releases")),
+                Redirect(ExpectedRepositoryUrl + "/releases")),
             "0.0.13");
 
         Assert.AreEqual(
@@ -175,11 +176,11 @@ public sealed class ApplicationUpdateTests
     {
         var invalidTag = new ApplicationUpdateService(
             new StubHttpMessageHandler(_ =>
-                Redirect("https://github.com/NNNNolan/Remote/releases/tag/latest")),
+                Redirect(ExpectedRepositoryUrl + "/releases/tag/latest")),
             "0.0.13");
         var foreignHost = new ApplicationUpdateService(
             new StubHttpMessageHandler(_ =>
-                Redirect("https://example.com/NNNNolan/Remote/releases/tag/v0.0.14")),
+                Redirect($"https://example.com{ExpectedRepositoryPath}/releases/tag/v0.0.14")),
             "0.0.13");
         var missingTag = new ApplicationUpdateService(
             new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)),
@@ -199,7 +200,7 @@ public sealed class ApplicationUpdateTests
         var fileName = ApplicationUpdateService.WindowsInstallerName("1.0.2", RuntimeInformation.ProcessArchitecture);
         var bytes = "test installer"u8.ToArray();
         var hash = Convert.ToHexString(SHA256.HashData(bytes));
-        var root = ApplicationInfo.RepositoryUrl + "/releases/download/v1.0.2/";
+        var root = ExpectedRepositoryUrl + "/releases/download/v1.0.2/";
         using var handler = new StubHttpMessageHandler(request =>
         {
             var uri = request.RequestUri!.AbsoluteUri;
@@ -317,7 +318,7 @@ public sealed class ApplicationUpdateTests
         var handler = new StubHttpMessageHandler(_ =>
             fail
                 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
-                : Redirect("https://github.com/NNNNolan/Remote/releases/tag/v0.0.14"));
+                : Redirect(ExpectedRepositoryUrl + "/releases/tag/v0.0.14"));
         using var viewModel = new ApplicationUpdateViewModel(
             new ApplicationUpdateService(handler, "0.0.13"),
             _ => { });
@@ -404,7 +405,7 @@ public sealed class ApplicationUpdateTests
     [TestMethod]
     public void SystemBrowser_OnlyAcceptsHttpsLinks()
     {
-        var uri = new Uri("https://github.com/NNNNolan/Remote");
+        var uri = new Uri(ExpectedRepositoryUrl);
 
         Assert.ThrowsExactly<InvalidOperationException>(
             () => SystemBrowser.Open(new Uri("http://example.com")));

@@ -43,15 +43,18 @@ if (Test-Path -LiteralPath $curatedNotes) {
     $commits = @(git log --no-merges --reverse '--format=%h%x09%s' $range)
     if ($LASTEXITCODE -ne 0) { throw 'Could not generate release notes from commits.' }
     if ($commits.Count -eq 0) { throw 'The release contains no changes and has no curated notes.' }
-    $groups = [ordered]@{ '新增与改进' = @(); '修复' = @(); '其他变更' = @() }
+    $features = 'Features and improvements / 新增与改进'
+    $fixes = 'Fixes / 修复'
+    $other = 'Other changes / 其他变更'
+    $groups = [ordered]@{ $features = @(); $fixes = @(); $other = @() }
     foreach ($commit in $commits) {
         $hash, $subject = $commit -split "`t", 2
-        $group = '其他变更'
+        $group = $other
         if ($subject -match '^feat(?:\([^)]*\))?!?:\s*(.+)$') {
-            $group = '新增与改进'
+            $group = $features
             $subject = $Matches[1]
         } elseif ($subject -match '^fix(?:\([^)]*\))?!?:\s*(.+)$') {
-            $group = '修复'
+            $group = $fixes
             $subject = $Matches[1]
         }
         $groups[$group] += "- $subject ($hash)"
@@ -66,27 +69,42 @@ if (Test-Path -LiteralPath $curatedNotes) {
 }
 
 $notes.Add('')
-$notes.Add('## 下载')
+$notes.Add('## Downloads / 下载')
+$notes.Add('')
+$notes.Add('Desktop installers and portable packages include a standalone Native AOT executable for x64 or ARM64. The .NET runtime is built in.')
 $notes.Add('')
 $notes.Add('桌面安装包与便携包均包含 Native AOT 单文件主程序，无需安装 .NET。支持 x64 和 ARM64。')
 $notes.Add('')
-$notes.Add('| 平台 | 安装包 | 便携包 |')
+$notes.Add('| Platform / 平台 | Installer / 安装包 | Portable / 便携包 |')
 $notes.Add('| --- | --- | --- |')
-$notes.Add("| Windows | NestDeck-$version-online-setup.exe 或 NestDeck-$version-win-{x64,arm64}-setup.exe | NestDeck-$version-win-{x64,arm64}.zip |")
-$notes.Add("| Linux | nestdeck-$version-1.{x86_64,aarch64}.rpm 或 nestdeck_${version}_{amd64,arm64}.deb | NestDeck-$version-{x86_64,aarch64}.AppImage 和 NestDeck-$version-linux-{x64,arm64}.tar.gz |")
+$notes.Add("| Windows | NestDeck-$version-online-setup.exe<br>NestDeck-$version-win-{x64,arm64}-setup.exe | NestDeck-$version-win-{x64,arm64}.zip |")
+$notes.Add("| Linux | nestdeck-$version-1.{x86_64,aarch64}.rpm<br>nestdeck_${version}_{amd64,arm64}.deb | NestDeck-$version-{x86_64,aarch64}.AppImage<br>NestDeck-$version-linux-{x64,arm64}.tar.gz |")
 $notes.Add("| macOS | NestDeck-$version-osx-{x64,arm64}.dmg | NestDeck-$version-osx-{x64,arm64}.tar.gz |")
 $notes.Add("| Android | NestDeck-$version-android.apk | — |")
 $notes.Add("| iOS | NestDeck-$version-ios-arm64-unsigned.ipa | — |")
 $notes.Add('')
-$notes.Add('iOS 真机包未签名，安装前需自行签名。')
+$notes.Add('### Installation')
 $notes.Add('')
-$notes.Add('Windows 在线安装器会选择本机架构，下载同版本便携包并校验 SHA256。离线安装器无需联网。卸载保留用户数据。')
-$notes.Add('Linux AppImage 添加执行权限后运行，tar.gz 解压后进入目录执行 ./nestdeck。macOS 将 NestDeck.app 拖入 Applications，当前使用 ad hoc 签名，未进行 Apple 公证。')
+$notes.Add('- **Windows** The online installer detects your architecture, downloads the matching ZIP, and verifies its SHA-256 digest. The offline installer includes the app. Uninstalling keeps your data.')
+$notes.Add('- **Linux** Make the AppImage executable or extract the tarball and run `./nestdeck` from the extracted directory.')
+$notes.Add('- **macOS** Drag `NestDeck.app` into Applications. The app uses an ad hoc signature and is not notarized by Apple.')
+$notes.Add('- **Android** Install the APK on your device.')
+$notes.Add('- **iOS** Sign the unsigned ARM64 IPA before installing it on your device.')
 $notes.Add('')
-$notes.Add('SHA256SUMS.txt 包含全部下载文件的校验和。')
+$notes.Add('Use `SHA256SUMS.txt` to verify the downloads.')
+$notes.Add('')
+$notes.Add('### 安装说明')
+$notes.Add('')
+$notes.Add('- **Windows** 在线安装器会选择本机架构，下载同版本 ZIP 并校验 SHA-256。离线安装器内置主程序。卸载保留用户数据。')
+$notes.Add('- **Linux** 为 AppImage 添加执行权限后运行，或解压 tar.gz 并进入目录执行 `./nestdeck`。')
+$notes.Add('- **macOS** 将 `NestDeck.app` 拖入 Applications。当前使用 ad hoc 签名，未进行 Apple 公证。')
+$notes.Add('- **Android** 在设备上安装 APK。')
+$notes.Add('- **iOS** ARM64 IPA 未签名，安装前需自行签名。')
+$notes.Add('')
+$notes.Add('`SHA256SUMS.txt` 包含全部下载文件的校验和。')
 if ($previousTag -and $env:GITHUB_REPOSITORY) {
     $notes.Add('')
-    $notes.Add("[完整变更](https://github.com/$env:GITHUB_REPOSITORY/compare/$previousTag...$Tag)")
+    $notes.Add("[Full changelog / 完整变更](https://github.com/$env:GITHUB_REPOSITORY/compare/$previousTag...$Tag)")
 }
 
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
