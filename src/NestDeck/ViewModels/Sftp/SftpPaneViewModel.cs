@@ -26,6 +26,7 @@ public sealed partial class SftpPaneViewModel : LocalizedObservableObject, IAsyn
 {
     private readonly SftpPaneLocalAccess _localAccess;
     private readonly ISftpConnectionFactory _sftpFactory;
+    private readonly Func<Guid, CancellationToken, Task<HostProfile?>>? _reloadHost;
     private readonly Func<HostProfile, CancellationToken, Task>? _remoteOpenedAsync;
     private readonly Action<string, string?>? _reportNotice;
     private readonly Action<LocalizedMessage, string?>? _reportLocalizedNotice;
@@ -127,9 +128,11 @@ public sealed partial class SftpPaneViewModel : LocalizedObservableObject, IAsyn
     internal SftpPaneViewModel(
         ISftpConnectionFactory sftpFactory,
         Action<LocalizedMessage, string?> reportNotice,
-        SftpFileOperations? fileOperations = null)
+        SftpFileOperations? fileOperations = null,
+        Func<Guid, CancellationToken, Task<HostProfile?>>? reloadHost = null)
     {
         _localAccess = new SftpPaneLocalAccess.Unavailable();
+        _reloadHost = reloadHost;
         _sftpFactory = sftpFactory ??
             throw new ArgumentNullException(nameof(sftpFactory));
         _remoteOpenedAsync = null;
@@ -1225,6 +1228,22 @@ public sealed partial class SftpPaneViewModel : LocalizedObservableObject, IAsyn
             await ReleaseDetachedSessionAsync(transition.Session).ConfigureAwait(true);
             EnsureOperationCurrent(operation, transition.Generation);
 
+            if (_reloadHost is not null)
+            {
+                var latest = await _reloadHost(host.Id, operation.Cancellation.Token).ConfigureAwait(true);
+                EnsureOperationCurrent(operation, transition.Generation);
+                if (latest is null || latest.Id != host.Id || !HostIdentityComparer.AreSameEndpoint(host, latest))
+                {
+                    SetError(new SftpErrorInfo("SftpConfigurationFailed",
+                        latest is null ? "SftpHostUnavailableMessage" : "ReconnectTargetChanged"));
+                    State = SftpPaneState.Failed;
+                    return;
+                }
+
+                host = latest;
+                Host = latest;
+            }
+
             var session = await _sftpFactory
                 .ConnectSftpAsync(host, Interaction, operation.Cancellation.Token)
                 .ConfigureAwait(true);
@@ -1465,9 +1484,14 @@ public sealed partial class SftpPaneViewModel : LocalizedObservableObject, IAsyn
             return Task.CompletedTask;
         }
 
-        return Host is not null && !HasConnectedRemoteSession()
-            ? OpenHostAsync(Host, cancellationToken)
-            : ReloadAsync(cancellationToken);
+        if (Host is null || HasConnectedRemoteSession())
+        {
+            return ReloadAsync(cancellationToken);
+        }
+
+        return _localAccess is SftpPaneLocalAccess.Available local
+            ? local.Owner.OpenEndpointAsync(this, Host, cancellationToken)
+            : OpenHostAsync(Host, cancellationToken);
     }
 
     internal async Task<IReadOnlyList<FileEntry>> ListDirectoryAsync(

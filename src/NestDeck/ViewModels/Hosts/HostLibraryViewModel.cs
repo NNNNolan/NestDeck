@@ -7,6 +7,7 @@ using NestDeck.Services.Hosts;
 using NestDeck.Models.Hosts;
 using NestDeck.Resources;
 using NestDeck.ViewModels.Imports;
+using NestDeck.ViewModels.Sessions;
 using TKCode.Arc;
 
 namespace NestDeck.ViewModels.Hosts;
@@ -14,11 +15,17 @@ namespace NestDeck.ViewModels.Hosts;
 public sealed partial class HostLibraryViewModel : LocalizedObservableObject, IDisposable
 {
     private const int CompactTagCount = 5;
+    private static readonly ConnectionProtocol?[] ProtocolOrder =
+    [
+        null, ConnectionProtocol.Local, ConnectionProtocol.Ssh, ConnectionProtocol.Rdp,
+        ConnectionProtocol.Telnet, ConnectionProtocol.Serial, ConnectionProtocol.Vnc
+    ];
     private readonly HostLibraryService _service;
     private readonly Func<HostProfile, Task>? _connect;
     private readonly Func<Guid, int> _countHostSessions;
-    private readonly Func<HostProfile, bool>? _isConnected;
+    private readonly Func<HostProfile, SessionTabViewModel?>? _findConnectedSession;
     private readonly Func<Guid, Task> _closeHostSessions;
+    private readonly Func<Task>? _hostsReloaded;
     private readonly object _reloadLock = new();
     private CancellationTokenSource? _reloadCancellation;
     private TaskCompletionSource? _reloadsDrained;
@@ -50,11 +57,13 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         Func<Guid, int>? countHostSessions = null,
         Func<Guid, Task>? closeHostSessions = null,
         HostImportService? importService = null,
-        Func<HostProfile, bool>? isConnected = null)
+        Func<HostProfile, SessionTabViewModel?>? findConnectedSession = null,
+        Func<Task>? hostsReloaded = null)
     {
         _service = service;
         _connect = connect;
-        _isConnected = isConnected;
+        _findConnectedSession = findConnectedSession;
+        _hostsReloaded = hostsReloaded;
         _countHostSessions = countHostSessions ?? (static _ => 0);
         _closeHostSessions = closeHostSessions ?? (static _ => Task.CompletedTask);
         Importer = importService is null
@@ -87,6 +96,8 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
     [NotifyPropertyChangedFor(nameof(TableHosts))]
     private int _viewIndex;
 
+    internal static IEnumerable<ConnectionProtocol> FilterProtocols => ProtocolOrder.OfType<ConnectionProtocol>();
+
     [ObservableProperty]
     private int _protocolIndex;
 
@@ -105,12 +116,10 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
         Hosts.Count(card => card.IsConnected), PinnedHosts.Count);
 
     [RelayCommand]
-    private void ClearFilters()
-    {
-        SearchText = string.Empty;
-        ProtocolIndex = 0;
-        SelectedGroup = Scopes.FirstOrDefault();
-    }
+    private void ClearFilters() => SelectProtocol(null);
+
+    internal void SelectProtocol(ConnectionProtocol? protocol) =>
+        SelectScope(Scopes.Count > 0 ? Scopes[0] : null, protocol);
 
     public bool IsTableView => ViewIndex == 1;
 
@@ -340,7 +349,19 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
 
     internal bool CanConnect => _connect is not null;
 
-    internal bool IsConnected(HostProfile host) => _isConnected?.Invoke(host) == true;
+    internal SessionTabViewModel? FindConnectedSession(HostProfile host) => _findConnectedSession?.Invoke(host);
+
+    internal HostProfile? FindHost(Guid id) => _cards.GetValueOrDefault(id)?.Profile;
+
+    internal async Task<HostProfile> AddSshTunnelAsync(
+        HostProfile host,
+        SshTunnel tunnel,
+        CancellationToken cancellationToken)
+    {
+        var saved = await Task.Run(() => _service.AddSshTunnelAsync(host, tunnel, cancellationToken), cancellationToken);
+        await ReloadAsync();
+        return saved;
+    }
 
     internal void NotifySessionChanged(Guid hostId)
     {
@@ -354,13 +375,15 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
     [RelayCommand]
     private void ToggleTags() => AreTagsExpanded = !AreTagsExpanded;
 
-    internal void SelectScope(HostGroupFilter scope)
+    internal void SelectScope(HostGroupFilter? scope, ConnectionProtocol? protocol = null)
     {
+        var index = Array.IndexOf(ProtocolOrder, protocol);
+        ArgumentOutOfRangeException.ThrowIfNegative(index, nameof(protocol));
         _syncingGroups = true;
         try
         {
             SearchText = string.Empty;
-            ProtocolIndex = 0;
+            ProtocolIndex = index;
             SelectedGroup = scope;
         }
         finally
@@ -536,7 +559,8 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
             null,
             () => ReloadAsync(),
             OnEditorCleanupPending,
-            SelectedGroup?.Path ?? string.Empty)
+            SelectedGroup?.Path ?? string.Empty,
+            availableHosts: _allHosts)
         {
             ProtocolIndex = DefaultProtocolIndex,
         };
@@ -1084,7 +1108,8 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
             _allGroups,
             card.Profile,
             () => ReloadAsync(),
-            OnEditorCleanupPending);
+            OnEditorCleanupPending,
+            availableHosts: _allHosts);
     }
 
     internal async Task ConnectAsync(HostCardViewModel card)
@@ -1328,12 +1353,16 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
                 });
                 return (hosts, recent, await _service.ListGroupsAsync(token));
             }, token);
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await Dispatcher.UIThread.InvokeAsync(async () =>
             {
                 if (!token.IsCancellationRequested && version == _reloadVersion)
                 {
                     _recentHosts = recentHosts;
                     Apply(allHosts, allGroups);
+                    if (_hostsReloaded is not null)
+                    {
+                        await _hostsReloaded();
+                    }
                 }
             });
         }
@@ -1472,15 +1501,7 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
             Tag = SelectedGroup?.Scope == HostScope.Tag ? SelectedGroup.Value : null,
             PinnedOnly = SelectedGroup?.Scope == HostScope.Pinned,
             RecentlyConnectedOnly = SelectedGroup?.Scope == HostScope.Recent,
-            Protocol = ProtocolIndex switch
-            {
-                1 => ConnectionProtocol.Ssh,
-                2 => ConnectionProtocol.Rdp,
-                3 => ConnectionProtocol.Telnet,
-                4 => ConnectionProtocol.Serial,
-                5 => ConnectionProtocol.Vnc,
-                _ => null
-            }
+            Protocol = ProtocolOrder.ElementAtOrDefault(ProtocolIndex)
         }, host => _cards[host.Id].SearchFields).Select(host => _cards[host.Id]).ToArray();
         if (Hosts.SequenceEqual(filtered))
         {
@@ -1753,5 +1774,6 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
             ConnectionProtocol.Rdp or
             ConnectionProtocol.Telnet or
             ConnectionProtocol.Serial or
-            ConnectionProtocol.Vnc;
+            ConnectionProtocol.Vnc or
+            ConnectionProtocol.Local;
 }

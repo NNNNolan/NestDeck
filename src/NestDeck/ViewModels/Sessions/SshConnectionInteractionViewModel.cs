@@ -2,6 +2,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NestDeck.Core.Connections;
+using NestDeck.Core.Hosts;
 using NestDeck.Core.Security;
 using NestDeck.Resources;
 
@@ -285,7 +286,10 @@ public sealed partial class SshConnectionInteractionViewModel :
 
         if (_sessionPassphrase is { } cached &&
             request.Kind == SshCredentialKind.PrivateKeyPassphrase &&
-            request.Host == cached.Request.Host)
+            request.Host.Id == cached.Request.Host.Id &&
+            request.Host.PrivateKeyReference == cached.Request.Host.PrivateKeyReference &&
+            request.Host.SshOptions.PrivateKeyPassphraseReference == cached.Request.Host.SshOptions.PrivateKeyPassphraseReference &&
+            HostIdentityComparer.AreSameEndpoint(request.Host, cached.Request.Host))
         {
             completion.SetResult(cached.Secret.Copy());
             return;

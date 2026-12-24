@@ -9,7 +9,7 @@ public sealed class HostLibraryService : IDisposable
 {
     private const int MaxSecretReservationAttempts = 3;
     private const string SafeSecretWriteMessage =
-        "The login secret could not be saved to the system credential store.";
+        "The credential could not be saved to the system credential store.";
 
     private readonly IHostStore _store;
     private readonly ISecretStore _secretStore;
@@ -149,88 +149,57 @@ public sealed class HostLibraryService : IDisposable
             : ValueTask.FromResult<SecretMaterial?>(null);
     }
 
-    public Task<HostProfile> CreateAsync(HostProfile draft, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(draft);
-
-        var port = draft.Port == 0 && Enum.IsDefined(draft.Protocol)
-            ? HostProfileRules.GetDefaultPort(draft.Protocol)
-            : draft.Port;
-        var host = HostProfileRules.NormalizeOrThrow(draft with
-        {
-            Id = Guid.NewGuid(),
-            Port = port,
-            Revision = 0,
-            LastConnectedUtc = null
-        });
-
-        return _store.SaveAsync(host, cancellationToken);
-    }
+    public Task<HostProfile> CreateAsync(HostProfile draft, CancellationToken cancellationToken = default) =>
+        CreateAsync(draft, null, null, cancellationToken);
 
     public Task<HostProfile> CreateAsync(
         HostProfile draft,
         SecretMaterial loginPassword,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(draft);
-        ValidateLoginPassword(loginPassword);
-        ValidateNewLoginSecretSelection(draft);
+        ArgumentNullException.ThrowIfNull(loginPassword);
+        return CreateAsync(draft, loginPassword, null, cancellationToken);
+    }
 
-        var port = draft.Port == 0
-            ? HostProfileRules.GetDefaultPort(draft.Protocol)
-            : draft.Port;
+    public Task<HostProfile> CreateAsync(
+        HostProfile draft,
+        SecretMaterial? loginPassword,
+        SecretMaterial? proxyPassword,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
         var host = draft with
         {
             Id = Guid.NewGuid(),
-            Port = port,
+            Port = draft.Port == 0 && Enum.IsDefined(draft.Protocol)
+                ? HostProfileRules.GetDefaultPort(draft.Protocol)
+                : draft.Port,
             Revision = 0,
             LastConnectedUtc = null
         };
 
-        return SaveNewLoginSecretAsync(host, existing: null, loginPassword, cancellationToken);
+        return SaveProfileAsync(host, loginPassword, proxyPassword, cancellationToken);
     }
 
-    public async Task<HostProfile> UpdateAsync(HostProfile host, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(host);
-        if (host.Revision <= 0)
-        {
-            throw new ArgumentException("An existing host must include a positive revision.", nameof(host));
-        }
+    public Task<HostProfile> UpdateAsync(HostProfile host, CancellationToken cancellationToken = default) =>
+        UpdateAsync(host, null, null, cancellationToken);
 
-        var existing = await _store.GetAsync(host.Id, cancellationToken).ConfigureAwait(false)
-            ?? throw new HostNotFoundException(host.Id);
-        var validatedProposal = HostProfileRules.NormalizeOrThrow(host with
-        {
-            LastConnectedUtc = existing.LastConnectedUtc
-        });
-        if (existing.CredentialStrategy == CredentialStrategy.StoredReference &&
-            validatedProposal.CredentialStrategy == CredentialStrategy.AskEveryTime)
-        {
-            validatedProposal = validatedProposal with { CredentialReference = null };
-        }
-
-        var reconciled = HostProfileRules.ReconcileCredentialReferences(existing, validatedProposal);
-        var normalized = HostProfileRules.NormalizeOrThrow(reconciled);
-
-        var saved = await _store.SaveAsync(normalized, cancellationToken).ConfigureAwait(false);
-        var cleanup = await CleanupAfterCommitAsync().ConfigureAwait(false);
-        if (cleanup.HasFailures)
-        {
-            throw new HostSecretCleanupPendingException(saved, saved.Id, cleanup);
-        }
-
-        return saved;
-    }
-
-    public async Task<HostProfile> UpdateAsync(
+    public Task<HostProfile> UpdateAsync(
         HostProfile host,
         SecretMaterial loginPassword,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(loginPassword);
+        return UpdateAsync(host, loginPassword, null, cancellationToken);
+    }
+
+    public async Task<HostProfile> UpdateAsync(
+        HostProfile host,
+        SecretMaterial? loginPassword,
+        SecretMaterial? proxyPassword,
+        CancellationToken cancellationToken = default)
+    {
         ArgumentNullException.ThrowIfNull(host);
-        ValidateLoginPassword(loginPassword);
-        ValidateNewLoginSecretSelection(host);
         if (host.Revision <= 0)
         {
             throw new ArgumentException("An existing host must include a positive revision.", nameof(host));
@@ -239,11 +208,19 @@ public sealed class HostLibraryService : IDisposable
         var existing = await _store.GetAsync(host.Id, cancellationToken).ConfigureAwait(false)
             ?? throw new HostNotFoundException(host.Id);
         var proposal = host with { LastConnectedUtc = existing.LastConnectedUtc };
-        var saved = await SaveNewLoginSecretAsync(
-            proposal,
-            existing,
-            loginPassword,
-            cancellationToken).ConfigureAwait(false);
+        if (loginPassword is null)
+        {
+            proposal = HostProfileRules.NormalizeOrThrow(proposal);
+        }
+
+        if (existing.CredentialStrategy == CredentialStrategy.StoredReference &&
+            proposal.CredentialStrategy == CredentialStrategy.AskEveryTime)
+        {
+            proposal = proposal with { CredentialReference = null };
+        }
+
+        var reconciled = HostProfileRules.ReconcileCredentialReferences(existing, proposal);
+        var saved = await SaveProfileAsync(reconciled, loginPassword, proxyPassword, cancellationToken).ConfigureAwait(false);
         var cleanup = await CleanupAfterCommitAsync().ConfigureAwait(false);
         if (cleanup.HasFailures)
         {
@@ -331,6 +308,28 @@ public sealed class HostLibraryService : IDisposable
             cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<HostProfile> AddSshTunnelAsync(
+        HostProfile connectedHost,
+        SshTunnel tunnel,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectedHost);
+        ArgumentNullException.ThrowIfNull(tunnel);
+
+        var current = await GetRequiredAsync(connectedHost.Id, cancellationToken).ConfigureAwait(false);
+        if (current.Protocol != ConnectionProtocol.Ssh || !HostIdentityComparer.AreSameEndpoint(current, connectedHost))
+        {
+            throw new HostValidationException([new("sshTunnel", "host-changed")]);
+        }
+
+        var options = current.SshOptions;
+        var updated = current with
+        {
+            SshOptions = options with { Tunnels = [.. options.Tunnels, tunnel] }
+        };
+        return await SaveProfileAsync(updated, null, null, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<HostProfile> DuplicateAsync(
         Guid sourceId,
         string newName,
@@ -350,6 +349,7 @@ public sealed class HostLibraryService : IDisposable
             PrivateKeyReference = null,
             SshOptions = (source.SshOptions ?? new SshOptions()) with
             {
+                ProxyCredentialReference = null,
                 PrivateKeyPassphraseReference = null
             },
             RdpOptions = (source.RdpOptions ?? new RdpOptions()) with
@@ -425,26 +425,61 @@ public sealed class HostLibraryService : IDisposable
             .ToArray();
     }
 
-    private async Task<HostProfile> SaveNewLoginSecretAsync(
+    private async Task<HostProfile> SaveProfileAsync(
         HostProfile host,
-        HostProfile? existing,
-        SecretMaterial loginPassword,
+        SecretMaterial? loginPassword,
+        SecretMaterial? proxyPassword,
         CancellationToken cancellationToken)
     {
-        var proposal = existing is null
-            ? host
-            : HostProfileRules.ReconcileCredentialReferences(existing, host);
+        if (host.Protocol == ConnectionProtocol.Ssh && host.SshOptions?.JumpHostId is not null)
+        {
+            await SshRoute.ResolveAsync(host, _store, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (loginPassword is not null)
+        {
+            ValidateLoginPassword(loginPassword);
+            ValidateNewLoginSecretSelection(host);
+        }
+
+        var usesProxyLogin = host.Protocol == ConnectionProtocol.Ssh &&
+            !string.IsNullOrWhiteSpace(host.SshOptions?.Proxy?.Username);
+        if (proxyPassword is { IsEmpty: true } || (!usesProxyLogin && proxyPassword is not null) ||
+            (usesProxyLogin && proxyPassword is null && host.SshOptions?.ProxyCredentialReference is null))
+        {
+            throw new HostValidationException([new("sshProxyPassword", "invalid")]);
+        }
+
+        if (host.SshOptions?.Proxy?.Kind == SshProxyKind.Socks5 && proxyPassword is { ByteLength: > byte.MaxValue })
+        {
+            throw new HostValidationException([new("sshProxyPassword", "too-long")]);
+        }
+
+        if (loginPassword is null && proxyPassword is null)
+        {
+            return await _store.SaveAsync(HostProfileRules.NormalizeOrThrow(host), cancellationToken).ConfigureAwait(false);
+        }
+
         for (var attempt = 0; attempt < MaxSecretReservationAttempts; attempt++)
         {
-            var candidate = HostProfileRules.NormalizeOrThrow(WithNewLoginReference(proposal));
+            var candidate = loginPassword is null ? host : WithNewLoginReference(host);
+            if (proxyPassword is not null)
+            {
+                var reference = HostSecretReferences.CreateSshProxy(candidate.Id, Guid.NewGuid());
+                candidate = candidate with
+                {
+                    SshOptions = candidate.SshOptions with { ProxyCredentialReference = reference.Value }
+                };
+            }
+
+            candidate = HostProfileRules.NormalizeOrThrow(candidate);
             try
             {
-                return await _store.SaveWithLoginSecretAsync(
-                        candidate,
-                        (reference, token) =>
-                            WriteLoginSecretSafelyAsync(reference, loginPassword, token),
-                        cancellationToken)
-                    .ConfigureAwait(false);
+                return await _store.SaveWithSecretsAsync(
+                    candidate,
+                    loginPassword is null ? null : (reference, token) => WriteSecretSafelyAsync(reference, loginPassword, token),
+                    proxyPassword is null ? null : (reference, token) => WriteSecretSafelyAsync(reference, proxyPassword, token),
+                    cancellationToken).ConfigureAwait(false);
             }
             catch (HostSecretReservationLostException) when (attempt + 1 < MaxSecretReservationAttempts)
             {
@@ -460,18 +495,18 @@ public sealed class HostLibraryService : IDisposable
             }
         }
 
-        throw new InvalidOperationException("The login secret reservation retry limit was exhausted.");
+        throw new InvalidOperationException("The credential reservation retry limit was exhausted.");
     }
 
-    private async ValueTask WriteLoginSecretSafelyAsync(
+    private async ValueTask WriteSecretSafelyAsync(
         SecretReference reference,
-        SecretMaterial loginPassword,
+        SecretMaterial secret,
         CancellationToken cancellationToken)
     {
         try
         {
             await _secretStore
-                .SaveAsync(reference, loginPassword, cancellationToken)
+                .SaveAsync(reference, secret, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -512,7 +547,7 @@ public sealed class HostLibraryService : IDisposable
                 [new HostValidationError("credentialStrategy", "stored-reference-required")]);
         }
 
-        if (host.Protocol is ConnectionProtocol.Telnet or ConnectionProtocol.Serial ||
+        if (host.Protocol is ConnectionProtocol.Telnet or ConnectionProtocol.Serial or ConnectionProtocol.Local ||
             host.Protocol == ConnectionProtocol.Vnc && host.VncOptions?.Security == VncSecurityMode.None)
         {
             throw new HostValidationException(

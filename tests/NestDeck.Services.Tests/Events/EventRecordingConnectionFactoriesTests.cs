@@ -170,13 +170,13 @@ public sealed class EventRecordingConnectionFactoriesTests
     }
 
     [TestMethod]
-    public async Task SftpAuthenticationFailure_UsesOneCorrelationIdForObservedEvents()
+    [DataRow(HostConnectionError.Authentication)]
+    [DataRow(HostConnectionError.ProxyCredentials)]
+    public async Task SftpAuthenticationFailure_UsesOneCorrelationIdForObservedEvents(HostConnectionError error)
     {
         var inner = new FakeSftpConnectionFactory
         {
-            Connect = (_, _, _) => throw new HostConnectionException(
-                HostConnectionError.Authentication,
-                "SFTP authentication failed."),
+            Connect = (_, _, _) => throw new HostConnectionException(error, "SFTP authentication failed."),
         };
         var eventLog = new RecordingEventLogService();
         var factory = new EventRecordingSftpConnectionFactory(inner, eventLog);
@@ -187,11 +187,12 @@ public sealed class EventRecordingConnectionFactoriesTests
                 new FakeSshConnectionInteraction(),
                 CancellationToken.None));
 
-        Assert.AreEqual(HostConnectionError.Authentication, thrown.Error);
+        Assert.AreEqual(error, thrown.Error);
         CollectionAssert.AreEqual(
             new[] { EventCategory.Authentication, EventCategory.Sftp },
             eventLog.Drafts.Select(draft => draft.Category).ToArray());
         Assert.IsTrue(eventLog.Drafts.All(draft => draft.Stage == EventStage.Failed));
+        Assert.IsTrue(eventLog.Drafts.All(draft => draft.FailureReason == EventFailureReason.Authentication));
         Assert.AreEqual(1, eventLog.Drafts.Select(draft => draft.SessionId).Distinct().Count());
     }
 

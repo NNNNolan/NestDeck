@@ -18,9 +18,11 @@ internal sealed class MobileConnectionInteraction :
     IRdpConnectionInteraction
 {
     private readonly string? _quickPassword;
+    private readonly Guid? _sshTarget;
 
-    public MobileConnectionInteraction(string? quickPassword)
+    public MobileConnectionInteraction(string? quickPassword, Guid? sshTarget = null)
     {
+        _sshTarget = sshTarget;
         var sanitized = MobileInputSanitizer.StripNulls(quickPassword);
         _quickPassword = sanitized.Length == 0 ? null : sanitized;
     }
@@ -30,6 +32,7 @@ internal sealed class MobileConnectionInteraction :
         CancellationToken token)
     {
         if (!string.IsNullOrEmpty(_quickPassword) &&
+            request.Host.Id == _sshTarget &&
             request.Kind == SshCredentialKind.Password)
         {
             return ValueTask.FromResult<SecretMaterial?>(
@@ -236,7 +239,7 @@ public sealed class MobileSshSession : IMobileSessionRuntime
         SetStatus("正在连接", "SSH");
         try
         {
-            var interaction = new MobileConnectionInteraction(_quickPassword);
+            var interaction = new MobileConnectionInteraction(_quickPassword, Host.Id);
             _connection = await _factory
                 .ConnectAsync(Host, interaction, progress: null, cancellationToken)
                 .ConfigureAwait(false);

@@ -209,7 +209,7 @@ public sealed class SqliteHostStoreTests : IDisposable
         command.CommandText = "SELECT Version FROM SchemaMetadata WHERE Component = 'hosts';";
         var version = Convert.ToInt32(await command.ExecuteScalarAsync());
 
-        Assert.AreEqual(13, version);
+        Assert.AreEqual(14, version);
 
         using var tableCommand = connection.CreateCommand();
         tableCommand.CommandText = """
@@ -252,7 +252,7 @@ public sealed class SqliteHostStoreTests : IDisposable
         Assert.AreEqual(string.Empty, host.SshOptions.SftpStartupPath);
         Assert.AreEqual(RdpGatewayMode.Direct, host.RdpOptions.GatewayMode);
         Assert.IsTrue(host.RdpOptions.TextClipboardEnabled);
-        Assert.AreEqual(13, await ReadSchemaVersionAsync());
+        Assert.AreEqual(14, await ReadSchemaVersionAsync());
         Assert.IsTrue(await TableExistsAsync("PendingSecretCleanups"));
         Assert.IsTrue(await TableExistsAsync("ImportSourceBindings"));
         Assert.IsTrue(await TableExistsAsync("EventLog"));
@@ -274,7 +274,7 @@ public sealed class SqliteHostStoreTests : IDisposable
 
         Assert.AreEqual(1, hosts.Count);
         Assert.AreEqual(legacyId, hosts[0].Id);
-        Assert.AreEqual(13, await ReadSchemaVersionAsync());
+        Assert.AreEqual(14, await ReadSchemaVersionAsync());
         Assert.IsTrue(await TableExistsAsync("PendingSecretCleanups"));
         Assert.IsTrue(await TableExistsAsync("ImportSourceBindings"));
         Assert.IsTrue(await TableExistsAsync("EventLog"));
@@ -293,7 +293,7 @@ public sealed class SqliteHostStoreTests : IDisposable
         Assert.AreEqual(1, catalog.Hosts.Count);
         Assert.AreEqual(legacyId, catalog.Hosts[0].Id);
         Assert.AreEqual(0, catalog.SourceBindings.Count);
-        Assert.AreEqual(13, await ReadSchemaVersionAsync());
+        Assert.AreEqual(14, await ReadSchemaVersionAsync());
         Assert.IsTrue(await TableExistsAsync("PendingSecretCleanups"));
         Assert.IsTrue(await TableExistsAsync("ImportSourceBindings"));
         Assert.IsTrue(await TableExistsAsync("EventLog"));
@@ -340,7 +340,7 @@ public sealed class SqliteHostStoreTests : IDisposable
         Assert.AreEqual(ImportFormat.OneRemoteJson, catalog.SourceBindings[0].Source.Format);
         Assert.AreEqual("legacy-record", catalog.SourceBindings[0].Source.RecordId);
         Assert.AreEqual(legacyId, catalog.SourceBindings[0].HostId);
-        Assert.AreEqual(13, await ReadSchemaVersionAsync());
+        Assert.AreEqual(14, await ReadSchemaVersionAsync());
         Assert.IsTrue(await TableExistsAsync("EventLog"));
         Assert.IsTrue(await TableExistsAsync("AiHistory"));
         Assert.IsTrue(await TableExistsAsync("AiHistoryMessages"));
@@ -362,7 +362,7 @@ public sealed class SqliteHostStoreTests : IDisposable
         Assert.AreEqual(1, hosts.Count);
         Assert.AreEqual(legacyId, hosts[0].Id);
         Assert.AreEqual("Version five", hosts[0].Name);
-        Assert.AreEqual(13, await ReadSchemaVersionAsync());
+        Assert.AreEqual(14, await ReadSchemaVersionAsync());
         Assert.AreEqual(1, events.Count);
         Assert.AreEqual(EventProtocol.Ssh, events[0].Protocol);
         Assert.AreEqual(EventCategory.Connection, events[0].Category);
@@ -396,7 +396,7 @@ public sealed class SqliteHostStoreTests : IDisposable
             new[] { "Team", "Team/Production" },
             (await _store.ListGroupsAsync()).ToArray());
         Assert.AreEqual("Team/Production", (await _store.ListAsync()).Single().GroupPath);
-        Assert.AreEqual(13, await ReadSchemaVersionAsync());
+        Assert.AreEqual(14, await ReadSchemaVersionAsync());
         Assert.IsTrue(await TableExistsAsync("HostGroups"));
     }
 
@@ -419,7 +419,7 @@ public sealed class SqliteHostStoreTests : IDisposable
 
         _ = await _store.ListAsync();
 
-        Assert.AreEqual(13, await ReadSchemaVersionAsync());
+        Assert.AreEqual(14, await ReadSchemaVersionAsync());
         var events = await _store.QueryAsync(new EventLogQuery
         {
             FromUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
@@ -514,6 +514,65 @@ public sealed class SqliteHostStoreTests : IDisposable
             Assert.AreEqual(0, reader.GetInt32(1));
             Assert.AreEqual(0, reader.GetInt32(2));
         }
+    }
+
+    [TestMethod]
+    public async Task Initialization_MigratesVersion13WithoutResettingTerminalOptions()
+    {
+        var host = CreateHost() with
+        {
+            TelnetOptions = new TelnetOptions { TerminalType = "vt100" },
+            SerialOptions = new SerialOptions { BaudRate = 9600 },
+            VncOptions = new VncOptions { Shared = false }
+        };
+        using (var previous = new SqliteHostStore(_databasePath))
+        {
+            await previous.SaveAsync(host);
+        }
+
+        await using (var connection = new SqliteConnection($"Data Source={_databasePath}"))
+        {
+            await connection.OpenAsync();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE SchemaMetadata SET Version = 13 WHERE Component = 'hosts';
+                UPDATE HostProfiles SET SshOptions =
+                    '{"authenticationMethod":"password","openSftpOnConnected":true,"sftpStartupPath":"/srv/application","defaultEntry":"terminal"}';
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var migrated = await _store.GetAsync(host.Id);
+        Assert.IsNotNull(migrated);
+        Assert.AreEqual(14, await ReadSchemaVersionAsync());
+        Assert.AreEqual(host.CredentialReference, migrated.CredentialReference);
+        Assert.AreEqual(host.SshOptions.SftpStartupPath, migrated.SshOptions.SftpStartupPath);
+        Assert.IsNull(migrated.SshOptions.JumpHostId);
+        Assert.IsNull(migrated.SshOptions.Proxy);
+        Assert.IsNull(migrated.SshOptions.ProxyCredentialReference);
+        Assert.IsEmpty(migrated.SshOptions.Tunnels);
+        Assert.AreEqual(host.TelnetOptions, migrated.TelnetOptions);
+        Assert.AreEqual(host.SerialOptions, migrated.SerialOptions);
+        Assert.AreEqual(host.VncOptions, migrated.VncOptions);
+
+        var local = await _store.SaveAsync(CreateHost() with
+        {
+            Protocol = ConnectionProtocol.Local,
+            Address = "PowerShell 7",
+            Port = HostProfileRules.GetDefaultPort(ConnectionProtocol.Local)
+        });
+        Assert.AreEqual(ConnectionProtocol.Local, (await _store.GetAsync(local.Id))?.Protocol);
+        Assert.AreEqual(string.Empty, local.Username);
+        Assert.IsNull(local.CredentialReference);
+        Assert.AreEqual("PowerShell 7", HostProfileRules.FormatEndpoint(local));
+        await _store.AddAsync(new EventLogDraft
+        {
+            Protocol = EventProtocol.Local,
+            Category = EventCategory.Connection,
+            Stage = EventStage.Succeeded,
+            HostId = local.Id,
+            SessionId = Guid.NewGuid()
+        }, DateTimeOffset.UtcNow);
     }
 
     [TestMethod]
@@ -730,15 +789,7 @@ public sealed class SqliteHostStoreTests : IDisposable
     public async Task Read_MalformedOptionsJson_FailsExplicitly()
     {
         var created = await _store.SaveAsync(CreateHost());
-        await using (var connection = new SqliteConnection($"Data Source={_databasePath}"))
-        {
-            await connection.OpenAsync();
-            using var command = connection.CreateCommand();
-            command.CommandText = "UPDATE HostProfiles SET SshOptions = $options WHERE Id = $id;";
-            command.Parameters.AddWithValue("$options", "{broken");
-            command.Parameters.AddWithValue("$id", created.Id.ToString("D"));
-            await command.ExecuteNonQueryAsync();
-        }
+        await WriteSshOptionsJsonAsync(created.Id, "{broken");
 
         await Assert.ThrowsAsync<JsonException>(() => _store.ListAsync());
     }
@@ -1217,6 +1268,165 @@ public sealed class SqliteHostStoreTests : IDisposable
     }
 
     [TestMethod]
+    public async Task SaveWithSecrets_SshReservesBothReferencesBeforeWritingAndRestoresRouteOnReopen()
+    {
+        var host = CreateHost();
+        var login = HostSecretReferences.CreateSshLogin(host.Id, Guid.NewGuid());
+        var proxy = HostSecretReferences.CreateSshProxy(host.Id, Guid.NewGuid());
+        var route = new SshProxyOptions(SshProxyKind.Socks5, "proxy.example.test", 1080, "proxy-user");
+        var tunnel = new SshTunnel(SshTunnelKind.Local, "127.0.0.1", 15432, "db.example.test", 5432, true, "Database");
+        var candidate = host with
+        {
+            CredentialReference = login.Value,
+            SshOptions = host.SshOptions with
+            {
+                JumpHostId = Guid.NewGuid(),
+                Proxy = route,
+                ProxyCredentialReference = proxy.Value,
+                Tunnels = [tunnel]
+            }
+        };
+        var writes = new List<SecretReference>();
+        await _store.SaveWithSecretsAsync(candidate,
+            async (reference, _) =>
+            {
+                Assert.AreEqual(login, reference);
+                CollectionAssert.AreEquivalent(new[] { login.Value, proxy.Value }, await ReadPendingSecretCleanupsAsync());
+                writes.Add(reference);
+            },
+            (reference, _) =>
+            {
+                Assert.AreEqual(proxy, reference);
+                writes.Add(reference);
+                return ValueTask.CompletedTask;
+            });
+
+        CollectionAssert.AreEquivalent(new[] { login, proxy }, writes);
+        Assert.IsEmpty(await ReadPendingSecretCleanupsAsync());
+        _store.Dispose();
+        using var reopened = new SqliteHostStore(_databasePath);
+        var loaded = await reopened.GetAsync(host.Id);
+        Assert.IsNotNull(loaded);
+        Assert.AreEqual(login.Value, loaded.CredentialReference);
+        Assert.AreEqual(candidate.SshOptions.JumpHostId, loaded.SshOptions.JumpHostId);
+        Assert.AreEqual(route, loaded.SshOptions.Proxy);
+        Assert.AreEqual(proxy.Value, loaded.SshOptions.ProxyCredentialReference);
+        Assert.AreEqual(tunnel, loaded.SshOptions.Tunnels.Single());
+
+        var direct = await reopened.SaveAsync(loaded with { SshOptions = loaded.SshOptions with { Proxy = null } });
+        Assert.IsNull(direct.SshOptions.ProxyCredentialReference);
+        Assert.AreEqual(login.Value, direct.CredentialReference);
+        var secrets = new RecordingSecretStore();
+        Assert.IsFalse((await reopened.CleanupPendingSecretsAsync(secrets)).HasFailures);
+        CollectionAssert.AreEqual(new[] { proxy }, secrets.Deleted);
+    }
+
+    [TestMethod]
+    public async Task LegacyTunnelsAllowOptionalAndRepeatedNamesWithoutChangingTheListener()
+    {
+        var host = await _store.SaveAsync(CreateHost());
+        await WriteSshOptionsJsonAsync(host.Id, """
+            {"tunnels":[{"kind":"dynamic","bindAddress":"127.0.0.1","bindPort":1080,"autoStart":true}]}
+            """);
+
+        var loaded = (await _store.GetAsync(host.Id))!;
+        var original = loaded.SshOptions.Tunnels.Single();
+        Assert.AreEqual(string.Empty, original.Name);
+        Assert.IsTrue(original.AutoStart);
+        var labeled = original with { Name = "  数据服务  " };
+        Assert.IsTrue(labeled.UsesSameListener(original));
+        await _store.SaveAsync(loaded with
+        {
+            SshOptions = loaded.SshOptions with
+            {
+                Tunnels = [labeled, labeled with { BindPort = 1081 }, original with { BindPort = 1082, Name = "   " }]
+            }
+        });
+        var updated = (await _store.GetAsync(host.Id))!;
+        CollectionAssert.AreEqual(new[] { "数据服务", "数据服务", string.Empty },
+            updated.SshOptions.Tunnels.Select(rule => rule.Name).ToArray());
+    }
+
+    [TestMethod]
+    public async Task SaveWithSecrets_ProxyOnlySupportsPromptedLoginAndProtectsActiveReference()
+    {
+        var host = CreateHost();
+        var proxy = HostSecretReferences.CreateSshProxy(host.Id, Guid.NewGuid());
+        var candidate = host with
+        {
+            CredentialStrategy = CredentialStrategy.AskEveryTime,
+            CredentialReference = null,
+            SshOptions = host.SshOptions with
+            {
+                Proxy = new SshProxyOptions(SshProxyKind.HttpConnect, "proxy.example.test", 8080, "proxy-user"),
+                ProxyCredentialReference = proxy.Value
+            }
+        };
+        var secrets = new RecordingSecretStore();
+        using var secret = SecretMaterial.FromString(Guid.NewGuid().ToString("N"));
+        var saved = await _store.SaveWithSecretsAsync(candidate, null,
+            (reference, token) => secrets.SaveAsync(reference, secret, token));
+
+        var loaded = await _store.GetAsync(saved.Id);
+        Assert.IsNotNull(loaded);
+        Assert.AreEqual(CredentialStrategy.AskEveryTime, loaded.CredentialStrategy);
+        Assert.IsNull(loaded.CredentialReference);
+        Assert.AreEqual(proxy.Value, loaded.SshOptions.ProxyCredentialReference);
+        var error = await Assert.ThrowsExactlyAsync<HostValidationException>(() =>
+            _store.SaveWithSecretsAsync(loaded, null, (reference, token) => secrets.SaveAsync(reference, secret, token)));
+        Assert.AreEqual("active-reference", error.Errors.Single().Code);
+        CollectionAssert.AreEqual(new[] { proxy }, secrets.Saved);
+        Assert.IsEmpty(await ReadPendingSecretCleanupsAsync());
+
+        await _store.DeleteAsync(saved.Id, saved.Revision);
+        Assert.IsFalse((await _store.CleanupPendingSecretsAsync(secrets)).HasFailures);
+        CollectionAssert.AreEqual(new[] { proxy }, secrets.Deleted);
+    }
+
+    [TestMethod]
+    public async Task SaveWithSecrets_SecondWriteFailsRestoresOldReferencesAndCleansBothCandidatesAfterRestart()
+    {
+        var host = CreateHost();
+        var saved = await _store.SaveAsync(host with
+        {
+            CredentialReference = HostSecretReferences.CreateSshLogin(host.Id, Guid.NewGuid()).Value,
+            SshOptions = host.SshOptions with
+            {
+                Proxy = new SshProxyOptions(SshProxyKind.Socks5, "proxy.example.test", 1080, "proxy-user"),
+                ProxyCredentialReference = HostSecretReferences.CreateSshProxy(host.Id, Guid.NewGuid()).Value
+            }
+        });
+        var login = HostSecretReferences.CreateSshLogin(host.Id, Guid.NewGuid());
+        var proxy = HostSecretReferences.CreateSshProxy(host.Id, Guid.NewGuid());
+        var candidate = saved with
+        {
+            CredentialReference = login.Value,
+            SshOptions = saved.SshOptions with { ProxyCredentialReference = proxy.Value }
+        };
+        var secrets = new RecordingSecretStore();
+        using var secret = SecretMaterial.FromString(Guid.NewGuid().ToString("N"));
+        await Assert.ThrowsExactlyAsync<SecretStoreException>(() => _store.SaveWithSecretsAsync(candidate,
+            (reference, token) => secrets.SaveAsync(reference, secret, token),
+            async (reference, token) =>
+            {
+                await secrets.SaveAsync(reference, secret, token);
+                throw new SecretStoreException(SecretStoreError.Write, "Proxy write failed.");
+            }));
+        CollectionAssert.AreEqual(new[] { login, proxy }, secrets.Saved);
+        _store.Dispose();
+        using var reopened = new SqliteHostStore(_databasePath);
+        var loaded = await reopened.GetAsync(host.Id);
+        Assert.IsNotNull(loaded);
+        Assert.AreEqual(saved.Revision, loaded.Revision);
+        Assert.AreEqual(saved.CredentialReference, loaded.CredentialReference);
+        Assert.AreEqual(saved.SshOptions.ProxyCredentialReference, loaded.SshOptions.ProxyCredentialReference);
+        CollectionAssert.AreEquivalent(new[] { login.Value, proxy.Value }, await ReadPendingSecretCleanupsAsync());
+        Assert.IsFalse((await reopened.CleanupPendingSecretsAsync(secrets)).HasFailures);
+        CollectionAssert.AreEquivalent(new[] { login, proxy }, secrets.Deleted);
+        Assert.IsEmpty(await ReadPendingSecretCleanupsAsync());
+    }
+
+    [TestMethod]
     public async Task SaveWithLoginSecret_CreateSsh_ReservesBeforeWriteAndCommitsReference()
     {
         var host = CreateHost();
@@ -1508,6 +1718,17 @@ public sealed class SqliteHostStoreTests : IDisposable
         _store.Dispose();
 
         await Assert.ThrowsAsync<ObjectDisposedException>(() => _store.ListAsync());
+    }
+
+    private async Task WriteSshOptionsJsonAsync(Guid id, string options)
+    {
+        await using var connection = new SqliteConnection($"Data Source={_databasePath}");
+        await connection.OpenAsync();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE HostProfiles SET SshOptions = $options WHERE Id = $id;";
+        command.Parameters.AddWithValue("$options", options);
+        command.Parameters.AddWithValue("$id", id.ToString("D"));
+        await command.ExecuteNonQueryAsync();
     }
 
     private async Task InsertPendingCleanupAsync(string reference)

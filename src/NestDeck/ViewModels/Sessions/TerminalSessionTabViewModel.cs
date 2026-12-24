@@ -58,26 +58,9 @@ public sealed partial class TerminalSessionTabViewModel : SessionTabViewModel
         PaneStateLabel,
         1);
 
-    public string ProtocolLabel => IsSerial ? "SERIAL" : "TELNET";
+    public string ProtocolLabel => Protocol.ToString().ToUpperInvariant();
 
-    public string Endpoint
-    {
-        get
-        {
-            if (IsSerial)
-            {
-                return Host.Address;
-            }
-
-            var address = Host.Address.Contains(':', StringComparison.Ordinal) &&
-                          !Host.Address.StartsWith("[", StringComparison.Ordinal)
-                ? $"[{Host.Address}]"
-                : Host.Address;
-            return Host.Port == 23
-                ? address
-                : $"{address}:{Host.Port}";
-        }
-    }
+    public string Endpoint => HostProfileRules.FormatEndpoint(Host);
 
     public string ConnectionDetail
     {
@@ -161,7 +144,7 @@ public sealed partial class TerminalSessionTabViewModel : SessionTabViewModel
 
     public override bool IsConnected => State == TerminalSessionUiState.Connected;
 
-    internal override bool CanReuse => IsConnected || IsBusy;
+    internal override bool CanReuse => !IsLocal && (IsConnected || IsBusy);
 
     public bool HasNotice => !string.IsNullOrWhiteSpace(Notice);
 
@@ -755,6 +738,8 @@ public sealed partial class TerminalSessionTabViewModel : SessionTabViewModel
                     "The terminal session could not be fully closed.",
                     failures);
             }
+
+            SetState(TerminalSessionUiState.Closed, error: null);
         }
         finally
         {

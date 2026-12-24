@@ -138,7 +138,27 @@ public sealed class SshSessionRuntime : IAsyncDisposable
 
     public Guid Id { get; }
 
-    public HostProfile HostSnapshot { get; }
+    public HostProfile HostSnapshot { get; private set; }
+
+    public void UpdateHostForReconnect(HostProfile host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        lock (_gate)
+        {
+            ThrowIfDisposedLocked();
+            if (_state is not (SshSessionState.Disconnected or SshSessionState.Failed or SshSessionState.Canceled))
+            {
+                throw new InvalidOperationException("Only a disconnected SSH session can reload its host.");
+            }
+
+            if (host.Id != HostSnapshot.Id || !HostIdentityComparer.AreSameEndpoint(HostSnapshot, host))
+            {
+                throw new ArgumentException("The SSH connection target changed.", nameof(host));
+            }
+
+            HostSnapshot = host;
+        }
+    }
 
     public long Generation
     {
@@ -178,6 +198,48 @@ public sealed class SshSessionRuntime : IAsyncDisposable
     }
 
     public ChannelReader<SshSessionChange> Changes => _changes.Reader;
+
+    public async ValueTask<IAsyncDisposable> OpenTunnelAsync(
+        long generation, SshTunnel rule, Action? onForwardError, CancellationToken cancellationToken)
+    {
+        ISshTunnelSession session;
+        CancellationToken generationToken;
+        lock (_gate)
+        {
+            if (_disposed != 0 || _generation != generation || _state != SshSessionState.Connected ||
+                _commandGeneration is null)
+            {
+                throw new OperationCanceledException("The SSH connection is no longer active.");
+            }
+
+            session = _connection as ISshTunnelSession
+                ?? throw new NotSupportedException("The SSH connection does not support port forwarding.");
+            generationToken = _commandGeneration.Token;
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, generationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        try
+        {
+            var tunnel = await session.OpenTunnelAsync(rule, onForwardError, timeout.Token).ConfigureAwait(false);
+            lock (_gate)
+            {
+                if (!timeout.IsCancellationRequested && _generation == generation &&
+                    _state == SshSessionState.Connected && _disposed == 0)
+                {
+                    return tunnel;
+                }
+            }
+
+            await tunnel.DisposeAsync().ConfigureAwait(false);
+            throw new OperationCanceledException(timeout.Token);
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested &&
+            !cancellationToken.IsCancellationRequested && !generationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException("Opening the SSH tunnel timed out.");
+        }
+    }
 
     public bool CanSampleMonitor
     {
@@ -326,8 +388,16 @@ public sealed class SshSessionRuntime : IAsyncDisposable
         }
     }
 
+    public async Task<SshContainerEngine?> DetectContainerEngineAsync(long generation)
+    {
+        var execution = await ExecuteDockerCommandAsync(
+            generation, null, null, _dockerListTimeout, CancellationToken.None, SshFixedAction.DetectContainerEngine)
+            .ConfigureAwait(false);
+        return execution.Result?.ContainerEngine;
+    }
+
     /// <summary>
-    /// Lists all running and stopped Docker containers on the current SSH connection.
+    /// Lists all running and stopped containers on the current SSH connection.
     /// </summary>
     /// <param name="generation">The connection generation captured by the caller.</param>
     /// <param name="cancellationToken">Cancels the request without changing the SSH session.</param>
@@ -361,7 +431,10 @@ public sealed class SshSessionRuntime : IAsyncDisposable
             Id,
             generation,
             status,
-            containers);
+            containers)
+        {
+            ContainerEngine = execution.Result?.ContainerEngine,
+        };
     }
 
     public async Task<SshDockerOverview> ReadDockerOverviewAsync(

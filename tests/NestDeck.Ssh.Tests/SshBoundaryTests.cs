@@ -143,6 +143,31 @@ public sealed class SshBoundaryTests
     }
 
     [TestMethod]
+    public void PodmanCommandsUseOnlyFixedOperationsAndValidatedIds()
+    {
+        const SshContainerEngine podman = SshContainerEngine.Podman;
+        var id = new string('a', 64);
+        StringAssert.StartsWith(SshFixedCommands.GetText(SshFixedAction.ListContainers, podman),
+            "LC_ALL=C podman ps --all --no-trunc --format ");
+        StringAssert.StartsWith(SshFixedCommands.GetText(SshFixedAction.ListDockerImages, podman),
+            "LC_ALL=C podman image ls --format ");
+        StringAssert.StartsWith(SshFixedCommands.GetText(SshFixedAction.ListDockerVolumes, podman),
+            "LC_ALL=C podman volume ls --format ");
+        var inspect = SshFixedCommands.GetDockerText(SshDockerCommand.Inspect, id, podman);
+        StringAssert.Contains(inspect, "{{json .ID}}");
+        StringAssert.Contains(inspect, "{{with $mount.Name}}");
+        Assert.IsFalse(inspect.Contains(".Source", StringComparison.Ordinal));
+        Assert.AreEqual($"LC_ALL=C podman exec -i -t {id} /bin/sh", SshFixedCommands.GetContainerShell(id, podman));
+        Assert.ThrowsExactly<ArgumentException>(() => SshFixedCommands.GetContainerShell("--all", podman));
+        foreach (var command in Enum.GetValues<SshDockerCommand>())
+        {
+            StringAssert.StartsWith(SshFixedCommands.GetDockerText(command, id, podman), "LC_ALL=C podman ");
+            Assert.ThrowsExactly<ArgumentException>(() =>
+                SshFixedCommands.GetDockerText(command, id + "\necho unexpected", podman));
+        }
+    }
+
+    [TestMethod]
     public async Task AlreadyCancelledConnect_DoesNotResolveCredentials()
     {
         var secrets = new CountingSecretProvider();

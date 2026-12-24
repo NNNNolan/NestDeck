@@ -57,6 +57,8 @@ public static class SftpErrorPresenter
                 new("SftpConnectionTimedOut", "SftpConnectionTimedOutMessage"),
             HostConnectionException { Error: HostConnectionError.Authentication } =>
                 new("SftpAuthenticationFailed", "SftpAuthenticationFailedMessage"),
+            HostConnectionException { Error: HostConnectionError.ProxyCredentials } =>
+                new("SftpAuthenticationFailed", "SshProxyCredentialUnavailable"),
             HostConnectionException { Error: HostConnectionError.HostKeyRejected } =>
                 new("SftpHostKeyRejected", "SftpHostKeyRejectedMessage"),
             HostConnectionException { Error: HostConnectionError.HostKeyVerificationUnavailable } =>

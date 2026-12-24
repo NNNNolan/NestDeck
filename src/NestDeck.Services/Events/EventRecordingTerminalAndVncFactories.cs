@@ -6,7 +6,7 @@ using NestDeck.Services.Sessions;
 namespace NestDeck.Services.Events;
 
 /// <summary>
-/// Records observable Telnet and serial connection outcomes without claiming unobserved phases.
+/// Records observable terminal connection outcomes without claiming unobserved phases.
 /// </summary>
 public sealed class EventRecordingTerminalConnectionFactory : ITerminalConnectionFactory
 {
@@ -27,9 +27,13 @@ public sealed class EventRecordingTerminalConnectionFactory : ITerminalConnectio
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(host);
-        var protocol = host.Protocol == ConnectionProtocol.Serial
-            ? EventProtocol.Serial
-            : EventProtocol.Telnet;
+        var protocol = host.Protocol switch
+        {
+            ConnectionProtocol.Serial => EventProtocol.Serial,
+            ConnectionProtocol.Local => EventProtocol.Local,
+            ConnectionProtocol.Telnet => EventProtocol.Telnet,
+            _ => throw new HostConnectionException(HostConnectionError.Configuration, "Unsupported terminal protocol.")
+        };
         var correlationId = Guid.NewGuid();
         ITerminalSession session;
         try

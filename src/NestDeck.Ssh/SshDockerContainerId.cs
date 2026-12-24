@@ -1,7 +1,7 @@
 namespace NestDeck.Ssh;
 
 /// <summary>
-/// Owns the Docker container ID format accepted by fixed commands.
+/// Owns the container ID format accepted by fixed Docker and Podman commands.
 /// </summary>
 public static class SshDockerContainerId
 {
@@ -15,7 +15,7 @@ public static class SshDockerContainerId
         if (!IsFullContainerId(containerId))
         {
             throw new ArgumentException(
-                "A full lowercase 64-character Docker container ID is required.",
+                "A full lowercase 64-character container ID is required.",
                 nameof(containerId));
         }
     }

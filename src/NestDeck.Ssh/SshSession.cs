@@ -37,9 +37,13 @@ public enum SshFixedAction
     ListDockerImages,
     ListDockerVolumes,
     ListDockerNetworks,
+    DetectContainerEngine,
 }
 
-public sealed record SshCommandResult(int? ExitStatus, string StandardOutput, string StandardError, string? ExitSignal, bool Truncated);
+public sealed record SshCommandResult(int? ExitStatus, string StandardOutput, string StandardError, string? ExitSignal, bool Truncated)
+{
+    public SshContainerEngine? ContainerEngine { get; init; }
+}
 
 public sealed partial class SshSession :
     ISshDockerCommandSession,
@@ -81,16 +85,6 @@ public sealed partial class SshSession :
     public bool CanRunFixedCommands => IsConnected;
 
     bool ISshDockerTerminalSession.CanOpenDockerTerminal => IsConnected;
-
-    ValueTask<ISshTerminalChannel> ISshDockerTerminalSession.OpenDockerTerminalAsync(
-        string containerId,
-        PtySize size,
-        CancellationToken cancellationToken)
-    {
-        SshDockerContainerId.Validate(containerId);
-        return OpenTerminalAsync(
-            size, $"LC_ALL=C docker exec -i -t {containerId} /bin/sh", cancellationToken);
-    }
 
     public SshTerminal OpenTerminal(PtyOptions options)
     {
@@ -304,11 +298,14 @@ public sealed partial class SshSession :
 
     public ValueTask<SshCommandResult> RunFixedAsync(
         SshFixedAction action,
-        CancellationToken cancellationToken) =>
-        RunCommandAsync(
-            SshFixedCommands.GetText(action),
-            TimeSpan.FromSeconds(30),
-            cancellationToken);
+        CancellationToken cancellationToken) => action switch
+        {
+            SshFixedAction.DetectContainerEngine => DetectContainerEngineAsync(cancellationToken),
+            SshFixedAction.ListContainers or SshFixedAction.ContainerUsage or SshFixedAction.ListDockerImages or
+                SshFixedAction.ListDockerVolumes or SshFixedAction.ListDockerNetworks =>
+                RunContainerCommandAsync(engine => SshFixedCommands.GetText(action, engine), cancellationToken),
+            _ => RunCommandAsync(SshFixedCommands.GetText(action), TimeSpan.FromSeconds(30), cancellationToken),
+        };
 
     public bool CanRunShellCommands => IsConnected;
 
@@ -330,18 +327,6 @@ public sealed partial class SshSession :
         var executable =
             "cd -- " + QuotePosix(workingDirectory) + ShellDirectoryGuard + command;
         return RunCommandAsync(executable, timeout, cancellationToken);
-    }
-
-    async ValueTask<SshCommandResult> ISshDockerCommandSession.RunDockerAsync(
-        SshDockerCommand command,
-        string containerId,
-        CancellationToken cancellationToken)
-    {
-        return await RunCommandAsync(
-                SshFixedCommands.GetDockerText(command, containerId),
-                TimeSpan.FromSeconds(30),
-                cancellationToken)
-            .ConfigureAwait(false);
     }
 
     private async ValueTask<SshCommandResult> RunCommandAsync(

@@ -6,5 +6,6 @@ public enum ConnectionProtocol
     Rdp = 2,
     Telnet = 3,
     Serial = 4,
-    Vnc = 5
+    Vnc = 5,
+    Local = 6
 }

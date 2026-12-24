@@ -147,6 +147,11 @@ public partial class HostLibraryView : UserControl
         Resources[SegmentedItemTokens.Key(SegmentedItemTokenKind.SegmentMinHeight)] = 24d;
 
         InitializeComponent();
+        foreach (var protocol in HostLibraryViewModel.FilterProtocols)
+        {
+            ProtocolFilter.Items.Add(new SegmentedOption(protocol, HostCardViewModel.FormatProtocol(protocol)));
+        }
+
         HostCardItems.ItemsSource = _cardItems;
         GroupTree.ChildrenSelector = item => ((HostGroupFilter)item).Children;
         _groupContextMenu = new MenuSurface { FocusReturnTarget = GroupTree };

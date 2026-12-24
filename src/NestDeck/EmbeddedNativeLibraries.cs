@@ -119,6 +119,10 @@ internal static class EmbeddedNativeLibraries
         NativeLibrary.SetDllImportResolver(typeof(Avalonia.AvaloniaNativePlatformOptions).Assembly, resolver);
         // Ghostty's resolver explicitly permits a host resolver to be registered first.
         NativeLibrary.SetDllImportResolver(typeof(TKCode.Terminal.Core.TerminalCore).Assembly, resolver);
+        if (!OperatingSystem.IsWindows())
+        {
+            NativeLibrary.SetDllImportResolver(typeof(Porta.Pty.PtyProvider).Assembly, resolver);
+        }
         _initialized = true;
 #endif
     }

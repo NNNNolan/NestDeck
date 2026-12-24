@@ -1,4 +1,5 @@
 using NestDeck.Core.Connections;
+using NestDeck.Core.Security;
 
 namespace NestDeck.Core.Hosts;
 
@@ -16,16 +17,19 @@ public static class HostProfileRules
             ConnectionProtocol.Ssh => 22,
             ConnectionProtocol.Rdp => 3389,
             ConnectionProtocol.Telnet => 23,
-            ConnectionProtocol.Serial => 1,
+            ConnectionProtocol.Serial or ConnectionProtocol.Local => 1,
             ConnectionProtocol.Vnc => 5900,
             _ => throw new ArgumentOutOfRangeException(nameof(protocol), protocol, "Unsupported connection protocol.")
         };
     }
 
+    public static bool UsesNetworkEndpoint(ConnectionProtocol protocol) =>
+        protocol is not (ConnectionProtocol.Serial or ConnectionProtocol.Local);
+
     public static string FormatEndpoint(HostProfile host)
     {
         ArgumentNullException.ThrowIfNull(host);
-        if (host.Protocol == ConnectionProtocol.Serial)
+        if (!UsesNetworkEndpoint(host.Protocol))
         {
             return host.Address;
         }
@@ -67,7 +71,7 @@ public static class HostProfileRules
         var notes = host.Notes ?? string.Empty;
         var credentialReference = NormalizeOptionalReference(host.CredentialReference);
         var privateKeyReference = NormalizeOptionalReference(host.PrivateKeyReference);
-        var sshOptions = NormalizeSshOptions(host.SshOptions, errors);
+        var sshOptions = NormalizeSshOptions(host, errors);
         var rdpOptions = NormalizeRdpOptions(host.RdpOptions, errors);
         var telnetOptions = NormalizeTelnetOptions(host, errors);
         var serialOptions = NormalizeSerialOptions(host.SerialOptions, errors);
@@ -83,9 +87,10 @@ public static class HostProfileRules
             errors.Add(new HostValidationError("credentialStrategy", "unsupported"));
         }
 
-        var portValid = host.Protocol == ConnectionProtocol.Serial
-            ? host.Port == GetDefaultPort(ConnectionProtocol.Serial)
-            : host.Port is >= 1 and <= 65535;
+        var networkEndpoint = UsesNetworkEndpoint(host.Protocol);
+        var portValid = networkEndpoint
+            ? host.Port is >= 1 and <= 65535
+            : host.Port == GetDefaultPort(host.Protocol);
         if (!portValid)
         {
             errors.Add(new HostValidationError("port", "out-of-range"));
@@ -97,7 +102,7 @@ public static class HostProfileRules
         }
 
         var addressInvalid = address.Length > 0 &&
-            (host.Protocol == ConnectionProtocol.Serial
+            (!networkEndpoint
                 ? address.Any(char.IsControl) ||
                   address.Contains("://", StringComparison.Ordinal)
                 : address.Any(char.IsWhiteSpace) ||
@@ -114,7 +119,7 @@ public static class HostProfileRules
             address.Length > 0 &&
             portValid &&
             protocolDefined &&
-            host.Protocol != ConnectionProtocol.Serial)
+            networkEndpoint)
         {
             try
             {
@@ -252,6 +257,19 @@ public static class HostProfileRules
 
         if (existing.Protocol == ConnectionProtocol.Ssh)
         {
+            if (proposed.SshOptions?.Proxy is not null && existing.SshOptions?.Proxy != proposed.SshOptions.Proxy)
+            {
+                proposed = proposed with
+                {
+                    SshOptions = proposed.SshOptions with
+                    {
+                        ProxyCredentialReference = KeepNewReference(
+                            existing.SshOptions?.ProxyCredentialReference,
+                            proposed.SshOptions.ProxyCredentialReference)
+                    }
+                };
+            }
+
             return HostIdentityComparer.AreSameTarget(existing, proposed)
                 ? proposed
                 : proposed with
@@ -271,7 +289,7 @@ public static class HostProfileRules
                 };
         }
 
-        if (existing.Protocol is ConnectionProtocol.Telnet or ConnectionProtocol.Serial)
+        if (existing.Protocol is ConnectionProtocol.Telnet or ConnectionProtocol.Serial or ConnectionProtocol.Local)
         {
             return proposed with
             {
@@ -432,10 +450,10 @@ public static class HostProfileRules
     }
 
     private static SshOptions NormalizeSshOptions(
-        SshOptions? options,
+        HostProfile host,
         List<HostValidationError> errors)
     {
-        var value = options ?? new SshOptions();
+        var value = host.SshOptions ?? new SshOptions();
         if (!Enum.IsDefined(value.AuthenticationMethod))
         {
             errors.Add(new HostValidationError("sshAuthenticationMethod", "unsupported"));
@@ -472,11 +490,60 @@ public static class HostProfileRules
                 "invalid-character"));
         }
 
-        return value with
+        value = value with
         {
             PrivateKeyPassphraseReference = passphraseReference,
             SftpStartupPath = startupPath
         };
+        if (host.Protocol != ConnectionProtocol.Ssh)
+        {
+            return value with { JumpHostId = null, Proxy = null, ProxyCredentialReference = null, Tunnels = [] };
+        }
+
+        if (value.JumpHostId is { } id && (id == Guid.Empty || id == host.Id))
+        {
+            errors.Add(new HostValidationError("sshJumpHost", "invalid"));
+        }
+
+        try
+        {
+            value = value with { Proxy = value.Proxy?.Normalize() };
+            if (value.Proxy is not { Username.Length: > 0 })
+            {
+                value = value with { ProxyCredentialReference = null };
+            }
+            else if (value.ProxyCredentialReference is not null &&
+                     !HostSecretReferences.TryGetSshProxy(host.Id, value.ProxyCredentialReference, out _))
+            {
+                errors.Add(new HostValidationError("sshProxyPassword", "invalid"));
+            }
+        }
+        catch (ArgumentException)
+        {
+            errors.Add(new HostValidationError("sshProxy", "invalid"));
+        }
+
+        var tunnels = new List<SshTunnel>(value.Tunnels.Count);
+        foreach (var tunnel in value.Tunnels)
+        {
+            try
+            {
+                ArgumentNullException.ThrowIfNull(tunnel);
+                var normalized = tunnel.Normalize();
+                if (tunnels.Any(normalized.UsesSameListener))
+                {
+                    errors.Add(new HostValidationError("sshTunnel", "duplicate"));
+                }
+
+                tunnels.Add(normalized);
+            }
+            catch (ArgumentException)
+            {
+                errors.Add(new HostValidationError("sshTunnel", "invalid"));
+            }
+        }
+
+        return value with { Tunnels = tunnels.AsReadOnly() };
     }
 
     private static RdpOptions NormalizeRdpOptions(

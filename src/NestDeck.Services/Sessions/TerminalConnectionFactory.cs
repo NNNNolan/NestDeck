@@ -6,7 +6,9 @@ using NestDeck.Terminal.Telnet;
 
 namespace NestDeck.Services.Sessions;
 
-public sealed class TerminalConnectionFactory : ITerminalConnectionFactory
+public delegate ValueTask<ITerminalSession> OpenLocalTerminal(string shell, CancellationToken cancellationToken);
+
+public sealed class TerminalConnectionFactory(OpenLocalTerminal? openLocal = null) : ITerminalConnectionFactory
 {
     public async ValueTask<ITerminalSession> ConnectAsync(
         HostProfile host,
@@ -22,9 +24,11 @@ public sealed class TerminalConnectionFactory : ITerminalConnectionFactory
                     .ConfigureAwait(false),
                 ConnectionProtocol.Serial => await ConnectSerialAsync(host, cancellationToken)
                     .ConfigureAwait(false),
+                ConnectionProtocol.Local when openLocal is not null => await openLocal(host.Address, cancellationToken)
+                    .ConfigureAwait(false),
                 _ => throw new HostConnectionException(
                     HostConnectionError.Configuration,
-                    "The host is not configured for Telnet or Serial.")
+                    "Unsupported terminal protocol.")
             };
         }
         catch (OperationCanceledException)

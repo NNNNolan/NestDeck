@@ -301,7 +301,8 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
             CountHostSessions,
             CloseHostSessionsForDeleteAsync,
             importService,
-            HasConnectedSession);
+            FindConnectedSession,
+            SyncSshTunnelsAsync);
         ApplyConnectionDefaults();
         HostLibrary.QuickLauncherRequested += OnQuickLauncherRequested;
         ShowHostsCommand = new RelayCommand(ShowHosts);
@@ -380,11 +381,10 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
     }
 
     [RelayCommand]
-    private void ShowProtocolHosts(int protocolIndex)
+    private void ShowProtocolHosts(ConnectionProtocol protocol)
     {
         ShowHosts();
-        HostLibrary.ClearFiltersCommand.Execute(null);
-        HostLibrary.ProtocolIndex = protocolIndex;
+        HostLibrary.SelectProtocol(protocol);
     }
 
     [RelayCommand]
@@ -663,7 +663,7 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
             return;
         }
 
-        if (latest.Protocol is ConnectionProtocol.Telnet or ConnectionProtocol.Serial)
+        if (latest.Protocol is ConnectionProtocol.Telnet or ConnectionProtocol.Serial or ConnectionProtocol.Local)
         {
             if (_terminalFactory is null)
             {
@@ -724,7 +724,9 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
             remotePlanner: _remoteBatchPlanner,
             promptThemes: _appearanceSettings?.PromptThemes,
             promptTheme: _appearanceSettings?.SavedSshPromptTheme ??
-                AppearancePreferences.NativePromptTheme);
+                AppearancePreferences.NativePromptTheme,
+            reloadHost: _hostLibraryService.GetAsync,
+            addTunnel: HostLibrary.AddSshTunnelAsync);
         AddSession(session);
         SelectedTab = session;
         await session.ConnectAsync();
@@ -743,6 +745,29 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         _tabs.Add(session);
         HostLibrary.NotifySessionChanged(session.Host.Id);
         RefreshAssistantLiveSessions();
+    }
+
+    internal void MoveTab(SessionTabViewModel tab, int destination)
+    {
+        var index = _tabs.IndexOf(tab);
+        if (index < 0 || index == destination || destination < 0 || destination >= _tabs.Count)
+        {
+            return;
+        }
+
+        if (ReferenceEquals(SelectedTab, tab))
+        {
+            // Avalonia treats Move as remove/insert. Shift neighbours to keep the active pane attached.
+            var step = Math.Sign(destination - index);
+            for (; index != destination; index += step)
+            {
+                _tabs.Move(index + step, index);
+            }
+        }
+        else
+        {
+            _tabs.Move(index, destination);
+        }
     }
 
     private void ScheduleMemoryRelease()
@@ -1282,6 +1307,17 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         }
     }
 
+    private async Task SyncSshTunnelsAsync()
+    {
+        foreach (var session in Sessions)
+        {
+            if (HostLibrary.FindHost(session.Host.Id) is { } host)
+            {
+                await session.Tunnels.ReloadRulesAsync(host);
+            }
+        }
+    }
+
     private async Task RecordSuccessfulConnectionAsync(
         HostProfile host,
         CancellationToken cancellationToken)
@@ -1512,9 +1548,9 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
             .FirstOrDefault();
     }
 
-    private bool HasConnectedSession(HostProfile host)
+    private SessionTabViewModel? FindConnectedSession(HostProfile host)
     {
-        return Tabs.Any(candidate =>
+        return Tabs.FirstOrDefault(candidate =>
             candidate.Host.Id == host.Id &&
             candidate.IsConnected &&
             HostIdentityComparer.AreSameEndpoint(candidate.Host, host));

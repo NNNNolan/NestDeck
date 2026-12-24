@@ -2,8 +2,14 @@ using NestDeck.Core.Connections;
 
 namespace NestDeck.Ssh;
 
+public enum SshContainerEngine
+{
+    Docker,
+    Podman,
+}
+
 /// <summary>
-/// Optional SSH connection capability for fixed Docker commands that accept a validated container ID.
+/// Optional SSH connection capability for fixed container commands that accept a validated ID.
 /// </summary>
 public interface ISshDockerCommandSession : ISshFixedCommandSession
 {

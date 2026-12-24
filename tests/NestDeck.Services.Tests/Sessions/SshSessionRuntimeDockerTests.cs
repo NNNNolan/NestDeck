@@ -931,6 +931,16 @@ public sealed class SshSessionRuntimeDockerTests
                     false),
                 SshDockerActionStatus.ContainerRunning),
             (
+                SshDockerContainerAction.Delete,
+                new SshCommandResult(125, string.Empty,
+                    "running or paused containers cannot be removed without force: container state improper",
+                    null, false),
+                SshDockerActionStatus.ContainerRunning),
+            (
+                SshDockerContainerAction.Start,
+                new SshCommandResult(125, string.Empty, "Error: unable to connect to Podman socket", null, false),
+                SshDockerActionStatus.DockerUnavailable),
+            (
                 SshDockerContainerAction.Start,
                 new SshCommandResult(
                     1,

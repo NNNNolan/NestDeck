@@ -85,13 +85,8 @@ public sealed partial class SqliteHostStore
 
             await using var reservationConnection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
             using var reservation = reservationConnection.BeginTransaction(deferred: false);
-            var active = await ReadAllHostSecretReferencesAsync(
-                reservationConnection, reservation, cancellationToken).ConfigureAwait(false);
-            if (reserved.Keys.Any(active.Contains))
-            {
-                throw new HostValidationException(
-                    [new HostValidationError("credentialReference", "active-reference")]);
-            }
+            await EnsureSecretsInactiveAsync(reservationConnection, reservation, reserved.Keys, cancellationToken)
+                .ConfigureAwait(false);
 
             foreach (var (reference, hostId) in reserved)
             {

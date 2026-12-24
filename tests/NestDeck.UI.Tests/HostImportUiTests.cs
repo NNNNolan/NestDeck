@@ -670,7 +670,7 @@ public sealed class HostImportUiTests
             {
                 window.Show();
                 await WaitUntilAsync(
-                    () => workspace.HostLibrary.ShowEmptyLibrary,
+                    () => workspace.HostLibrary.Scopes.Count > 0 && workspace.HostLibrary.ShowEmptyLibrary,
                     "The empty host library did not render.");
                 _ = await OpenImportAsync(window);
                 var importer = workspace.HostLibrary.Importer!;
@@ -765,7 +765,7 @@ public sealed class HostImportUiTests
             {
                 window.Show();
                 await WaitUntilAsync(
-                    () => workspace.HostLibrary.ShowEmptyLibrary,
+                    () => workspace.HostLibrary.Scopes.Count > 0 && workspace.HostLibrary.ShowEmptyLibrary,
                     "The empty host library did not render.");
                 _ = await OpenImportAsync(window);
                 var importer = workspace.HostLibrary.Importer!;
@@ -797,6 +797,7 @@ public sealed class HostImportUiTests
             finally
             {
                 window.Close();
+                await workspace.DisposeAsync();
             }
         });
     }

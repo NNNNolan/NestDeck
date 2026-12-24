@@ -227,7 +227,8 @@ public sealed partial class HostsViewModel : ObservableObject
         ErrorText = string.Empty;
         try
         {
-            _allHosts = await Task.Run(() => _service.ListAsync()).ConfigureAwait(true);
+            var hosts = await Task.Run(() => _service.ListAsync()).ConfigureAwait(true);
+            _allHosts = hosts.Where(static host => host.Protocol != ConnectionProtocol.Local).ToArray();
             RebuildGroups();
             ApplyFilter();
         }
@@ -407,7 +408,7 @@ public sealed partial class HostsViewModel : ObservableObject
                 PrivateKeyReference = isPrivateKey
                     ? editorPrivateKey
                     : null,
-                SshOptions = new SshOptions
+                SshOptions = (existing?.SshOptions ?? new SshOptions()) with
                 {
                     AuthenticationMethod = isPrivateKey
                         ? SshAuthenticationMethod.PrivateKey

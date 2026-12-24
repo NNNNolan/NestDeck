@@ -7,7 +7,7 @@ namespace NestDeck.ViewModels.Sessions;
 public abstract class SessionTabViewModel : LocalizedObservableObject, IAsyncDisposable
 {
     private readonly Func<Guid, CancellationToken, Task<HostProfile?>>? _reloadHost;
-    private LocalizedMessage? _reloadError;
+    protected LocalizedMessage? ReloadError { get; private set; }
 
     protected SessionTabViewModel(
         HostProfile host,
@@ -38,12 +38,15 @@ public abstract class SessionTabViewModel : LocalizedObservableObject, IAsyncDis
 
     public bool IsSerial => Protocol == ConnectionProtocol.Serial;
 
+    public bool IsLocal => Protocol == ConnectionProtocol.Local;
+
     public bool IsVnc => Protocol == ConnectionProtocol.Vnc;
 
     public bool ShowsTerminalIcon =>
         Protocol is ConnectionProtocol.Ssh or
             ConnectionProtocol.Telnet or
-            ConnectionProtocol.Serial;
+            ConnectionProtocol.Serial or
+            ConnectionProtocol.Local;
 
     public bool ShowsGraphicIcon =>
         Protocol is ConnectionProtocol.Rdp or ConnectionProtocol.Vnc;
@@ -72,23 +75,23 @@ public abstract class SessionTabViewModel : LocalizedObservableObject, IAsyncDis
             cancellationToken.ThrowIfCancellationRequested();
             if (latest is null)
             {
-                _reloadError = new LocalizedMessage("HostDeleted");
+                ReloadError = new LocalizedMessage("HostDeleted");
                 return false;
             }
 
             if (latest.Id != Host.Id || !HostIdentityComparer.AreSameEndpoint(Host, latest))
             {
-                _reloadError = new LocalizedMessage("ReconnectTargetChanged");
+                ReloadError = new LocalizedMessage("ReconnectTargetChanged");
                 return false;
             }
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            _reloadError = new LocalizedMessage("ReloadHostError", exception.Message);
+            ReloadError = new LocalizedMessage("ReloadHostError", exception.Message);
             return false;
         }
 
-        _reloadError = null;
+        ReloadError = null;
         Host = latest;
         OnPropertyChanged(nameof(Host));
         OnPropertyChanged(nameof(TabTitle));
@@ -98,14 +101,19 @@ public abstract class SessionTabViewModel : LocalizedObservableObject, IAsyncDis
 
     protected string DescribeConnectionFailure(HostConnectionError? error, string endpoint)
     {
-        if (error == HostConnectionError.Configuration && _reloadError is not null)
+        if (error == HostConnectionError.Configuration && ReloadError is not null)
         {
-            return _reloadError.Text;
+            return ReloadError.Text;
         }
 
         if (IsSerial)
         {
             return Strings.Format("SerialPortUnavailable", endpoint);
+        }
+
+        if (IsLocal)
+        {
+            return Strings.Format("LocalShellUnavailable", endpoint);
         }
 
         var protocol = IsVnc ? "VNC" : "Telnet";

@@ -1578,7 +1578,7 @@ public sealed class AppearanceSettingsUiTests
                 var navItems = settingsPage.GetVisualDescendants()
                     .OfType<SettingsPageNavItem>()
                     .ToArray();
-                Assert.AreEqual(8, navItems.Length);
+                Assert.AreEqual(9, navItems.Length);
                 Assert.IsTrue(navItems.All(item =>
                     item.IsEffectivelyVisible &&
                     item.Bounds.Width > 0.5));

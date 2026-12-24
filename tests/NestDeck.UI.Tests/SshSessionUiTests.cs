@@ -94,6 +94,240 @@ public sealed class SshSessionUiTests
     }
 
     [TestMethod]
+    public async Task Tunnels_UseOneConnectionAcrossPanesAndRestartAfterReconnect()
+    {
+        var host = await _service.CreateAsync(CreateHost("Tunnels", "tunnel.test") with
+        {
+            SshOptions = new SshOptions
+            {
+                Tunnels = [new(SshTunnelKind.Local, "127.0.0.1", 8080, "app.test", 80, AutoStart: true, Name: "应用预览")]
+            }
+        });
+        var first = new TunnelConnection();
+        var second = new TunnelConnection();
+        var reopened = new TunnelConnection();
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(first);
+        factory.EnqueueConnection(second);
+        factory.EnqueueConnection(reopened);
+
+        await RunUiAsync(async () =>
+        {
+            UseScreenshotTheme();
+            var workspace = new WorkspaceViewModel(_service, factory);
+            var window = new WorkspaceWindow(workspace) { Width = 900, Height = 600 };
+            try
+            {
+                window.Show();
+                await workspace.ConnectHostAsync(host);
+                var session = workspace.SelectedSession!;
+                var tunnels = session.Tunnels;
+                var rule = tunnels.Items.Single();
+                await WaitUntilAsync(() => rule.IsRunning, "Tunnel did not autostart.");
+                await session.SplitRightCommand.ExecuteAsync(null);
+                Assert.AreEqual(1, first.Listeners.Count);
+                var button = FindNamed<Arc.Button>(window, "SessionTunnelsButton");
+                Assert.IsTrue(button.IsEnabled);
+                button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Arc.Button.ClickEvent));
+                var popover = window.FindControl<Arc.Popover>("TunnelsPopover")!;
+                await WaitUntilAsync(() => popover.Surface?.IsEffectivelyVisible == true, "Tunnel menu is hidden.");
+                var surface = popover.Surface!;
+                var add = FindNamed<Arc.Button>(surface, "AddTunnelButton");
+                Assert.IsTrue(add.IsEffectivelyEnabled);
+                Assert.IsTrue(add.GetVisualDescendants().OfType<TextBlock>()
+                    .Any(label => label.Text == Strings.Get("SshAddTunnel", Strings.Culture)));
+                var view = surface.GetVisualDescendants().OfType<SshTunnelsView>().Single();
+                await WaitUntilAsync(() => view.Bounds.Width > 400 && view.Bounds.Width < surface.Bounds.Width,
+                    "Tunnel menu clipped its content.");
+                add.Command!.Execute(null);
+                Assert.IsNotNull(tunnels.Draft);
+                await WaitUntilAsync(() => view.GetVisualDescendants().OfType<Arc.Input>()
+                    .Any(input => input.Name == "TunnelName" && input.IsEffectivelyVisible), "The tunnel name field did not render.");
+                var name = FindNamed<Arc.Input>(view, "TunnelName");
+                Assert.IsTrue(string.IsNullOrEmpty(name.Text));
+                var autoStart = FindNamed<Arc.Switch>(view, "TunnelAutoStart");
+                Assert.IsTrue(autoStart.IsEffectivelyVisible);
+                var save = FindNamed<Arc.Button>(view, "SaveTunnelButton");
+                Assert.AreSame(tunnels.SaveAndStartCommand, save.Command);
+                CaptureCurrentRequestScreenshot(window, "ssh-tunnels-create.png", window.ClientSize.Width, window.ClientSize.Height);
+                tunnels.Draft.Kind = SshTunnelKind.Dynamic;
+                tunnels.Draft.BindPort = "8080";
+                name.Text = new string('a', SshTunnel.MaxNameLength + 1);
+                await tunnels.SaveAndStartCommand.ExecuteAsync(null);
+                Assert.AreEqual(Strings.Format("SshTunnelNameInvalid", SshTunnel.MaxNameLength), tunnels.Error);
+                name.Text = "  开发环境  ";
+                await tunnels.SaveAndStartCommand.ExecuteAsync(null);
+                Assert.AreEqual(Strings.Get("SshTunnelDuplicate", Strings.Culture), tunnels.Error);
+                Assert.AreEqual(1, first.Listeners.Count);
+                Assert.AreEqual(1, (await _service.GetAsync(host.Id))!.SshOptions.Tunnels.Count);
+                tunnels.Draft.BindPort = "1080";
+                autoStart.IsChecked = true;
+                await tunnels.SaveAndStartCommand.ExecuteAsync(null);
+                Assert.IsNull(tunnels.Error);
+                Assert.IsNull(tunnels.Draft);
+                Assert.AreEqual(2, first.Listeners.Count);
+                Assert.AreEqual(1, factory.ConnectCount);
+                var added = tunnels.Items.Last();
+                Assert.AreEqual(new SshTunnel(SshTunnelKind.Dynamic, "127.0.0.1", 1080, AutoStart: true, Name: "开发环境"), added.Rule);
+                Assert.AreEqual(added.Rule, (await _service.GetAsync(host.Id))!.SshOptions.Tunnels[^1]);
+                Assert.AreEqual(added.Rule, workspace.HostLibrary.Hosts.Single().Profile.SshOptions.Tunnels[^1]);
+                await WaitUntilAsync(() => view.GetVisualDescendants().OfType<TextBlock>()
+                    .Any(label => label.IsEffectivelyVisible && label.Text == "开发环境"), "The saved tunnel name was missing.");
+                CaptureCurrentRequestScreenshot(window, "ssh-tunnels.png", window.ClientSize.Width, window.ClientSize.Height);
+                await added.ToggleCommand.ExecuteAsync(null);
+                Assert.IsTrue(first.Listeners.Last().IsDisposed);
+                await rule.ToggleCommand.ExecuteAsync(null);
+                Assert.IsTrue(first.Listeners.First().IsDisposed);
+                await rule.ToggleCommand.ExecuteAsync(null);
+                await session.DisconnectCommand.ExecuteAsync(null);
+                await WaitUntilAsync(() => !rule.IsRunning && first.Listeners.All(lease => lease.IsDisposed),
+                    "Disconnect leaked a listener.");
+                Assert.IsFalse(tunnels.SaveAndStartCommand.CanExecute(null));
+                var saved = (await _service.GetAsync(host.Id))!;
+                var renamed = new string('长', SshTunnel.MaxNameLength);
+                await _service.UpdateAsync(saved with
+                {
+                    SshOptions = saved.SshOptions with { Tunnels = [rule.Rule with { Name = renamed }, added.Rule] }
+                });
+                await session.ReconnectCommand.ExecuteAsync(null);
+                await WaitUntilAsync(() => rule.IsRunning, "Tunnel did not follow the new connection.");
+                Assert.AreEqual(renamed, rule.Title);
+                button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Arc.Button.ClickEvent));
+                await WaitUntilAsync(() => popover.Surface?.GetVisualDescendants().OfType<TextBlock>()
+                    .Any(label => label.Text == renamed && label.Bounds.Width > 0) == true, "The renamed tunnel did not render.");
+                var updatedSurface = popover.Surface!;
+                var label = updatedSurface.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Text == renamed);
+                Assert.IsTrue(label.Bounds.Width < updatedSurface.Bounds.Width);
+                Assert.AreEqual(renamed, ToolTip.GetTip(label));
+                Assert.AreEqual(1, second.Listeners.Count);
+                Assert.IsFalse(added.IsRunning);
+                await workspace.CloseSessionAsync(session);
+                Assert.IsTrue(second.Listeners.Single().IsDisposed);
+                await workspace.ConnectHostAsync(host);
+                await WaitUntilAsync(() => reopened.Listeners.Count == 2, "Saved listeners were missing from a new session.");
+                var fresh = workspace.SelectedSession!;
+                Assert.AreEqual(added.Rule, fresh.Tunnels.Items[^1].Rule);
+
+                workspace.ShowHostsCommand.Execute(null);
+                workspace.HostLibrary.Hosts.Single().EditCommand.Execute(null);
+                var editor = workspace.HostLibrary.Editor!;
+                Assert.AreEqual(added.Rule.Name, editor.TunnelRules[^1].Name);
+                editor.TunnelRules[^1].AutoStart = false;
+                await editor.SaveCommand.ExecuteAsync(null);
+                Assert.IsFalse(editor.IsOpen, editor.SaveError);
+                Assert.IsFalse(fresh.Tunnels.Items[^1].Rule.AutoStart);
+                Assert.IsTrue(fresh.Tunnels.Items[^1].IsRunning);
+                Assert.IsFalse(reopened.Listeners[^1].IsDisposed);
+
+                workspace.HostLibrary.Hosts.Single().EditCommand.Execute(null);
+                editor = workspace.HostLibrary.Editor!;
+                editor.RemoveTunnelCommand.Execute(editor.TunnelRules[^1]);
+                await editor.SaveCommand.ExecuteAsync(null);
+                Assert.IsFalse(editor.IsOpen, editor.SaveError);
+                Assert.IsTrue(reopened.Listeners[^1].IsDisposed);
+                Assert.IsTrue(fresh.Tunnels.Items.Single().IsRunning);
+            }
+            finally
+            {
+                await workspace.DisposeAsync();
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+                UseTestTheme();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task SavingATunnelUpdatesOtherTabsWithoutStartingDuplicateListeners()
+    {
+        var host = await _service.CreateAsync(CreateHost("Shared", "shared.test"));
+        var first = new TunnelConnection();
+        var second = new TunnelConnection();
+        var reopened = new TunnelConnection();
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(first);
+        factory.EnqueueConnection(second);
+        factory.EnqueueConnection(reopened);
+
+        await RunUiAsync(async () =>
+        {
+            await using var workspace = new WorkspaceViewModel(_service, factory);
+            await workspace.ConnectHostAsync(host);
+            var original = workspace.SelectedSession!.Tunnels;
+            await workspace.ConnectHostAsync(host);
+            var sibling = workspace.SelectedSession!.Tunnels;
+
+            original.ToggleEditorCommand.Execute(null);
+            original.Draft!.Kind = SshTunnelKind.Dynamic;
+            original.Draft.BindPort = "1080";
+            await original.SaveAndStartCommand.ExecuteAsync(null);
+            Assert.IsNull(original.Error);
+            var added = original.Items.Single();
+            Assert.IsFalse(added.Rule.AutoStart);
+            Assert.IsTrue(added.IsRunning);
+            Assert.AreEqual(added.Rule, sibling.Items.Single().Rule);
+            Assert.IsEmpty(second.Listeners);
+            await added.ToggleCommand.ExecuteAsync(null);
+            Assert.IsTrue(first.Listeners.Single().IsDisposed);
+            await sibling.Items.Single().ToggleCommand.ExecuteAsync(null);
+            Assert.AreEqual(1, second.Listeners.Count);
+
+            await workspace.ConnectHostAsync(host);
+            Assert.AreEqual(added.Rule, workspace.SelectedSession!.Tunnels.Items.Single().Rule);
+            Assert.IsEmpty(reopened.Listeners);
+
+            var latest = (await _service.GetAsync(host.Id))!;
+            await _service.UpdateAsync(latest with { Address = "changed.test" });
+            original.ToggleEditorCommand.Execute(null);
+            original.Draft!.Kind = SshTunnelKind.Dynamic;
+            original.Draft.BindPort = "1081";
+            await original.SaveAndStartCommand.ExecuteAsync(null);
+            Assert.AreEqual(Strings.Get("ReconnectTargetChanged", Strings.Culture), original.Error);
+            Assert.AreEqual("1081", original.Draft.BindPort);
+            Assert.AreEqual(1, first.Listeners.Count);
+            Assert.AreEqual(added.Rule, (await _service.GetAsync(host.Id))!.SshOptions.Tunnels.Single());
+        });
+    }
+
+    [TestMethod]
+    public async Task TunnelStartFailureKeepsTheSavedRule()
+    {
+        var host = await _service.CreateAsync(CreateHost("App", "app.test"));
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(new FakeSshSessionConnection(new FakeSshTerminalChannel()));
+        await RunUiAsync(async () =>
+        {
+            await using var workspace = new WorkspaceViewModel(_service, factory);
+            await workspace.ConnectHostAsync(host);
+            var tunnels = workspace.SelectedSession!.Tunnels;
+            tunnels.ToggleEditorCommand.Execute(null);
+            tunnels.Draft!.BindPort = "8081";
+            tunnels.Draft.TargetPort = "80";
+            await tunnels.SaveAndStartCommand.ExecuteAsync(null);
+
+            Assert.IsNull(tunnels.Draft);
+            var added = tunnels.Items.Single();
+            Assert.IsFalse(added.IsRunning);
+            Assert.IsTrue(added.HasError);
+            Assert.AreEqual(added.Rule, (await _service.GetAsync(host.Id))!.SshOptions.Tunnels.Single());
+        });
+    }
+
+    private sealed class TunnelConnection() : FakeSshSessionConnection(new FakeSshTerminalChannel(), new FakeSshTerminalChannel()),
+        NestDeck.Ssh.ISshTunnelSession
+    {
+        public List<FakeSshTerminalChannel> Listeners { get; } = [];
+
+        public ValueTask<IAsyncDisposable> OpenTunnelAsync(
+            SshTunnel rule, Action? onForwardError, CancellationToken cancellationToken)
+        {
+            var lease = new FakeSshTerminalChannel();
+            Listeners.Add(lease);
+            return ValueTask.FromResult<IAsyncDisposable>(lease);
+        }
+    }
+
+    [TestMethod]
     public async Task TerminalPaste_EncodesMultilineInBracketedModeAndRejectsControlCharacters()
     {
         var host = await _service.CreateAsync(CreateHost("Paste", "192.0.2.40"));
@@ -2107,7 +2341,10 @@ public sealed class SshSessionUiTests
         await RunUiAsync(async () =>
         {
             UseTestTheme();
-            await using var session = new SshSessionTabViewModel(host, factory, filesFactory: filesFactory);
+            // The desktop records a successful login before the user opens the file dock.
+            var latest = host with { Revision = 2, LastConnectedUtc = DateTimeOffset.UtcNow };
+            await using var session = new SshSessionTabViewModel(host, factory, filesFactory: filesFactory,
+                reloadHost: (_, _) => Task.FromResult<HostProfile?>(latest));
             var connect = session.ConnectAsync();
             await WaitUntilAsync(() => session.Interaction.IsCredentialDialogOpen, "Missing terminal prompt");
             session.Interaction.CredentialValue = new string('p', 24);
@@ -2116,6 +2353,15 @@ public sealed class SshSessionUiTests
             await session.Files!.EnsureOpenAsync(session.Generation).WaitAsync(TimeSpan.FromSeconds(5));
             Assert.IsTrue(session.Files.Pane.IsReady);
             Assert.IsFalse(session.Files.Pane.Interaction.IsCredentialDialogOpen);
+            Assert.AreEqual(latest.Revision, filesFactory.LastHost?.Revision);
+
+            var interaction = session.Files.Pane.Interaction;
+            var changed = latest with { PrivateKeyReference = "different_key" };
+            var next = interaction.RequestCredentialAsync(
+                new SshCredentialRequest(changed, SshCredentialKind.PrivateKeyPassphrase), CancellationToken.None);
+            await WaitUntilAsync(() => interaction.IsCredentialDialogOpen, "A different key reused the previous passphrase.");
+            interaction.CancelCredentialCommand.Execute(null);
+            Assert.IsNull(await next);
         });
     }
 
@@ -2827,6 +3073,127 @@ public sealed class SshSessionUiTests
                 Assert.IsTrue(paneViews
                     .Where(view => !ReferenceEquals(view, activeView))
                     .All(view => !FindTerminalView(view).IsFocused));
+            }
+            finally
+            {
+                await workspace.DisposeAsync();
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+    }
+
+    [TestMethod]
+    [DataRow(Arc.Motion.ArcMotionLevel.Full)]
+    [DataRow(Arc.Motion.ArcMotionLevel.Off)]
+    public async Task WorkspaceTabStrip_DragKeepsTheSelectedSessionConnectedAndClosable(Arc.Motion.ArcMotionLevel motion)
+    {
+        var factory = new UiSshConnectionFactory();
+        factory.EnqueueConnection(new FakeSshSessionConnection(new FakeSshTerminalChannel()));
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var workspace = new WorkspaceViewModel(_service, factory);
+            var window = new WorkspaceWindow(workspace);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var sessions = Enumerable.Range(1, 3).Select(index => new SshSessionTabViewModel(
+                    CreateHost($"host-{index}", $"192.0.2.{index}"), factory)).ToArray();
+                foreach (var session in sessions)
+                {
+                    workspace.AddSession(session);
+                }
+
+                var dragged = sessions[0];
+                workspace.SelectedTab = dragged;
+                await dragged.ConnectAsync();
+                var tabs = FindNamed<Arc.Tabs>(window, "SessionTabs");
+                workspace.SelectedTab = sessions[1];
+                await WaitUntilSelectedTabAsync(tabs, sessions[1]);
+
+                Point Centre(int index)
+                {
+                    var tab = tabs.ContainerFromIndex(index)!;
+                    return tab.TranslatePoint(new Rect(tab.Bounds.Size).Center, window)!.Value;
+                }
+
+                window.Resources[Arc.DesignTokens.ArcDesignTokens.Key(Arc.DesignTokens.ArcDesignTokenKind.MotionMode)] = motion;
+                var clock = new Arc.Motion.ManualFrameClock();
+                using var frames = clock.Install();
+                var indicator = tabs.GetVisualDescendants().OfType<Arc.Primitives.GlidingIndicator>()
+                    .Single(control => control.Name == Arc.Tabs.SelectionPillPart);
+                async Task WaitForDropAsync()
+                {
+                    clock.Advance(TimeSpan.FromSeconds(1));
+                    await WaitUntilAsync(() => indicator.Opacity == 1, "The native selection did not return after dragging.");
+                    Dispatcher.UIThread.RunJobs();
+                    await WaitUntilSelectedTabAsync(tabs, dragged);
+                    Assert.AreEqual(FindSelectedTab(tabs).Bounds.Center.X, indicator.CurrentRect.Center.X, 0.5);
+                }
+
+                var left = Centre(0);
+                var neighbour = Centre(1);
+                var right = Centre(2) - new Vector(20, 0);
+                window.MouseDown(left, Avalonia.Input.MouseButton.Left);
+                Assert.AreSame(dragged, workspace.SelectedTab);
+                var selectionChanges = 0;
+                workspace.PropertyChanged += (_, change) =>
+                {
+                    if (change.PropertyName == nameof(workspace.SelectedTab))
+                    {
+                        selectionChanges++;
+                    }
+                };
+
+                window.MouseMove(left + new Vector(24, 0), RawInputModifiers.LeftMouseButton);
+                Assert.AreEqual(left.X + 24, Centre(0).X, 0.5);
+                window.MouseMove(right, RawInputModifiers.LeftMouseButton);
+                clock.Advance(TimeSpan.FromMilliseconds(35));
+                Assert.IsTrue(Centre(1).X < neighbour.X);
+                if (motion == Arc.Motion.ArcMotionLevel.Full)
+                {
+                    Assert.IsTrue(Centre(1).X > left.X, "The neighbour should slide into the gap over several frames.");
+                }
+                CollectionAssert.AreEqual(sessions, workspace.Tabs.ToArray());
+                window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, string.Empty);
+                window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, string.Empty);
+                window.MouseUp(right, Avalonia.Input.MouseButton.Left);
+                await WaitForDropAsync();
+                CollectionAssert.AreEqual(sessions, workspace.Tabs.ToArray());
+                Assert.AreEqual(left, Centre(0));
+                Assert.AreEqual(neighbour, Centre(1));
+
+                window.MouseDown(left, Avalonia.Input.MouseButton.Left);
+                window.MouseMove(right, RawInputModifiers.LeftMouseButton);
+                clock.Advance(TimeSpan.FromMilliseconds(35));
+                var beforeDrop = Centre(2);
+                window.MouseUp(right, Avalonia.Input.MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+                CollectionAssert.AreEqual(new[] { sessions[1], sessions[2], dragged }, workspace.Tabs.ToArray());
+                Assert.AreEqual(beforeDrop.X, Centre(1).X, 0.5);
+
+                // Grab the card again before the first release has finished settling.
+                var middle = neighbour - new Vector(15, 0);
+                window.MouseDown(Centre(2), Avalonia.Input.MouseButton.Left);
+                window.MouseMove(middle, RawInputModifiers.LeftMouseButton);
+                clock.Advance(TimeSpan.FromSeconds(1));
+                await Task.Yield();
+                Dispatcher.UIThread.RunJobs();
+                Assert.AreEqual(middle.X, Centre(2).X, 0.5);
+                window.MouseUp(middle, Avalonia.Input.MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+                CollectionAssert.AreEqual(new[] { sessions[1], dragged, sessions[2] }, workspace.Tabs.ToArray());
+                await WaitForDropAsync();
+                Assert.AreEqual(0, selectionChanges);
+                Assert.AreSame(dragged, workspace.SelectedTab);
+                Assert.IsTrue(dragged.IsConnected);
+                Assert.AreEqual(1, factory.ConnectCount);
+
+                ClickButton(window, FindSelectedTabCloseButton(tabs)!);
+                await WaitUntilAsync(() => workspace.Tabs.Count == 2, "The moved tab did not close.");
+                CollectionAssert.AreEqual(new[] { sessions[1], sessions[2] }, workspace.Tabs.ToArray());
             }
             finally
             {

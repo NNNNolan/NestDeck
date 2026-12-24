@@ -24,14 +24,16 @@ public sealed class SecretMaterial : IDisposable
         return new SecretMaterial(value.ToArray());
     }
 
-    public bool IsEmpty
+    public bool IsEmpty => ByteLength == 0;
+
+    public int ByteLength
     {
         get
         {
             lock (_gate)
             {
                 var value = _value ?? throw new ObjectDisposedException(nameof(SecretMaterial));
-                return value.Length == 0;
+                return value.Length;
             }
         }
     }

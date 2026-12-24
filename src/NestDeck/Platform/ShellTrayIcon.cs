@@ -88,7 +88,6 @@ internal sealed class ShellTrayIcon : IDisposable
             return;
         }
 
-        _iconHandle = GetWindowIconHandle();
         Win32Properties.AddWndProcHookCallback(
             _window,
             OnWindowMessage);
@@ -96,7 +95,7 @@ internal sealed class ShellTrayIcon : IDisposable
         try
         {
             AddIcon();
-            SetVersion();
+            _window.Screens.Changed += OnScreensChanged;
         }
         catch
         {
@@ -181,6 +180,7 @@ internal sealed class ShellTrayIcon : IDisposable
 
         if (_hookInstalled)
         {
+            _window.Screens.Changed -= OnScreensChanged;
             var handle = _window.TryGetPlatformHandle();
             if (handle is
                 {
@@ -200,6 +200,7 @@ internal sealed class ShellTrayIcon : IDisposable
 
     private void AddIcon()
     {
+        _iconHandle = GetWindowIconHandle();
         var data = CreateData(
             NifMessage | NifIcon | NifTip | NifShowTip);
         if (!Shell_NotifyIconW(NimAdd, ref data))
@@ -210,6 +211,8 @@ internal sealed class ShellTrayIcon : IDisposable
         }
 
         _registered = true;
+        SetVersion();
+        RefreshIcon();
     }
 
     private void SetVersion()
@@ -240,29 +243,57 @@ internal sealed class ShellTrayIcon : IDisposable
         };
     }
 
+    private void OnScreensChanged(object? sender, EventArgs args)
+    {
+        if (_registered)
+        {
+            RefreshIcon();
+        }
+    }
+
+    private void RefreshIcon()
+    {
+        try
+        {
+            var icon = GetWindowIconHandle();
+            if (icon == _iconHandle)
+            {
+                return;
+            }
+
+            var data = CreateData(NifIcon);
+            data.hIcon = icon;
+            if (!Shell_NotifyIconW(NimModify, ref data))
+            {
+                throw new Win32Exception(Marshal.GetLastPInvokeError());
+            }
+
+            _iconHandle = icon;
+        }
+        catch (Exception exception)
+        {
+            Trace.TraceWarning("The tray icon could not be resized. {0}", exception);
+        }
+    }
+
     private nint GetWindowIconHandle()
     {
-        var icon = SendMessageW(
-            _windowHandle,
-            WmGetIcon,
-            (nint)IconSmall2,
-            nint.Zero);
+        // The tray may be on a different monitor from the workspace. Its bounds exist only after NIM_ADD.
+        var screens = _window.Screens;
+        var screen = _registered && TryGetIconRect(_windowHandle, _iconId, out var rect)
+            ? screens.ScreenFromBounds(rect)
+            : null;
+        var scaling = (screen ?? screens.Primary)?.Scaling ?? _window.DesktopScaling;
+        var dpi = (int)Math.Round(96 * scaling);
+        var icon = SendMessageW(_windowHandle, WmGetIcon, IconSmall2, dpi);
         if (icon == 0)
         {
-            icon = SendMessageW(
-                _windowHandle,
-                WmGetIcon,
-                (nint)IconSmall,
-                nint.Zero);
+            icon = SendMessageW(_windowHandle, WmGetIcon, IconSmall, dpi);
         }
 
         if (icon == 0)
         {
-            icon = SendMessageW(
-                _windowHandle,
-                WmGetIcon,
-                (nint)IconBig,
-                nint.Zero);
+            icon = SendMessageW(_windowHandle, WmGetIcon, IconBig, dpi);
         }
 
         return icon != 0
@@ -324,14 +355,7 @@ internal sealed class ShellTrayIcon : IDisposable
         DeleteIcon();
         try
         {
-            var icon = GetWindowIconHandle();
-            if (icon != 0)
-            {
-                _iconHandle = icon;
-            }
-
             AddIcon();
-            SetVersion();
             AvailabilityChanged?.Invoke(true, null);
         }
         catch (Exception exception)

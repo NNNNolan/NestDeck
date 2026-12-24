@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using NestDeck.Core.Connections;
+using NestDeck.Core.Files;
 using NestDeck.Core.Hosts;
 using NestDeck.Core.Security;
 using NestDeck.Security;
@@ -583,6 +584,111 @@ public sealed class SshConnectionFactoryTests
         await second.DisposeAsync();
 
         Assert.IsTrue(secondEntered.Task.IsCompleted);
+    }
+
+    [TestMethod]
+    public async Task SharedJumpPreparesTrustOnceAcrossConcurrentSshAndSftpHandshakes()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var store = new RecordingSecretStore();
+        var repository = new MemoryTrustRepository();
+        var hosts = new FakeHostStore();
+        var shared = CreateHost() with { Address = "shared.example.com" };
+        var inner = CreateHost() with { Address = "inner.example.com", SshOptions = new() { JumpHostId = shared.Id } };
+        hosts.Seed(shared, inner);
+        var sshTarget = CreateHost() with { Address = "one.example.com", SshOptions = new() { JumpHostId = inner.Id } };
+        var sftpTarget = CreateHost() with { Address = "two.example.com", SshOptions = new() { JumpHostId = shared.Id } };
+        var interaction = new RecordingInteraction
+        {
+            Request = static (_, _) => ValueTask.FromResult<SecretMaterial?>(SecretMaterial.FromString(Guid.NewGuid().ToString("N"))),
+            Decision = HostKeyDecision.Trust,
+        };
+        var fingerprint = CreateFingerprint("shared-jump");
+        var prepared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var factory = new SshConnectionFactory(
+            store, repository,
+            async (spec, _, trust, approver, _, token) =>
+            {
+                var jump = spec.JumpHosts[0];
+                await trust.PrepareAsync(jump.Endpoint, token);
+                prepared.SetResult();
+                await release.Task.WaitAsync(token);
+                await SimulateHostKeyCheckAsync(jump, trust, approver, fingerprint, token);
+                return new FakeSshSessionConnection();
+            },
+            sftpConnectHandler: async (spec, _, trust, approver, token) =>
+            {
+                await SimulateHostKeyCheckAsync(spec.JumpHosts.Single(), trust, approver, fingerprint, token);
+                return new FakeSftpDirectorySession();
+            },
+            hosts: hosts);
+
+        var first = factory.ConnectAsync(sshTarget, interaction, null, timeout.Token).AsTask();
+        await prepared.Task.WaitAsync(timeout.Token);
+        var second = factory.ConnectSftpAsync(sftpTarget, interaction, timeout.Token).AsTask();
+        release.SetResult();
+        await using var ssh = await first;
+        await using var sftp = await second;
+        Assert.AreEqual(1, interaction.HostKeyApprovalCount);
+        Assert.AreEqual(1, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task CancelingAnOverlappingRouteReleasesOnlyAcquiredEndpointsAndAllowsRetry()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        using var store = new RecordingSecretStore();
+        var interaction = new RecordingInteraction
+        {
+            Request = static (_, _) => ValueTask.FromResult<SecretMaterial?>(SecretMaterial.FromString(Guid.NewGuid().ToString("N"))),
+        };
+        var hosts = new FakeHostStore();
+        var blocked = CreateHost() with { Port = 2222 };
+        var alias = CreateHost() with { Address = "HOST.EXAMPLE.COM.", SshOptions = new() { JumpHostId = blocked.Id } };
+        hosts.Seed(blocked, alias);
+        var direct = CreateHost();
+        var routed = direct with { SshOptions = new() { JumpHostId = alias.Id } };
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var factory = new SshConnectionFactory(
+            store, new EmptyTrustRepository(),
+            async (spec, _, _, _, _, token) =>
+            {
+                if (spec.Endpoint.Port == blocked.Port)
+                {
+                    entered.SetResult();
+                    await release.Task.WaitAsync(token);
+                }
+
+                return new FakeSshSessionConnection();
+            },
+            sftpConnectHandler: static (_, _, _, _, _) =>
+                ValueTask.FromResult<ISftpDirectorySession>(new FakeSftpDirectorySession()),
+            hosts: hosts);
+
+        var first = factory.ConnectAsync(blocked, interaction, null, timeout.Token).AsTask();
+        await entered.Task.WaitAsync(timeout.Token);
+        try
+        {
+            // The route is 2222 -> 22 -> 22. It must hold port 22 once while waiting for 2222.
+            var pending = factory.ConnectSftpAsync(routed, interaction, cancel.Token).AsTask();
+            var follower = factory.ConnectAsync(direct, interaction, null, timeout.Token).AsTask();
+            Assert.IsFalse(follower.IsCompleted);
+            await cancel.CancelAsync();
+            await Assert.ThrowsAsync<OperationCanceledException>(() => pending);
+            await using var ssh = await follower;
+            Assert.IsTrue(ssh.IsConnected);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        await using var original = await first;
+        await using var retry = await factory.ConnectSftpAsync(routed, interaction, timeout.Token);
+        Assert.IsTrue(retry.IsConnected);
     }
 
     [TestMethod]

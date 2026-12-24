@@ -85,8 +85,10 @@ public sealed partial class SshSessionTabViewModel : SessionTabViewModel
         SftpFileOperations? fileOperations = null,
         RemoteFileBatchPlanner? remotePlanner = null,
         OhMyPoshThemeStore? promptThemes = null,
-        string promptTheme = "native")
-        : base(host)
+        string promptTheme = "native",
+        Func<Guid, CancellationToken, Task<HostProfile?>>? reloadHost = null,
+        Func<HostProfile, SshTunnel, CancellationToken, Task<HostProfile>>? addTunnel = null)
+        : base(host, reloadHost)
     {
         _factory = factory ?? throw new ArgumentNullException(nameof(factory));
         _pausableTransfers = transferQueue as IPausableTransferQueue;
@@ -102,13 +104,15 @@ public sealed partial class SshSessionTabViewModel : SessionTabViewModel
                 transferInteraction,
                 uploadPlanner,
                 fileOperations,
-                remotePlanner);
+                remotePlanner,
+                reloadHost);
             files.CloseRequested += OnFileDockCloseRequested;
             Files = files;
         }
 
         Interaction = new SshConnectionInteractionViewModel { FileInteraction = Files?.Pane.Interaction };
         _runtime = new SshSessionRuntime(host, factory, Interaction);
+        Tunnels = new SshTunnelsViewModel(_runtime, SetNotice, addTunnel);
         Monitor = new SshMonitorViewModel(_runtime, host, Endpoint);
         Monitor.SetSelected(IsSelected);
         Monitor.SyncSession(State, Generation, _runtime.CanSampleMonitor);
@@ -143,6 +147,8 @@ public sealed partial class SshSessionTabViewModel : SessionTabViewModel
     public SshFileDockViewModel? Files { get; }
 
     public SshMonitorViewModel Monitor { get; }
+
+    public SshTunnelsViewModel Tunnels { get; }
 
     public SshDockerListViewModel Docker { get; }
 
@@ -437,6 +443,15 @@ public sealed partial class SshSessionTabViewModel : SessionTabViewModel
 
         try
         {
+            await RunOnUiThreadAsync(() => Tunnels.DisposeAsync().AsTask()).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            errors.Add(exception);
+        }
+
+        try
+        {
             await DisposePanesAsync().ConfigureAwait(false);
         }
         catch (Exception exception)
@@ -692,6 +707,7 @@ public sealed partial class SshSessionTabViewModel : SessionTabViewModel
         }
 
         StartFileDockReset(Generation);
+        var retry = State != SshSessionState.Created;
         var needsStart = !_hasConnected && _runtime.Panes.Count == 0;
         var version = Interlocked.Increment(ref _operationVersion);
         Interlocked.Increment(ref _inputEpoch);
@@ -710,6 +726,18 @@ public sealed partial class SshSessionTabViewModel : SessionTabViewModel
 
         try
         {
+            if (retry)
+            {
+                if (!await RefreshHostForReconnectAsync(attempt.Token))
+                {
+                    SetState(SshSessionState.Failed, HostConnectionError.Configuration);
+                    return;
+                }
+
+                _runtime.UpdateHostForReconnect(Host);
+                await Tunnels.ReloadRulesAsync(Host);
+            }
+
             if (needsStart)
             {
                 var handles = await _runtime
@@ -1042,6 +1070,7 @@ public sealed partial class SshSessionTabViewModel : SessionTabViewModel
         ToggleFilesCommand.NotifyCanExecuteChanged();
         ToggleMonitorCommand.NotifyCanExecuteChanged();
         CloseFileDockCommand.NotifyCanExecuteChanged();
+        Tunnels.SyncSession(State, Generation);
         Monitor.SyncSession(State, Generation, _runtime.CanSampleMonitor);
         Docker.SyncSession(State, Generation);
     }
@@ -1308,15 +1337,21 @@ public sealed partial class SshSessionTabViewModel : SessionTabViewModel
         });
     }
 
-    private static string DescribeStateDescription(
+    private string DescribeStateDescription(
         SshSessionState state,
         HostConnectionError? error)
     {
         if (state == SshSessionState.Failed && error is { } failure)
         {
+            if (failure == HostConnectionError.Configuration && ReloadError is not null)
+            {
+                return ReloadError.Text;
+            }
+
             return Strings.Get(failure switch
             {
                 HostConnectionError.Authentication => "ConnectionAuthenticationFailed",
+                HostConnectionError.ProxyCredentials => "SshProxyCredentialUnavailable",
                 HostConnectionError.HostKeyRejected => "ConnectionHostKeyRejected",
                 HostConnectionError.HostKeyVerificationUnavailable => "ConnectionHostKeyUnavailable",
                 HostConnectionError.PrivateKey => "ConnectionPrivateKeyFailed",

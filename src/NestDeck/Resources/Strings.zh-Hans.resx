@@ -153,6 +153,19 @@
   <data name="SettingsTabs" xml:space="preserve"><value>设置分组</value></data>
   <data name="SettingsAppearanceTab" xml:space="preserve"><value>外观</value></data>
   <data name="SettingsAiTab" xml:space="preserve"><value>AI</value></data>
+  <data name="SettingsMcpStdio" xml:space="preserve"><value>本机 stdio</value></data>
+  <data name="SettingsMcpCopyJson" xml:space="preserve"><value>复制 JSON</value></data>
+  <data name="SettingsMcpCopyToml" xml:space="preserve"><value>复制 TOML</value></data>
+  <data name="SettingsMcpCopied" xml:space="preserve"><value>已复制</value></data>
+  <data name="SettingsMcpLocalServer" xml:space="preserve"><value>仅限本机</value></data>
+  <data name="SettingsMcpScope" xml:space="preserve"><value>只读访问脱敏主机、会话和监控数据</value></data>
+  <data name="SettingsMcpStart" xml:space="preserve"><value>启动</value></data>
+  <data name="SettingsMcpStop" xml:space="preserve"><value>停止</value></data>
+  <data name="SettingsMcpRunning" xml:space="preserve"><value>运行中</value></data>
+  <data name="SettingsMcpStopped" xml:space="preserve"><value>已停止</value></data>
+  <data name="SettingsMcpInvalidPort" xml:space="preserve"><value>端口范围 1024 至 65535</value></data>
+  <data name="SettingsMcpStartFailed" xml:space="preserve"><value>启动失败，请检查端口</value></data>
+  <data name="SettingsMcpStopFailed" xml:space="preserve"><value>停止失败</value></data>
   <data name="SettingsAboutTab" xml:space="preserve"><value>关于</value></data>
   <data name="SettingsAboutApp" xml:space="preserve"><value>应用信息</value></data>
   <data name="SettingsAboutVersion" xml:space="preserve"><value>版本号</value></data>
@@ -515,8 +528,8 @@
   <data name="SessionMonitorDisk" xml:space="preserve"><value>磁盘</value></data>
   <data name="SessionMonitorDiskUsage" xml:space="preserve"><value>已用 / 总量</value></data>
   <data name="SessionMonitorNoTrend" xml:space="preserve"><value>暂无趋势数据</value></data>
-  <data name="SessionDocker" xml:space="preserve"><value>Docker 容器</value></data>
-  <data name="DockerWindowTitle" xml:space="preserve"><value>Docker / {0}</value></data>
+  <data name="SessionDocker" xml:space="preserve"><value>容器</value></data>
+  <data name="DockerWindowTitle" xml:space="preserve"><value>容器 / {0}</value></data>
   <data name="DockerHeading" xml:space="preserve"><value>容器</value></data>
   <data name="DockerContainerCount" xml:space="preserve"><value>{0} 个</value></data>
   <data name="DockerRunningCount" xml:space="preserve"><value>{0} 运行中</value></data>
@@ -530,14 +543,15 @@
   <data name="DockerLoading" xml:space="preserve"><value>正在加载容器</value></data>
   <data name="DockerWaitingForConnection" xml:space="preserve"><value>等待 SSH 连接</value></data>
   <data name="DockerSessionUnavailable" xml:space="preserve"><value>SSH 会话不可用</value></data>
-  <data name="DockerUnsupported" xml:space="preserve"><value>当前连接不支持 Docker</value></data>
-  <data name="DockerUnavailable" xml:space="preserve"><value>Docker 不可用</value></data>
-  <data name="DockerPermissionDenied" xml:space="preserve"><value>无权访问 Docker</value></data>
-  <data name="DockerTimedOut" xml:space="preserve"><value>Docker 请求超时</value></data>
-  <data name="DockerMalformedOutput" xml:space="preserve"><value>Docker 返回数据异常</value></data>
-  <data name="DockerFailed" xml:space="preserve"><value>Docker 容器加载失败</value></data>
+  <data name="DockerUnsupported" xml:space="preserve"><value>当前连接不支持容器管理</value></data>
+  <data name="DockerUnavailable" xml:space="preserve"><value>Docker 和 Podman 均不可用</value></data>
+  <data name="DockerPermissionDenied" xml:space="preserve"><value>无权访问容器引擎</value></data>
+  <data name="DockerTimedOut" xml:space="preserve"><value>容器请求超时</value></data>
+  <data name="DockerMalformedOutput" xml:space="preserve"><value>容器引擎返回数据异常</value></data>
+  <data name="DockerFailed" xml:space="preserve"><value>容器加载失败</value></data>
   <data name="DockerRunning" xml:space="preserve"><value>运行中</value></data>
   <data name="DockerStopped" xml:space="preserve"><value>已停止</value></data>
+  <data name="DockerStopping" xml:space="preserve"><value>正在停止</value></data>
   <data name="DockerPaused" xml:space="preserve"><value>已暂停</value></data>
   <data name="DockerRestarting" xml:space="preserve"><value>正在重启</value></data>
   <data name="DockerRemoving" xml:space="preserve"><value>正在移除</value></data>
@@ -590,8 +604,8 @@
   <data name="DockerDeleteCompleted" xml:space="preserve"><value>容器已删除</value></data>
   <data name="DockerActionStateMismatch" xml:space="preserve"><value>{0}已完成。当前状态为 {1}。</value></data>
   <data name="DockerDeleteRunning" xml:space="preserve"><value>容器正在运行。请先手动停止容器，再执行删除。</value></data>
-  <data name="DockerActionTimedOut" xml:space="preserve"><value>Docker 未及时响应。容器列表已刷新，请核对当前状态后再试。</value></data>
-  <data name="DockerActionFailed" xml:space="preserve"><value>Docker 操作失败。容器列表已刷新。</value></data>
+  <data name="DockerActionTimedOut" xml:space="preserve"><value>容器引擎响应超时，请核对刷新后的列表再试</value></data>
+  <data name="DockerActionFailed" xml:space="preserve"><value>容器操作失败，列表已刷新</value></data>
   <data name="DockerActionRefreshFailed" xml:space="preserve"><value>无法确认容器当前状态，请刷新后重试。</value></data>
   <data name="DockerDeleteTitle" xml:space="preserve"><value>删除 {0}？</value></data>
   <data name="DockerDeleteImpact" xml:space="preserve"><value>将移除 {0} 及其可写层。此操作不可撤销。</value></data>
@@ -626,6 +640,55 @@
   <data name="HostKeyFingerprint" xml:space="preserve"><value>指纹</value></data>
   <data name="PreviousHostKeyFingerprint" xml:space="preserve"><value>原指纹</value></data>
   <data name="SshAuthentication" xml:space="preserve"><value>认证方式</value></data>
+  <data name="SshNetworkSettings" xml:space="preserve"><value>跳板、代理与隧道</value></data>
+  <data name="SshBackToHost" xml:space="preserve"><value>返回主机信息</value></data>
+  <data name="SshJumpHost" xml:space="preserve"><value>跳板主机</value></data>
+  <data name="SshNoJump" xml:space="preserve"><value>无</value></data>
+  <data name="SshJumpMissing" xml:space="preserve"><value>跳板主机不可用</value></data>
+  <data name="SshJumpInvalid" xml:space="preserve"><value>请检查跳板环路，最多支持 8 级跳板</value></data>
+  <data name="SshProxy" xml:space="preserve"><value>代理</value></data>
+  <data name="SshNoProxy" xml:space="preserve"><value>无</value></data>
+  <data name="SshProxyHost" xml:space="preserve"><value>代理地址</value></data>
+  <data name="SshProxyPort" xml:space="preserve"><value>代理端口</value></data>
+  <data name="SshProxyUser" xml:space="preserve"><value>代理用户名</value></data>
+  <data name="SshProxyPassword" xml:space="preserve"><value>代理密码</value></data>
+  <data name="SshProxyInvalid" xml:space="preserve"><value>请检查代理地址、端口和用户名</value></data>
+  <data name="SshProxyPasswordInvalid" xml:space="preserve"><value>请同时填写或清空代理用户名和密码</value></data>
+  <data name="SshSocks5PasswordTooLong" xml:space="preserve"><value>SOCKS5 密码按 UTF-8 编码最多 255 字节</value></data>
+  <data name="SshProxyCredentialUnavailable" xml:space="preserve"><value>请检查已保存的代理用户名和密码</value></data>
+  <data name="SshProxyDuplicate" xml:space="preserve"><value>同一条跳板链只能设置一个代理</value></data>
+  <data name="SshTunnels" xml:space="preserve"><value>SSH 隧道</value></data>
+  <data name="SshAddTunnel" xml:space="preserve"><value>添加隧道</value></data>
+  <data name="SshTunnelSaveAndStart" xml:space="preserve"><value>保存并启动</value></data>
+  <data name="SshTunnelSaveFailed" xml:space="preserve"><value>隧道保存失败，请重试</value></data>
+  <data name="SshTunnelSaveConflict" xml:space="preserve"><value>主机配置已更改，请重试</value></data>
+  <data name="SshTunnelName" xml:space="preserve"><value>隧道名称（可选）</value></data>
+  <data name="SshTunnelNameInvalid" xml:space="preserve"><value>隧道名称限单行，最多 {0} 个字符</value></data>
+  <data name="SshTunnelType" xml:space="preserve"><value>隧道类型</value></data>
+  <data name="SshTunnelLocal" xml:space="preserve"><value>本地转发</value></data>
+  <data name="SshTunnelRemote" xml:space="preserve"><value>远程转发</value></data>
+  <data name="SshTunnelDynamic" xml:space="preserve"><value>动态转发 SOCKS5</value></data>
+  <data name="SshLocalListener" xml:space="preserve"><value>本地监听 IP</value></data>
+  <data name="SshRemoteListener" xml:space="preserve"><value>远程监听 IP</value></data>
+  <data name="SshListenPort" xml:space="preserve"><value>监听端口</value></data>
+  <data name="SshRemoteTarget" xml:space="preserve"><value>远程目标</value></data>
+  <data name="SshLocalTarget" xml:space="preserve"><value>本地目标</value></data>
+  <data name="SshTargetPort" xml:space="preserve"><value>目标端口</value></data>
+  <data name="SshTunnelAuto" xml:space="preserve"><value>连接时启动</value></data>
+  <data name="SshTunnelInvalid" xml:space="preserve"><value>请检查监听 IP、目标地址和端口范围 1–65535</value></data>
+  <data name="SshTunnelDuplicate" xml:space="preserve"><value>监听地址和端口重复</value></data>
+  <data name="SshTunnelStart" xml:space="preserve"><value>启动</value></data>
+  <data name="SshTunnelStop" xml:space="preserve"><value>停止</value></data>
+  <data name="SshTunnelRunning" xml:space="preserve"><value>运行中</value></data>
+  <data name="SshTunnelStopped" xml:space="preserve"><value>已停止</value></data>
+  <data name="SshTunnelPortBusy" xml:space="preserve"><value>监听地址或端口不可用</value></data>
+  <data name="SshTunnelRejected" xml:space="preserve"><value>服务器拒绝远程转发</value></data>
+  <data name="SshTunnelTimeout" xml:space="preserve"><value>隧道请求超时</value></data>
+  <data name="SshTunnelFailed" xml:space="preserve"><value>隧道启动失败</value></data>
+  <data name="SshTunnelLost" xml:space="preserve"><value>SSH 连接已断开</value></data>
+  <data name="SshTunnelTargetFailed" xml:space="preserve"><value>一次连接转发失败</value></data>
+  <data name="SshTunnelsEmpty" xml:space="preserve"><value>暂无隧道</value></data>
+  <data name="SshTunnelCopyFailed" xml:space="preserve"><value>复制监听地址失败</value></data>
   <data name="AuthenticationPassword" xml:space="preserve"><value>密码</value></data>
   <data name="AuthenticationPrivateKey" xml:space="preserve"><value>私钥文件</value></data>
   <data name="CredentialStrategyLabel" xml:space="preserve"><value>凭据策略</value></data>
@@ -1271,6 +1334,9 @@
   <data name="SerialTxDelayPerByte" xml:space="preserve"><value>字节延时 (ms)</value></data>
   <data name="SerialTxDelayPerLine" xml:space="preserve"><value>行延时 (ms)</value></data>
   <data name="SessionProtocolUnavailable" xml:space="preserve"><value>此连接协议暂不可用。</value></data>
+  <data name="LocalShell" xml:space="preserve"><value>本地终端</value></data>
+  <data name="LocalShellRequired" xml:space="preserve"><value>请选择可用的本地终端</value></data>
+  <data name="LocalShellUnavailable" xml:space="preserve"><value>本地终端 {0} 不可用</value></data>
   <data name="TelnetEnterMode" xml:space="preserve"><value>回车键</value></data>
   <data name="TelnetRequestBinary" xml:space="preserve"><value>请求二进制模式</value></data>
   <data name="TelnetTerminalType" xml:space="preserve"><value>终端类型</value></data>

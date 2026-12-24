@@ -236,6 +236,10 @@ public sealed partial class AppearanceSettingsViewModel : LocalizedObservableObj
 
     public bool HasAiSettings => _aiSettings is not null;
 
+    public McpSettingsViewModel? Mcp { get; internal init; }
+
+    public bool HasMcpSettings => Mcp is not null;
+
     public ApplicationUpdateViewModel Updates { get; }
 
     public bool HasChanges

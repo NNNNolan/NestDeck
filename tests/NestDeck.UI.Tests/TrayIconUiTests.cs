@@ -19,6 +19,7 @@ using NestDeck.ViewModels.Settings;
 using NestDeck.Views.Workspace;
 using NestDeck.Views.Hosts;
 using NestDeck.ViewModels.Workspace;
+using SkiaSharp;
 using Arc = TKCode.Arc;
 
 namespace NestDeck.UI.Tests;
@@ -877,15 +878,30 @@ public sealed class TrayIconUiTests
         {
             var iconBytes = ReadIconAsset();
             var entries = ReadIcoEntries(iconBytes);
-            CollectionAssert.AreEqual(
-                new[] { 16, 32, 48, 64, 128, 256 },
-                entries.Select(entry => entry.Width).ToArray());
-            CollectionAssert.AreEqual(
-                new[] { 16, 32, 48, 64, 128, 256 },
-                entries.Select(entry => entry.Height).ToArray());
-            Assert.IsTrue(
-                entries.All(entry => entry.BitCount == 32),
-                "Every Windows icon entry should be 32-bit.");
+            var sizes = entries.Select(entry => entry.Width).ToHashSet();
+            for (var scale = 100; scale <= 400; scale += 25)
+            {
+                Assert.Contains(16 * scale / 100, sizes, $"Tray at {scale}%");
+                Assert.Contains(24 * scale / 100, sizes, $"Taskbar at {scale}%");
+                Assert.Contains(32 * scale / 100, sizes, $"Large icon at {scale}%");
+            }
+
+            foreach (var entry in entries)
+            {
+                Assert.AreEqual((ushort)32, entry.BitCount);
+                Assert.AreEqual(entry.Width, entry.Height);
+                using var frame = SKBitmap.Decode(entry.Data);
+                Assert.IsNotNull(frame);
+                Assert.AreEqual(entry.Width, frame.Width);
+                Assert.AreEqual(entry.Height, frame.Height);
+                if (frame.Width <= 48)
+                {
+                    var brightPixels = frame.Pixels.Count(pixel =>
+                        pixel is { Alpha: > 230, Red: > 200, Green: > 200, Blue: > 200 });
+                    Assert.IsTrue(brightPixels >= frame.Width * frame.Height * 0.05,
+                        $"Terminal strokes are too faint at {frame.Width}px.");
+                }
+            }
 
             var preview = entries.Single(entry => entry.Width == 256).Data;
             CollectionAssert.AreEqual(

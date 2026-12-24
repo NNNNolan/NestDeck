@@ -8,6 +8,7 @@ public enum DockerContainerDisplayState
 {
     Running,
     Stopped,
+    Stopping,
     Paused,
     Restarting,
     Removing,
@@ -80,8 +81,9 @@ public sealed class DockerContainerRow : LocalizedObservableObject
             "running" => DockerContainerDisplayState.Running,
             "paused" => DockerContainerDisplayState.Paused,
             "restarting" => DockerContainerDisplayState.Restarting,
+            "stopping" => DockerContainerDisplayState.Stopping,
             "removing" => DockerContainerDisplayState.Removing,
-            "exited" or "created" or "dead" =>
+            "exited" or "created" or "dead" or "stopped" or "initialized" =>
                 DockerContainerDisplayState.Stopped,
             _ when IsRunning => DockerContainerDisplayState.Running,
             _ => DockerContainerDisplayState.Other,
@@ -93,6 +95,8 @@ public sealed class DockerContainerRow : LocalizedObservableObject
             Strings.Get("DockerRunning"),
         DockerContainerDisplayState.Stopped =>
             Strings.Get("DockerStopped"),
+        DockerContainerDisplayState.Stopping =>
+            Strings.Get("DockerStopping"),
         DockerContainerDisplayState.Paused =>
             Strings.Get("DockerPaused"),
         DockerContainerDisplayState.Restarting =>
@@ -108,6 +112,7 @@ public sealed class DockerContainerRow : LocalizedObservableObject
         DockerContainerDisplayState.Running =>
             BadgeTone.Success,
         DockerContainerDisplayState.Paused or
+            DockerContainerDisplayState.Stopping or
             DockerContainerDisplayState.Restarting =>
             BadgeTone.Warning,
         _ => BadgeTone.Neutral,

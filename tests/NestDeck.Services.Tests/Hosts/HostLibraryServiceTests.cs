@@ -543,6 +543,113 @@ public sealed class HostLibraryServiceTests
     }
 
     [TestMethod]
+    public async Task AddSshTunnelAsyncAppendsToLatestRevisionAndPreservesCredentials()
+    {
+        var host = CreateHost();
+        var connected = host with
+        {
+            Revision = 1,
+            SshOptions = new SshOptions
+            {
+                Proxy = new SshProxyOptions(SshProxyKind.Socks5, "proxy.test", 1080, "operator"),
+                ProxyCredentialReference = HostSecretReferences.CreateSshProxy(host.Id, Guid.NewGuid()).Value
+            }
+        };
+        var existing = new SshTunnel(SshTunnelKind.Dynamic, "127.0.0.1", 1081);
+        var current = connected with
+        {
+            Revision = 3,
+            Name = "Renamed",
+            LastConnectedUtc = DateTimeOffset.UtcNow,
+            CredentialStrategy = CredentialStrategy.StoredReference,
+            CredentialReference = HostSecretReferences.CreateSshLogin(host.Id, Guid.NewGuid()).Value,
+            SshOptions = connected.SshOptions with
+            {
+                ProxyCredentialReference = HostSecretReferences.CreateSshProxy(host.Id, Guid.NewGuid()).Value,
+                OpenSftpOnConnected = true,
+                Tunnels = [existing]
+            }
+        };
+        var store = new FakeHostStore
+        {
+            CleanupResult = new SecretCleanupResult(1, [new SecretCleanupFailure(SecretStoreError.Delete)])
+        };
+        store.Seed(current);
+        var secrets = new RecordingSecretStore();
+        using var service = new HostLibraryService(store, secrets);
+        var tunnel = new SshTunnel(
+            SshTunnelKind.Local, "127.0.0.1", 8080, "app.test", 80, AutoStart: true, Name: "  App  ");
+
+        var saved = await service.AddSshTunnelAsync(connected, tunnel);
+
+        Assert.AreEqual(current.Revision + 1, saved.Revision);
+        Assert.AreEqual(current.Name, saved.Name);
+        Assert.AreEqual(current.LastConnectedUtc, saved.LastConnectedUtc);
+        Assert.AreEqual(current.CredentialStrategy, saved.CredentialStrategy);
+        Assert.AreEqual(current.CredentialReference, saved.CredentialReference);
+        Assert.AreEqual(current.SshOptions with { Tunnels = saved.SshOptions.Tunnels }, saved.SshOptions);
+        CollectionAssert.AreEqual(new[] { existing, tunnel with { Name = "App" } }, saved.SshOptions.Tunnels.ToArray());
+        Assert.AreEqual(saved, await service.GetAsync(host.Id));
+        Assert.IsEmpty(secrets.Saved);
+        Assert.AreEqual(0, store.CleanupCalls);
+    }
+
+    [TestMethod]
+    public async Task AddSshTunnelAsyncRejectsDuplicateListenerAddedByAnotherSession()
+    {
+        using var service = new HostLibraryService(new FakeHostStore(), new NoopSecretStore());
+        var connected = await service.CreateAsync(CreateHost());
+        var saved = await service.AddSshTunnelAsync(connected,
+            new SshTunnel(SshTunnelKind.Local, "127.0.0.1", 8080, "app.test", 80));
+
+        var error = await Assert.ThrowsExactlyAsync<HostValidationException>(() => service.AddSshTunnelAsync(
+            connected, new SshTunnel(SshTunnelKind.Dynamic, "127.0.0.1", 8080, Name: "Other")));
+
+        Assert.AreEqual(new HostValidationError("sshTunnel", "duplicate"), error.Errors.Single());
+        Assert.AreEqual(saved, await service.GetAsync(connected.Id));
+    }
+
+    [TestMethod]
+    public async Task AddSshTunnelAsyncRejectsChangedTargetOrRouteAndNonSshHosts()
+    {
+        using var service = new HostLibraryService(new FakeHostStore(), new NoopSecretStore());
+        var ssh = await service.CreateAsync(CreateHost());
+        var rdp = await service.CreateAsync(CreateHost() with { Protocol = ConnectionProtocol.Rdp });
+        var tunnel = new SshTunnel(SshTunnelKind.Dynamic, "127.0.0.1", 1080);
+        var snapshots = new[]
+        {
+            ssh with { Address = "other.test" },
+            ssh with { SshOptions = new SshOptions { JumpHostId = Guid.NewGuid() } },
+            ssh with { SshOptions = new SshOptions { Proxy = new(SshProxyKind.Socks5, "proxy.test", 1080) } },
+            rdp
+        };
+
+        foreach (var snapshot in snapshots)
+        {
+            var error = await Assert.ThrowsExactlyAsync<HostValidationException>(() =>
+                service.AddSshTunnelAsync(snapshot, tunnel));
+            Assert.AreEqual(new HostValidationError("sshTunnel", "host-changed"), error.Errors.Single());
+        }
+
+        Assert.AreEqual(ssh, await service.GetAsync(ssh.Id));
+        Assert.AreEqual(rdp, await service.GetAsync(rdp.Id));
+    }
+
+    [TestMethod]
+    public async Task AddSshTunnelAsyncRejectsDeletedHost()
+    {
+        using var service = new HostLibraryService(new FakeHostStore(), new NoopSecretStore());
+        var connected = await service.CreateAsync(CreateHost());
+        await service.DeleteAsync(connected.Id, connected.Revision);
+
+        var error = await Assert.ThrowsExactlyAsync<HostNotFoundException>(() => service.AddSshTunnelAsync(
+            connected, new SshTunnel(SshTunnelKind.Dynamic, "127.0.0.1", 1080)));
+
+        Assert.AreEqual(connected.Id, error.HostId);
+        Assert.IsEmpty(await service.ListAsync());
+    }
+
+    [TestMethod]
     public async Task CreateAsync_DoesNotRunSecretCleanup()
     {
         var store = new FakeHostStore();

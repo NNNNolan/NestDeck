@@ -27,6 +27,15 @@ public interface IHostStore
         Func<SecretReference, CancellationToken, ValueTask> writeLoginSecret,
         CancellationToken cancellationToken = default);
 
+    Task<HostProfile> SaveWithSecretsAsync(
+        HostProfile host,
+        Func<SecretReference, CancellationToken, ValueTask>? writeLoginSecret,
+        Func<SecretReference, CancellationToken, ValueTask>? writeProxySecret,
+        CancellationToken cancellationToken = default) =>
+        writeLoginSecret is not null && writeProxySecret is null
+            ? SaveWithLoginSecretAsync(host, writeLoginSecret, cancellationToken)
+            : throw new NotSupportedException("The host store does not support a separate proxy credential.");
+
     Task DeleteAsync(Guid id, long expectedRevision, CancellationToken cancellationToken = default);
 
     Task DeleteGroupAsync(string groupPath, CancellationToken cancellationToken = default);

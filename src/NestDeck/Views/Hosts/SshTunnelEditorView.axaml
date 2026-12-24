@@ -1,0 +1,38 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:core="using:NestDeck.Core.Hosts"
+             xmlns:res="using:NestDeck.Resources"
+             xmlns:vm="using:NestDeck.ViewModels.Hosts"
+             x:Class="NestDeck.Views.Hosts.SshTunnelEditorView"
+             x:DataType="vm:SshTunnelEditorViewModel">
+  <StackPanel Spacing="6">
+    <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="8">
+      <arc:Input x:Name="TunnelName" Size="Small" MinWidth="0"
+                 Placeholder="{res:Loc Key=SshTunnelName}" AutomationProperties.Name="{res:Loc Key=SshTunnelName}"
+                 Text="{Binding Name, Mode=TwoWay}" />
+      <arc:Select x:Name="TunnelType" Grid.Column="1" Size="Small" MinWidth="0"
+                  AutomationProperties.Name="{res:Loc Key=SshTunnelType}"
+                  SelectedValue="{Binding Kind, Mode=TwoWay}">
+        <arc:SelectItem Content="{res:Loc Key=SshTunnelLocal}" Value="{x:Static core:SshTunnelKind.Local}" />
+        <arc:SelectItem Content="{res:Loc Key=SshTunnelRemote}" Value="{x:Static core:SshTunnelKind.Remote}" />
+        <arc:SelectItem Content="{res:Loc Key=SshTunnelDynamic}" Value="{x:Static core:SshTunnelKind.Dynamic}" />
+      </arc:Select>
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <TextBlock Text="{res:Loc Key=SshTunnelAuto}" VerticalAlignment="Center" FontSize="{DynamicResource UiFontSize12}" />
+        <arc:Switch x:Name="TunnelAutoStart" AutomationProperties.Name="{res:Loc Key=SshTunnelAuto}"
+                    IsChecked="{Binding AutoStart, Mode=TwoWay}" />
+      </StackPanel>
+    </Grid>
+    <Grid ColumnDefinitions="*,80,*,80" ColumnSpacing="8">
+      <arc:Input x:Name="TunnelBindAddress" Size="Small" Label="{Binding BindLabel}"
+                 Text="{Binding BindAddress, Mode=TwoWay}" />
+      <arc:Input x:Name="TunnelBindPort" Grid.Column="1" Size="Small" Label="{res:Loc Key=SshListenPort}"
+                 Text="{Binding BindPort, Mode=TwoWay}" />
+      <arc:Input Grid.Column="2" Size="Small" Label="{Binding TargetLabel}"
+                 IsVisible="{Binding HasTarget}" Text="{Binding TargetHost, Mode=TwoWay}" />
+      <arc:Input Grid.Column="3" Size="Small" Label="{res:Loc Key=SshTargetPort}"
+                 IsVisible="{Binding HasTarget}" Text="{Binding TargetPort, Mode=TwoWay}" />
+    </Grid>
+  </StackPanel>
+</UserControl>

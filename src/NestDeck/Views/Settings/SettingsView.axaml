@@ -161,6 +161,7 @@
                 <arc:SegmentedItem Content="Telnet" />
                 <arc:SegmentedItem Content="Serial" />
                 <arc:SegmentedItem Content="VNC" />
+                <arc:SegmentedItem Content="Local" />
               </arc:SegmentedControl>
             </arc:SettingsRow>
           </arc:SettingsGroup>
@@ -697,6 +698,66 @@
                        Classes.error="{Binding Ai.IsStatusError}"
                        IsVisible="{Binding Ai.HasStatus}" />
 
+        </StackPanel>
+      </arc:SettingsSection>
+
+      <arc:SettingsSection x:Name="McpSection"
+                           Header="MCP"
+                           Icon="{x:Static arc:ArcIcons.Activity}"
+                           Value="mcp"
+                           IsEnabled="{Binding HasMcpSettings}"
+                           IsDirty="False">
+        <StackPanel Spacing="14" Margin="0,0,0,20" MaxWidth="720">
+          <arc:SettingsGroup Header="{res:Loc Key=SettingsMcpStdio}">
+            <arc:SettingsRow Header="Claude / Pi">
+              <arc:Button x:Name="McpCopyJsonButton"
+                          Variant="Secondary" Size="Small"
+                          Content="{res:Loc Key=SettingsMcpCopyJson}"
+                          IsEnabled="{Binding Mcp.HasStdio}"
+                          Tag="{Binding Mcp.StdioJson}"
+                          Click="OnCopyMcp" />
+            </arc:SettingsRow>
+            <arc:SettingsRow Header="Codex">
+              <arc:Button x:Name="McpCopyTomlButton"
+                          Variant="Secondary" Size="Small"
+                          Content="{res:Loc Key=SettingsMcpCopyToml}"
+                          IsEnabled="{Binding Mcp.HasStdio}"
+                          Tag="{Binding Mcp.StdioToml}"
+                          Click="OnCopyMcp" />
+            </arc:SettingsRow>
+          </arc:SettingsGroup>
+          <arc:SettingsGroup Header="Streamable HTTP">
+            <arc:SettingsRow Header="{res:Loc Key=Port}">
+              <arc:NumberField x:Name="McpPortField"
+                               Width="180" Minimum="1024" Maximum="65535" Step="1"
+                               UseGrouping="False"
+                               MinimumFractionDigits="0" MaximumFractionDigits="0"
+                               Value="{Binding Mcp.Port, Mode=TwoWay}"
+                               IsEnabled="{Binding Mcp.CanEditPort}"
+                               AutomationProperties.Name="{res:Loc Key=Port}" />
+            </arc:SettingsRow>
+            <arc:SettingsRow Header="{res:Loc Key=SettingsMcpLocalServer}"
+                             Description="{res:Loc Key=SettingsMcpScope}">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <TextBlock x:Name="McpStatusText" Text="{Binding Mcp.StatusText}"
+                           Classes="settings-status" Classes.error="{Binding Mcp.HasError}"
+                           VerticalAlignment="Center" MaxWidth="188" />
+                <arc:Button x:Name="McpToggleButton" Size="Small"
+                            Content="{Binding Mcp.ToggleText}"
+                            Command="{Binding Mcp.ToggleCommand}" />
+              </StackPanel>
+            </arc:SettingsRow>
+            <arc:SettingsRow Header="{res:Loc Key=Address}" IsVisible="{Binding Mcp.IsRunning}">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <SelectableTextBlock Text="{Binding Mcp.Endpoint}" VerticalAlignment="Center" />
+                <arc:Button x:Name="McpCopyEndpointButton"
+                            Variant="Secondary" Size="Small"
+                            Content="{res:Loc Key=CopyHostAddress}"
+                            Tag="{Binding Mcp.Endpoint}"
+                            Click="OnCopyMcp" />
+              </StackPanel>
+            </arc:SettingsRow>
+          </arc:SettingsGroup>
         </StackPanel>
       </arc:SettingsSection>
 

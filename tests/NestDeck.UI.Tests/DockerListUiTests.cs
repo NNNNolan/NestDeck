@@ -53,6 +53,9 @@ public sealed class DockerListUiTests
                         Container("queued", "created", "busybox", ""),
                         Container("gone", "dead", "alpine", ""),
                         Container("custom", "unhealthy", "example", ""),
+                        Container("pod-init", "initialized", "alpine", ""),
+                        Container("pod-stop", "stopped", "alpine", ""),
+                        Container("pod-wait", "stopping", "alpine", ""),
                     ])));
             try
             {
@@ -65,10 +68,11 @@ public sealed class DockerListUiTests
                 Assert.IsTrue(viewModel.IsAvailable);
                 Assert.IsFalse(viewModel.IsLoading);
                 Assert.IsFalse(viewModel.IsStatusVisible);
-                Assert.AreEqual(7, viewModel.Containers.Count);
-                Assert.AreEqual("7 containers", viewModel.ContainerCountText);
+                Assert.AreEqual(10, viewModel.Containers.Count);
+                Assert.AreEqual("10 containers", viewModel.ContainerCountText);
                 Assert.AreEqual("1 running", viewModel.RunningCountText);
-                Assert.AreEqual("3 stopped", viewModel.StoppedCountText);
+                Assert.AreEqual("5 stopped", viewModel.StoppedCountText);
+                Assert.AreEqual("Stopping", viewModel.Containers[9].StateText);
                 Assert.AreEqual(
                     "Running",
                     viewModel.Containers[0].StateText);

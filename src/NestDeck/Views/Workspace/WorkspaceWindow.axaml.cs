@@ -120,6 +120,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         SessionTabs.Resources[TabsTokens.Key(TabsTokenKind.CardBaselineThickness)] = 0d;
         WorkspaceTitleBar.Resources[TitleBarTokens.Key(TitleBarTokenKind.TitleFontSize)] = 13d;
         SessionTabs.TabCloseRequested += OnTabCloseRequested;
+        _tabDrag = TrackTabDrag();
         AddHandler(KeyDownEvent, OnWorkspaceKeyDown, RoutingStrategies.Tunnel);
         SizeChanged += OnTitleBarActionsSizeChanged;
         TitleBarActions.SizeChanged += OnTitleBarActionsSizeChanged;
@@ -326,6 +327,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
 
     private void OnWindowDeactivated(object? sender, EventArgs e)
     {
+        _tabDrag.Cancel();
         SuspendRdpKeyboardCapture();
     }
 
@@ -956,6 +958,23 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
         TransfersPopover.ShowAt(anchor);
     }
 
+    private void OnTunnelsClick(object? sender, RoutedEventArgs e)
+    {
+        if (TunnelsPopover.IsOpen)
+        {
+            TunnelsPopover.Close();
+        }
+        else if (_viewModel.SelectedSession is { IsConnected: true })
+        {
+            TunnelsPopover.ShowAt(SessionTunnelsButton);
+            if (TunnelsPopover.Surface is { } surface)
+            {
+                surface.MaxWidth = 520;
+                surface.Width = 520;
+            }
+        }
+    }
+
     private void OnTransfersPopoverOpened(object? sender, EventArgs e)
     {
         if (TransfersPopover.Surface is { } surface)
@@ -1154,6 +1173,12 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
               !_viewModel.IsSessionVisible)))
         {
             CloseDockerWindow();
+        }
+
+        if (TunnelsPopover.IsOpen && (e.PropertyName == nameof(WorkspaceViewModel.SelectedSession) ||
+            !_viewModel.IsSshSessionVisible || _viewModel.SelectedSession?.IsConnected != true))
+        {
+            TunnelsPopover.Close();
         }
 
         if (e.PropertyName == nameof(WorkspaceViewModel.AreTitleActionsVisible) &&
@@ -1601,6 +1626,7 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        _tabDrag.Dispose();
         ClearPendingRdpMenuActions();
         CloseOwnedWindows();
         SuspendRdpKeyboardCapture();
@@ -1651,6 +1677,13 @@ public partial class WorkspaceWindow : TKCode.Arc.ArcWindow
 
     private void OnWorkspaceKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && _tabDrag.IsDragging)
+        {
+            _tabDrag.Cancel();
+            e.Handled = true;
+            return;
+        }
+
         var focused = (sender as Window)?.FocusManager?.GetFocusedElement() as Visual;
         var isComposing = LauncherPreedit.HasPreeditText(focused);
         if (!isComposing && e.Key == Key.K && e.KeyModifiers == KeyModifiers.Control &&

@@ -33,6 +33,7 @@ public sealed partial class LauncherHostItemViewModel : LocalizedObservableObjec
         ConnectionProtocol.Telnet => "Telnet",
         ConnectionProtocol.Serial => "Serial",
         ConnectionProtocol.Vnc => "VNC",
+        ConnectionProtocol.Local => "Local",
         _ => "SSH",
     };
 
@@ -46,7 +47,11 @@ public sealed partial class LauncherHostItemViewModel : LocalizedObservableObjec
 
     public bool IsVnc => Profile.Protocol == ConnectionProtocol.Vnc;
 
-    public bool CanOpen => IsSsh || IsRdp || IsTelnet || IsSerial || IsVnc;
+    public bool IsLocal => Profile.Protocol == ConnectionProtocol.Local;
+
+    public bool ShowsTerminalIcon => IsSsh || IsLocal;
+
+    public bool CanOpen => IsSsh || IsRdp || IsTelnet || IsSerial || IsVnc || IsLocal;
 
     public string AccessibleName =>
         Strings.Format("QuickLauncherResultAccessible", Name, ProtocolLabel, Endpoint);

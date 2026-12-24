@@ -1,0 +1,72 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:hosts="using:NestDeck.Views.Hosts"
+             xmlns:res="using:NestDeck.Resources"
+             xmlns:vm="using:NestDeck.ViewModels.Sessions"
+             x:Class="NestDeck.Views.Sessions.SshTunnelsView"
+             x:DataType="vm:SshTunnelsViewModel">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.status">
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+    </Style>
+    <Style Selector="TextBlock.status.running">
+      <Setter Property="Foreground" Value="{DynamicResource Success}" />
+    </Style>
+    <Style Selector="TextBlock.status.error">
+      <Setter Property="Foreground" Value="{DynamicResource Amber}" />
+    </Style>
+  </UserControl.Styles>
+  <StackPanel Spacing="10">
+    <Grid ColumnDefinitions="*,Auto">
+      <TextBlock Text="{res:Loc Key=SshTunnels}" FontWeight="SemiBold" VerticalAlignment="Center" />
+      <arc:Button x:Name="AddTunnelButton" Grid.Column="1" Variant="Secondary" Size="Small"
+                  Command="{Binding ToggleEditorCommand}" IsVisible="{Binding !IsAdding}" IsEnabled="{Binding CanAdd}">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Plus}" Size="14" />
+          <TextBlock Text="{res:Loc Key=SshAddTunnel}" />
+        </StackPanel>
+      </arc:Button>
+      <arc:Button Grid.Column="1" Variant="Ghost" Size="Small" Content="{res:Loc Key=Cancel}"
+                  Command="{Binding ToggleEditorCommand}" IsVisible="{Binding IsAdding}" IsEnabled="{Binding !SaveAndStartCommand.IsRunning}" />
+    </Grid>
+    <StackPanel IsVisible="{Binding IsAdding}" IsEnabled="{Binding !SaveAndStartCommand.IsRunning}" Spacing="8">
+      <hosts:SshTunnelEditorView DataContext="{Binding Draft}" />
+      <arc:Button x:Name="SaveTunnelButton" HorizontalAlignment="Right" Size="Small" Content="{res:Loc Key=SshTunnelSaveAndStart}"
+                  IsLoading="{Binding SaveAndStartCommand.IsRunning}" Command="{Binding SaveAndStartCommand}" />
+    </StackPanel>
+    <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" Foreground="{DynamicResource Amber}" TextWrapping="Wrap" />
+    <TextBlock IsVisible="{Binding ShowEmpty}" Text="{res:Loc Key=SshTunnelsEmpty}"
+               Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" Margin="0,12" />
+    <arc:ScrollArea Label="{res:Loc Key=SshTunnels}" MaxHeight="222" IsVisible="{Binding !!Items.Count}">
+      <ItemsControl ItemsSource="{Binding Items}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:SshTunnelItemViewModel">
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4" Margin="0,5,6,5">
+              <StackPanel Spacing="3">
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                  <TextBlock Text="{Binding Title}" ToolTip.Tip="{Binding Title}"
+                             FontWeight="SemiBold" FontSize="{DynamicResource UiFontSize12}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Grid.Column="1" Text="{Binding Kind}" IsVisible="{Binding HasName}"
+                             Foreground="{DynamicResource Muted}" FontSize="{DynamicResource UiFontSize12}" />
+                  <TextBlock Grid.Column="2" Text="{Binding Status}" Classes="status" MaxWidth="132"
+                             Classes.running="{Binding IsRunning}" Classes.error="{Binding HasError}"
+                             TextWrapping="Wrap" FontSize="{DynamicResource UiFontSize12}" />
+                </Grid>
+                <TextBlock Text="{Binding Route}" ToolTip.Tip="{Binding Route}" TextTrimming="CharacterEllipsis"
+                           FontFamily="{DynamicResource TerminalFontFamily}" FontSize="{DynamicResource UiFontSize12}" />
+              </StackPanel>
+              <arc:Button Grid.Column="1" Size="Small" Variant="Ghost" VerticalAlignment="Center"
+                          MinWidth="0" Width="28" Padding="0" Click="OnCopyAddress"
+                          AutomationProperties.Name="{res:Loc Key=CopyHostAddress}" arc:Tooltip.Tip="{res:Loc Key=CopyHostAddress}">
+                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Copy}" Size="14" />
+              </arc:Button>
+              <arc:Button Grid.Column="2" Size="Small" Variant="Secondary" VerticalAlignment="Center"
+                          Content="{Binding ActionLabel}" IsLoading="{Binding IsBusy}" Command="{Binding ToggleCommand}" />
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </arc:ScrollArea>
+  </StackPanel>
+</UserControl>

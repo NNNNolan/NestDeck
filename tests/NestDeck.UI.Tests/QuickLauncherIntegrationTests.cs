@@ -280,7 +280,7 @@ public sealed class QuickLauncherIntegrationTests
     }
 
     [TestMethod]
-    public async Task LauncherOpen_ReusesConnectedNonSshSessions()
+    public async Task LauncherOpen_ReusesRdpVncTelnetAndSerialSessions()
     {
         var rdp = await CreateHostAsync("Desktop", "rdp.test", 3389, ConnectionProtocol.Rdp);
         var vnc = await CreateHostAsync("Console", "vnc.test", 5900, ConnectionProtocol.Vnc);

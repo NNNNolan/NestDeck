@@ -25,6 +25,7 @@ internal static class SshDockerErrorClassifier
                 error,
                 "no such object",
                 "no such container",
+                "no container with name or ID",
                 "container not found"))
         {
             return SshDockerFailureKind.ContainerMissing;
@@ -44,6 +45,11 @@ internal static class SshDockerErrorClassifier
                 error,
                 "docker: command not found",
                 "docker: not found",
+                "podman: command not found",
+                "podman: not found",
+                "cannot connect to podman",
+                "unable to connect to podman",
+                "unable to connect to the podman socket",
                 "cannot connect to the docker daemon",
                 "is the docker daemon running",
                 "error during connect"))

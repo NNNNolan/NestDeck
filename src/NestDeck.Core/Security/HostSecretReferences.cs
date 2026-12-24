@@ -10,6 +10,7 @@ public static class HostSecretReferences
     private const string LoginPurpose = "login";
     private const string KeyPassphrasePurpose = "key-passphrase";
     private const string GatewayPurpose = "gateway";
+    private const string ProxyPurpose = "proxy";
 
     public static SecretReference CreateSshLogin(Guid hostId, Guid secretId) =>
         Create(SshPrefix, hostId, LoginPurpose, secretId);
@@ -25,6 +26,12 @@ public static class HostSecretReferences
 
     public static SecretReference CreateSshPrivateKeyPassphrase(Guid hostId, Guid secretId) =>
         Create(SshPrefix, hostId, KeyPassphrasePurpose, secretId);
+
+    public static SecretReference CreateSshProxy(Guid hostId, Guid secretId) =>
+        Create(SshPrefix, hostId, ProxyPurpose, secretId);
+
+    public static bool TryGetSshProxy(Guid hostId, string? value, out SecretReference reference) =>
+        TryGet(hostId, SshPrefix, ProxyPurpose, value, out reference);
 
     public static bool TryGetLogin(HostProfile host, out SecretReference reference)
     {
@@ -162,6 +169,7 @@ public static class HostSecretReferences
 
         if (string.Equals(parts[0], SshPrefix, StringComparison.Ordinal) &&
             !string.Equals(parts[2], LoginPurpose, StringComparison.Ordinal) &&
+            !string.Equals(parts[2], ProxyPurpose, StringComparison.Ordinal) &&
             !string.Equals(parts[2], KeyPassphrasePurpose, StringComparison.Ordinal))
         {
             return false;

@@ -11,6 +11,7 @@ public enum EventProtocol
     Telnet = 4,
     Serial = 5,
     Vnc = 6,
+    Local = 7,
 }
 
 /// <summary>

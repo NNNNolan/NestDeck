@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using NestDeck.Mcp;
 using NestDeck.Platform;
 using TKCode.Arc;
 using TKCode.Arc.Motion;
@@ -13,6 +14,21 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args is ["--mcp"])
+        {
+            try
+            {
+                EmbeddedNativeLibraries.Initialize(smokeTest: false);
+                McpTools.RunStdioAsync().GetAwaiter().GetResult();
+                return 0;
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine($"NestDeck MCP failed ({error.GetType().Name}).");
+                return 1;
+            }
+        }
+
         EmbeddedNativeLibraries.Initialize(args is ["--smoke-test"]);
         if (args is ["--smoke-test"])
         {

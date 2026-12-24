@@ -256,6 +256,7 @@
           <Style Selector="arc|SearchField#HostSearch"><Setter Property="Width" Value="220" /></Style>
         </ContainerQuery>
         <Style Selector="Grid#HostTools"><Setter Property="Grid.Column" Value="1" /></Style>
+        <Style Selector="arc|SegmentedControl#ProtocolFilter"><Setter Property="Grid.Column" Value="1" /></Style>
         <ContainerQuery Name="library" Query="max-width:975">
           <Style Selector="Grid#HostTools">
             <Setter Property="Grid.Row" Value="1" />
@@ -265,13 +266,17 @@
             <Setter Property="HorizontalAlignment" Value="Stretch" />
           </Style>
         </ContainerQuery>
-        <ContainerQuery Name="library" Query="max-width:535">
+        <ContainerQuery Name="library" Query="max-width:800">
           <Style Selector="Grid#HostTools"><Setter Property="RowSpacing" Value="8" /></Style>
           <Style Selector="arc|SearchField#HostSearch">
-            <Setter Property="Grid.ColumnSpan" Value="4" />
+            <Setter Property="Grid.ColumnSpan" Value="2" />
           </Style>
-          <Style Selector="Grid#HostTools > arc|SegmentedControl"><Setter Property="Grid.Row" Value="1" /></Style>
-          <Style Selector="Grid#HostTools > StackPanel"><Setter Property="Grid.Row" Value="1" /></Style>
+          <Style Selector="arc|SegmentedControl#ProtocolFilter">
+            <Setter Property="Grid.Row" Value="1" />
+            <Setter Property="Grid.Column" Value="0" />
+            <Setter Property="Grid.ColumnSpan" Value="4" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+          </Style>
         </ContainerQuery>
       </Grid.Styles>
       <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" Margin="0,0,0,19">
@@ -286,14 +291,9 @@
                            Background="{DynamicResource SurfaceSubtle}" BorderBrush="{DynamicResource Line}" FontSize="{DynamicResource HostBodySize}"
                            Label="{res:Loc Key=SearchHostsLabel}" Placeholder="{res:Loc Key=SearchHostsPlaceholder}"
                            ClearText="{res:Loc Key=ClearSearch}" Text="{Binding SearchText, Mode=TwoWay}" IsLabelVisible="False" />
-          <arc:SegmentedControl x:Name="ProtocolFilter" Grid.Column="1" Height="32" SelectedIndex="{Binding ProtocolIndex, Mode=TwoWay}"
+          <arc:SegmentedControl x:Name="ProtocolFilter" Height="32" SelectedIndex="{Binding ProtocolIndex, Mode=TwoWay}"
                                 AutomationProperties.Name="{res:Loc Key=Protocol}">
-            <arc:SegmentedItem Content="{res:Loc Key=AllProtocols}" />
-            <arc:SegmentedItem Content="SSH" />
-            <arc:SegmentedItem Content="RDP" />
-            <arc:SegmentedItem Content="Telnet" />
-            <arc:SegmentedItem Content="Serial" />
-            <arc:SegmentedItem Content="VNC" />
+            <arc:SegmentedOption Label="{res:Loc Key=AllProtocols}" />
           </arc:SegmentedControl>
           <arc:SegmentedControl x:Name="HostViewMode" Grid.Column="2" Height="32" SelectedIndex="{Binding ViewIndex, Mode=TwoWay}"
                                 AutomationProperties.Name="{res:Loc Key=HostViewMode}">
@@ -581,18 +581,20 @@
                 <Grid.Styles>
                   <Style Selector="TextBlock.field"><Setter Property="Foreground" Value="{DynamicResource Muted}" /></Style>
                 </Grid.Styles>
-                <TextBlock Classes="field" Text="{res:Loc Key=Address}" VerticalAlignment="Center" />
+                <TextBlock Classes="field" Text="{res:Loc Key=Address}" VerticalAlignment="Center" IsVisible="{Binding !IsLocal}" />
+                <TextBlock Classes="field" Text="{res:Loc Key=LocalShell}" VerticalAlignment="Center" IsVisible="{Binding IsLocal}" />
                 <TextBlock Grid.Column="1" Text="{Binding Profile.Address}" Classes="endpoint" VerticalAlignment="Center" />
                 <arc:Button Grid.Column="2" Size="Small" Variant="Ghost" Padding="4" MinHeight="0" Height="20" Click="OnCopyAddress"
+                            IsVisible="{Binding !IsLocal}"
                             ToolTip.Tip="{res:Loc Key=CopyHostAddress}" AutomationProperties.Name="{res:Loc Key=CopyHostAddress}">
                   <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Copy}" Size="13" />
                 </arc:Button>
-                <TextBlock Grid.Row="1" Classes="field" Text="{res:Loc Key=Port}" IsVisible="{Binding !IsSerial}" />
-                <TextBlock Grid.Row="1" Grid.Column="1" Classes="endpoint" Text="{Binding Profile.Port}" IsVisible="{Binding !IsSerial}" />
-                <TextBlock Grid.Row="2" Classes="field" Text="{res:Loc Key=Username}" />
-                <TextBlock Grid.Row="2" Grid.Column="1" Classes="endpoint" Text="{Binding Profile.Username}" />
-                <TextBlock Grid.Row="3" Classes="field" Text="{res:Loc Key=SshAuthentication}" IsVisible="{Binding !IsSerial}" />
-                <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding AuthenticationLabel}" IsVisible="{Binding !IsSerial}" />
+                <TextBlock Grid.Row="1" Classes="field" Text="{res:Loc Key=Port}" IsVisible="{Binding HasNetworkEndpoint}" />
+                <TextBlock Grid.Row="1" Grid.Column="1" Classes="endpoint" Text="{Binding Profile.Port}" IsVisible="{Binding HasNetworkEndpoint}" />
+                <TextBlock Grid.Row="2" Classes="field" Text="{res:Loc Key=Username}" IsVisible="{Binding !IsLocal}" />
+                <TextBlock Grid.Row="2" Grid.Column="1" Classes="endpoint" Text="{Binding Profile.Username}" IsVisible="{Binding !IsLocal}" />
+                <TextBlock Grid.Row="3" Classes="field" Text="{res:Loc Key=SshAuthentication}" IsVisible="{Binding HasNetworkEndpoint}" />
+                <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding AuthenticationLabel}" IsVisible="{Binding HasNetworkEndpoint}" />
                 <TextBlock Grid.Row="4" Classes="field" Text="{res:Loc Key=Group}" />
                 <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding GroupLabel}" TextWrapping="Wrap" />
               </Grid>
@@ -649,6 +651,69 @@
                        Foreground="{DynamicResource Amber}"
                        TextWrapping="Wrap" />
 
+            <ContentControl Content="{Binding ActiveSshNetwork}"
+                            HorizontalContentAlignment="Stretch"
+                            IsVisible="{Binding IsSshNetworkOpen}">
+              <ContentControl.DataTemplates>
+                <DataTemplate DataType="{x:Type vm:HostEditorViewModel}">
+                  <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="*,180" ColumnSpacing="10">
+                      <arc:Select x:Name="SshJumpHostSelect" Label="{res:Loc Key=SshJumpHost}"
+                                  Size="Small" MinWidth="0" MaxDropDownHeight="250"
+                                  ItemsSource="{Binding JumpHostChoices}"
+                                  SelectedItem="{Binding SelectedJumpHost, Mode=TwoWay}" />
+                      <arc:Select x:Name="SshProxySelect" Grid.Column="1" Size="Small"
+                                  Label="{res:Loc Key=SshProxy}"
+                                  SelectedValue="{Binding ProxyKind, Mode=TwoWay}">
+                        <arc:SelectItem Content="{res:Loc Key=SshNoProxy}" Value="{x:Static core:SshProxyKind.None}" />
+                        <arc:SelectItem Content="SOCKS5" Value="{x:Static core:SshProxyKind.Socks5}" />
+                        <arc:SelectItem Content="HTTP CONNECT" Value="{x:Static core:SshProxyKind.HttpConnect}" />
+                      </arc:Select>
+                    </Grid>
+                    <Grid ColumnDefinitions="*,120" ColumnSpacing="10" IsVisible="{Binding HasProxy}">
+                      <arc:Input x:Name="SshProxyHostInput" Label="{res:Loc Key=SshProxyHost}" Size="Small"
+                                 Text="{Binding ProxyHost, Mode=TwoWay}" />
+                      <arc:Input Grid.Column="1" Label="{res:Loc Key=SshProxyPort}" Size="Small"
+                                 Text="{Binding ProxyPort, Mode=TwoWay}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="10" IsVisible="{Binding HasProxy}">
+                      <arc:Input Label="{res:Loc Key=SshProxyUser}" Size="Small"
+                                 Text="{Binding ProxyUsername, Mode=TwoWay}" />
+                      <arc:PasswordField x:Name="SshProxyPasswordField" Grid.Column="1"
+                                         Label="{res:Loc Key=SshProxyPassword}" Size="Small"
+                                         Placeholder="{Binding ProxyPasswordPlaceholder}"
+                                         Text="{Binding ProxyPassword, Mode=TwoWay}"
+                                         ShowPasswordText="{res:Loc Key=ShowCredentialVisibility}"
+                                         HidePasswordText="{res:Loc Key=HideCredentialVisibility}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+                      <TextBlock Text="{res:Loc Key=SshTunnels}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                      <arc:Button x:Name="SshAddTunnelButton" Grid.Column="1" Variant="Secondary" Size="Small"
+                                  Content="{res:Loc Key=SshAddTunnel}" Command="{Binding AddTunnelCommand}" />
+                    </Grid>
+                    <arc:ScrollArea MaxHeight="194" Label="{res:Loc Key=SshTunnels}">
+                      <ItemsControl ItemsSource="{Binding TunnelRules}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:SshTunnelEditorViewModel">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,2,6,10">
+                              <hosts:SshTunnelEditorView />
+                              <arc:Button Grid.Column="1" Size="Small" Variant="Ghost" VerticalAlignment="Top"
+                                          Width="30" MinWidth="0" Padding="0" AutomationProperties.Name="{res:Loc Key=Delete}"
+                                          Command="{Binding $parent[ItemsControl].((vm:HostEditorViewModel)DataContext).RemoveTunnelCommand}"
+                                          CommandParameter="{Binding}">
+                                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Trash2}" Size="15" />
+                              </arc:Button>
+                            </Grid>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </arc:ScrollArea>
+                  </StackPanel>
+                </DataTemplate>
+              </ContentControl.DataTemplates>
+            </ContentControl>
+
+            <StackPanel IsVisible="{Binding !IsSshNetworkOpen}" Spacing="6">
             <arc:SegmentedControl x:Name="HostProtocolSelector"
                                   HorizontalAlignment="Center" Height="32"
                                   Loaded="OnHostProtocolLoaded"
@@ -659,6 +724,7 @@
               <arc:SegmentedItem Content="Telnet" />
               <arc:SegmentedItem Content="Serial" />
               <arc:SegmentedItem Content="VNC" />
+              <arc:SegmentedItem Content="Local" />
             </arc:SegmentedControl>
 
             <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
@@ -675,7 +741,7 @@
 
             <Grid ColumnDefinitions="*,*"
                   ColumnSpacing="10"
-                  IsVisible="{Binding !IsSerial}">
+                  IsVisible="{Binding ShowPort}">
               <arc:Input Label="{res:Loc Key=Address}" FontFamily="{DynamicResource TerminalFontFamily}"
                          Size="Small"
                          Placeholder="{res:Loc Key=AddressPlaceholder}"
@@ -685,10 +751,16 @@
                          Label="{res:Loc Key=Port}"
                          FontFamily="{DynamicResource TerminalFontFamily}"
                          Size="Small"
-                         IsVisible="{Binding ShowPort}"
                          Text="{Binding PortText, Mode=TwoWay}"
                          ErrorMessage="{Binding PortError}" />
             </Grid>
+            <arc:Combobox x:Name="LocalShellSelector"
+                          IsVisible="{Binding IsLocal}"
+                          Label="{res:Loc Key=LocalShell}"
+                          Size="Small"
+                          Placeholder="{res:Loc Key=LocalShellRequired}"
+                          ItemsSource="{Binding LocalShellChoices}"
+                          SelectedItem="{Binding SelectedLocalShell, Mode=TwoWay}" />
             <Grid ColumnDefinitions="*,*,Auto"
                   ColumnSpacing="10"
                   IsVisible="{Binding IsSerial}">
@@ -982,6 +1054,7 @@
               </Grid>
             </StackPanel>
 
+            </StackPanel>
             <TextBlock Text="{Binding OptionsError}"
                        IsVisible="{Binding HasOptionsError}"
                        Foreground="{DynamicResource Amber}"
@@ -995,6 +1068,10 @@
       <StackPanel Orientation="Horizontal"
                   Spacing="8"
                   HorizontalAlignment="Right">
+        <arc:Button x:Name="SshNetworkButton" Variant="Ghost" Size="Small"
+                    Content="{Binding Editor.SshNetworkAction}"
+                    IsVisible="{Binding Editor.IsSsh}" IsEnabled="{Binding Editor.CanCancel}"
+                    Command="{Binding Editor.ToggleSshNetworkCommand}" />
         <arc:Button Variant="Secondary"
                     Size="Small"
                     MinWidth="68"

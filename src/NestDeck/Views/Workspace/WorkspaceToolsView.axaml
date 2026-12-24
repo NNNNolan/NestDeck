@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:core="using:NestDeck.Core.Hosts"
              xmlns:res="using:NestDeck.Resources"
              xmlns:sessions="using:NestDeck.Views.Sessions"
              xmlns:models="using:NestDeck.Models.Sessions"
@@ -46,9 +47,7 @@
           </Grid>
           <Grid Grid.Row="1" Grid.RowSpan="2" x:Name="DockerConnectPrompt" IsVisible="{Binding !HasToolSession}">
             <arc:Button Content="{res:Loc Key=DockerConnect}" HorizontalAlignment="Center" VerticalAlignment="Center"
-                        Command="{Binding ShowProtocolHostsCommand}">
-              <arc:Button.CommandParameter><x:Int32>1</x:Int32></arc:Button.CommandParameter>
-            </arc:Button>
+                        Command="{Binding ShowProtocolHostsCommand}" CommandParameter="{x:Static core:ConnectionProtocol.Ssh}" />
           </Grid>
           <Grid Grid.Row="1" IsVisible="{Binding ToolSession.Docker.IsAvailable, FallbackValue=False}">
             <sessions:DockerSummary DataContext="{Binding ToolSession.Docker}" />
@@ -128,8 +127,7 @@
                 </StackPanel>
               </arc:Button>
               <arc:Button Grid.Row="1" Grid.Column="0" Variant="Secondary" Height="42" HorizontalAlignment="Stretch"
-                          Command="{Binding ShowProtocolHostsCommand}">
-                <arc:Button.CommandParameter><x:Int32>2</x:Int32></arc:Button.CommandParameter>
+                          Command="{Binding ShowProtocolHostsCommand}" CommandParameter="{x:Static core:ConnectionProtocol.Rdp}">
                 <StackPanel Orientation="Horizontal" Spacing="7">
                   <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Monitor}" Size="15" />
                   <TextBlock Text="{res:Loc Key=RemoteDesktopTool}" />

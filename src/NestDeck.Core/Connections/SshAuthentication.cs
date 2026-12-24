@@ -1,4 +1,5 @@
 using NestDeck.Core.Security;
+using NestDeck.Core.Hosts;
 
 namespace NestDeck.Core.Connections;
 
@@ -70,4 +71,10 @@ public sealed record SshConnectionSpec
     public TimeSpan ConnectTimeout { get; }
 
     public TimeSpan KeepAliveInterval { get; }
+
+    public IReadOnlyList<SshConnectionSpec> JumpHosts { get; init; } = [];
+
+    public SshProxyOptions? Proxy { get; init; }
+
+    public SecretReference? ProxyPassword { get; init; }
 }

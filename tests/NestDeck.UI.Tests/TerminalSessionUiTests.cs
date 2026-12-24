@@ -10,6 +10,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using NestDeck.Core.Connections;
 using NestDeck.Core.Hosts;
@@ -18,6 +19,7 @@ using NestDeck.Models.Hosts;
 using NestDeck.Resources;
 using NestDeck.Styles;
 using NestDeck.ViewModels.Hosts;
+using NestDeck.ViewModels.Launcher;
 using NestDeck.ViewModels.Sessions;
 using NestDeck.ViewModels.Workspace;
 using NestDeck.Views.Sessions;
@@ -536,6 +538,85 @@ public sealed class TerminalSessionUiTests
                 window.Close();
                 await workspace.DisposeAsync();
             }
+        });
+    }
+
+    [TestMethod]
+    public async Task Workspace_LocalHostSavesFiltersOpensAndClosesInteractiveShell()
+    {
+        var shell = OperatingSystem.IsWindows() ? "CMD" : "sh";
+        await CreateHostAsync("Telnet", "test.example", ConnectionProtocol.Telnet, 23);
+        await RunUiAsync(async () =>
+        {
+            await using var provider = new ServiceCollection()
+                .AddNestDeckApplication(Path.Combine(_testDirectory, "remote.db"))
+                .BuildServiceProvider();
+            var factory = provider.GetRequiredService<ITerminalConnectionFactory>();
+            await using var workspace = new WorkspaceViewModel(
+                _service, new UiSshConnectionFactory(), terminalFactory: factory);
+            var library = workspace.HostLibrary;
+            await library.InitializeAsync();
+            library.NewHostCommand.Execute(null);
+            var editor = library.Editor;
+            Assert.IsNotNull(editor);
+            editor.Name = "Local test";
+            editor.Username = "network-user";
+            editor.PortText = "invalid";
+            editor.ProtocolIndex = 5;
+            Assert.IsTrue(editor.IsLocal);
+            Assert.IsFalse(editor.ShowPort || editor.ShowCredentialOptions || editor.ShowUsername);
+            Assert.Contains(shell, editor.LocalShellChoices);
+            editor.SelectedLocalShell = shell;
+            await editor.SaveCommand.ExecuteAsync(null);
+            Assert.IsFalse(editor.IsOpen, $"{editor.SaveError} {editor.OptionsError}");
+
+            library.SelectProtocol(ConnectionProtocol.Local);
+            var card = library.Hosts.Single();
+            Assert.AreEqual("Local", card.ProtocolLabel);
+            Assert.AreEqual(shell, card.Endpoint);
+            Assert.AreEqual(string.Empty, card.Profile.Username);
+            Assert.IsTrue(new LauncherHostItemViewModel(card.Profile).CanOpen);
+            card.EditCommand.Execute(null);
+            Assert.AreEqual(shell, library.Editor?.SelectedLocalShell);
+            library.Editor!.CancelCommand.Execute(null);
+
+            await card.ConnectCommand.ExecuteAsync(null);
+            var tab = workspace.SelectedTerminalSession;
+            Assert.IsNotNull(tab, library.ErrorMessage);
+            Assert.IsTrue(tab.IsConnected && tab.IsLocal && tab.ShowsTerminalIcon, tab.StatusDescription);
+            Assert.AreEqual(shell, tab.Endpoint);
+
+            workspace.ShowHostsCommand.Execute(null);
+            var connectedCard = library.Hosts.Single();
+            Assert.IsTrue(connectedCard.IsConnected);
+            Assert.AreEqual(Strings.Get("Connect", Strings.Culture), connectedCard.ConnectLabel);
+            Assert.AreEqual(Strings.Format("ConnectHost", connectedCard.Name), connectedCard.ConnectAccessibleName);
+            await connectedCard.ConnectCommand.ExecuteAsync(null);
+            var second = workspace.SelectedTerminalSession;
+            Assert.IsNotNull(second, library.ErrorMessage);
+            Assert.AreNotSame(tab, second);
+            Assert.IsTrue(second.IsConnected, second.StatusDescription);
+
+            await workspace.OpenHostFromLauncherAsync(card.HostId);
+            var launched = workspace.SelectedTerminalSession;
+            Assert.IsNotNull(launched, library.ErrorMessage);
+            Assert.AreEqual(3, workspace.Tabs.Count);
+            Assert.AreEqual(3, workspace.Tabs.Select(session => session.SessionId).Distinct().Count());
+            Assert.IsTrue(workspace.Tabs.All(session => session.IsConnected && session.Host.Id == card.HostId));
+            await workspace.CloseSessionAsync(second);
+            Assert.AreSame(launched, workspace.SelectedTab);
+            Assert.IsTrue(tab.IsConnected && launched.IsConnected);
+            await workspace.CloseSessionAsync(launched);
+            Assert.AreSame(tab, workspace.SelectedTab);
+
+            await tab.SendTextAsync("exit\r");
+            await WaitUntilAsync(() => tab.State == TerminalSessionUiState.Disconnected,
+                "The local shell did not exit after receiving input.");
+            await tab.ReconnectCommand.ExecuteAsync(null);
+            Assert.IsTrue(tab.IsConnected, tab.StatusDescription);
+            await workspace.CloseSessionAsync(tab);
+            Assert.AreEqual(TerminalSessionUiState.Closed, tab.State);
+            Assert.IsEmpty(workspace.Tabs);
         });
     }
 

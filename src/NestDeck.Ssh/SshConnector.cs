@@ -1,6 +1,7 @@
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using NestDeck.Core.Connections;
+using NestDeck.Core.Hosts;
 using NestDeck.Core.Security;
 using NestDeck.Security;
 using NestDeck.Protocols.Ssh.Auth;
@@ -8,6 +9,7 @@ using NestDeck.Protocols.Ssh.Crypto;
 using NestDeck.Protocols.Ssh.Diagnostics;
 using NestDeck.Protocols.Ssh.Keys;
 using NestDeck.Protocols.Ssh.Session;
+using NestDeck.Protocols.Ssh.Transport;
 
 namespace NestDeck.Ssh;
 
@@ -48,28 +50,52 @@ public sealed class SshConnector
     {
         ArgumentNullException.ThrowIfNull(spec);
         cancellationToken.ThrowIfCancellationRequested();
-        await PrepareTrustAsync(spec.Endpoint, cancellationToken).ConfigureAwait(false);
+        var ownedResources = new List<IDisposable>();
+        var policies = new List<SshHostKeyPolicy>();
+        var algorithms = SshAlgorithmSet.Default;
+        algorithms = algorithms with { KeyExchange = ApplyKeyExchangePolicy(algorithms.KeyExchange) };
 
-        var credential = await CreateCredentialAsync(spec, cancellationToken).ConfigureAwait(false);
-        var policy = new SshHostKeyPolicy(_trust, spec.Endpoint, _hostKeyApprover, progress);
-        SshConnection? connection = null;
-        try
+        async ValueTask<SshConnectionOptions> CreateOptionsAsync(SshConnectionSpec hop, ISshTransportDialer dialer)
         {
-            var algorithms = SshAlgorithmSet.Default;
-            var options = new SshConnectionOptions(spec.Username, spec.Endpoint.Host, spec.Endpoint.Port)
+            await PrepareTrustAsync(hop.Endpoint, cancellationToken).ConfigureAwait(false);
+            var credential = await CreateCredentialAsync(hop, cancellationToken).ConfigureAwait(false);
+            if (credential.OwnedResource is { } resource)
+            {
+                ownedResources.Add(resource);
+            }
+
+            var policy = new SshHostKeyPolicy(_trust, hop.Endpoint, _hostKeyApprover, progress);
+            policies.Add(policy);
+            return new SshConnectionOptions(hop.Username, hop.Endpoint.Host, hop.Endpoint.Port)
             {
                 Credentials = [credential.Credential],
                 HostKeyPolicy = policy,
-                Algorithms = algorithms with
-                {
-                    KeyExchange = ApplyKeyExchangePolicy(algorithms.KeyExchange),
-                },
-                ConnectTimeout = spec.ConnectTimeout,
-                AuthenticationTimeout = spec.ConnectTimeout,
-                KeepAlive = new SshKeepAlivePolicy(spec.KeepAliveInterval),
+                Algorithms = algorithms,
+                Dialer = dialer,
+                ConnectTimeout = hop.ConnectTimeout,
+                AuthenticationTimeout = hop.ConnectTimeout,
+                KeepAlive = new SshKeepAlivePolicy(hop.KeepAliveInterval),
             };
+        }
 
+        SshConnection? connection = null;
+        var connecting = false;
+        try
+        {
+            var dialer = await CreateProxyDialerAsync(spec, cancellationToken).ConfigureAwait(false);
+            foreach (var jump in spec.JumpHosts)
+            {
+                if (jump.JumpHosts.Count != 0 || jump.Proxy is not null)
+                {
+                    throw new HostConnectionException(HostConnectionError.Configuration, "Expected a resolved SSH route.");
+                }
+
+                dialer = DialerChain.Jump(await CreateOptionsAsync(jump, dialer).ConfigureAwait(false));
+            }
+
+            var options = await CreateOptionsAsync(spec, dialer).ConfigureAwait(false);
             progress?.Report(SshConnectionPhase.EstablishingTransport);
+            connecting = true;
             connection = await SshConnection.ConnectAsync(options, cancellationToken).ConfigureAwait(false);
             var fingerprint = connection.HostKey.Sha256Fingerprint;
             if (string.IsNullOrWhiteSpace(fingerprint))
@@ -79,13 +105,7 @@ public sealed class SshConnector
                     "The server host key fingerprint is unavailable.");
             }
 
-            var lease = new SshConnectionLease(
-                connection,
-                fingerprint,
-                credential.OwnedResource is null ? [] : [credential.OwnedResource]);
-            connection = null;
-            credential.OwnedResource = null;
-            return lease;
+            return new SshConnectionLease(connection, fingerprint, ownedResources);
         }
         catch (Exception exception)
         {
@@ -102,9 +122,7 @@ public sealed class SshConnector
                 }
             }
 
-            var ownedResource = credential.OwnedResource;
-            credential.OwnedResource = null;
-            if (ownedResource is not null)
+            foreach (var ownedResource in ownedResources)
             {
                 try
                 {
@@ -116,14 +134,44 @@ public sealed class SshConnector
                 }
             }
 
-            var failure = MapConnectFailure(exception, policy, cancellationToken);
+            var failure = connecting ? MapConnectFailure(exception, policies, cancellationToken) : exception;
             if (cleanupFailures.Count == 0)
             {
+                if (ReferenceEquals(failure, exception))
+                {
+                    throw;
+                }
+
                 throw failure;
             }
 
             throw new AggregateException([failure, .. cleanupFailures]);
         }
+    }
+
+    private async ValueTask<ISshTransportDialer> CreateProxyDialerAsync(
+        SshConnectionSpec spec, CancellationToken cancellationToken)
+    {
+        if (spec.Proxy is not { } proxy)
+        {
+            return DialerChain.Tcp;
+        }
+
+        SshProxyCredentials? credentials = null;
+        if (proxy.Username.Length > 0)
+        {
+            var reference = spec.ProxyPassword ?? throw new HostConnectionException(
+                HostConnectionError.Configuration, "The SSH proxy password is missing.");
+            using var secret = await ResolveSecretAsync(reference, cancellationToken).ConfigureAwait(false);
+            credentials = new SshProxyCredentials(proxy.Username, secret.CopyAsString());
+        }
+
+        return proxy.Kind switch
+        {
+            SshProxyKind.Socks5 => DialerChain.Socks5(proxy.Host, proxy.Port, credentials),
+            SshProxyKind.HttpConnect => DialerChain.HttpConnect(proxy.Host, proxy.Port, credentials),
+            _ => throw new HostConnectionException(HostConnectionError.Configuration, "Unsupported SSH proxy type.")
+        };
     }
 
     private static IReadOnlyList<string> ApplyKeyExchangePolicy(
@@ -253,7 +301,7 @@ public sealed class SshConnector
 
     private Exception MapConnectFailure(
         Exception exception,
-        SshHostKeyPolicy policy,
+        IReadOnlyList<SshHostKeyPolicy> policies,
         CancellationToken cancellationToken)
     {
         if (cancellationToken.IsCancellationRequested)
@@ -277,7 +325,8 @@ public sealed class SshConnector
         if (exception is SshConnectException
             {
                 Reason: SshFailureReason.HostKeyRejected or SshFailureReason.HostKeyChanged,
-            } && policy.RejectedChallenge is { } challenge)
+            } && policies.FirstOrDefault(p => p.RejectedChallenge is not null) is { } policy &&
+            policy.RejectedChallenge is { } challenge)
         {
             return new HostKeyRejectedException(challenge, policy.RejectionMessage);
         }
@@ -379,8 +428,6 @@ public sealed class SshConnector
                 SshFailureReason.TcpUnreachable or
                 SshFailureReason.ProxyUnreachable or
                 SshFailureReason.ProxyRefused or
-                SshFailureReason.ProxyAuthRequired or
-                SshFailureReason.ProxyAuthFailed or
                 SshFailureReason.TlsFailed or
                 SshFailureReason.ClosedByPeer or
                 SshFailureReason.Disconnected or
@@ -389,6 +436,8 @@ public sealed class SshConnector
                     HostConnectionError.Network,
                     detail,
                     exception),
+            SshFailureReason.ProxyAuthRequired or SshFailureReason.ProxyAuthFailed =>
+                new HostConnectionException(HostConnectionError.ProxyCredentials, "Proxy authentication failed.", exception),
             SshFailureReason.AuthenticationMethodExhausted or
                 SshFailureReason.TwoFactorRequired or
                 SshFailureReason.PasswordExpired =>
@@ -438,6 +487,6 @@ public sealed class SshConnector
     {
         public SshCredential Credential { get; } = credential;
 
-        public IDisposable? OwnedResource { get; set; } = ownedResource;
+        public IDisposable? OwnedResource { get; } = ownedResource;
     }
 }

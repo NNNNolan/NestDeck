@@ -153,6 +153,19 @@
   <data name="SettingsTabs" xml:space="preserve"><value>Settings sections</value></data>
   <data name="SettingsAppearanceTab" xml:space="preserve"><value>Appearance</value></data>
   <data name="SettingsAiTab" xml:space="preserve"><value>AI</value></data>
+  <data name="SettingsMcpStdio" xml:space="preserve"><value>Local stdio</value></data>
+  <data name="SettingsMcpCopyJson" xml:space="preserve"><value>Copy JSON</value></data>
+  <data name="SettingsMcpCopyToml" xml:space="preserve"><value>Copy TOML</value></data>
+  <data name="SettingsMcpCopied" xml:space="preserve"><value>Copied</value></data>
+  <data name="SettingsMcpLocalServer" xml:space="preserve"><value>Loopback only</value></data>
+  <data name="SettingsMcpScope" xml:space="preserve"><value>Read-only access to anonymized hosts, sessions and monitoring data</value></data>
+  <data name="SettingsMcpStart" xml:space="preserve"><value>Start</value></data>
+  <data name="SettingsMcpStop" xml:space="preserve"><value>Stop</value></data>
+  <data name="SettingsMcpRunning" xml:space="preserve"><value>Running</value></data>
+  <data name="SettingsMcpStopped" xml:space="preserve"><value>Stopped</value></data>
+  <data name="SettingsMcpInvalidPort" xml:space="preserve"><value>Choose a port from 1024 to 65535</value></data>
+  <data name="SettingsMcpStartFailed" xml:space="preserve"><value>Could not start the service. Check the port.</value></data>
+  <data name="SettingsMcpStopFailed" xml:space="preserve"><value>Could not stop the service</value></data>
   <data name="SettingsAboutTab" xml:space="preserve"><value>About</value></data>
   <data name="SettingsAboutApp" xml:space="preserve"><value>Application</value></data>
   <data name="SettingsAboutVersion" xml:space="preserve"><value>Version</value></data>
@@ -515,8 +528,8 @@
   <data name="SessionMonitorDisk" xml:space="preserve"><value>Disks</value></data>
   <data name="SessionMonitorDiskUsage" xml:space="preserve"><value>Used / total</value></data>
   <data name="SessionMonitorNoTrend" xml:space="preserve"><value>No trend data yet</value></data>
-  <data name="SessionDocker" xml:space="preserve"><value>Docker containers</value></data>
-  <data name="DockerWindowTitle" xml:space="preserve"><value>Docker / {0}</value></data>
+  <data name="SessionDocker" xml:space="preserve"><value>Containers</value></data>
+  <data name="DockerWindowTitle" xml:space="preserve"><value>Containers / {0}</value></data>
   <data name="DockerHeading" xml:space="preserve"><value>Containers</value></data>
   <data name="DockerContainerCount" xml:space="preserve"><value>{0} containers</value></data>
   <data name="DockerRunningCount" xml:space="preserve"><value>{0} running</value></data>
@@ -530,14 +543,15 @@
   <data name="DockerLoading" xml:space="preserve"><value>Loading containers</value></data>
   <data name="DockerWaitingForConnection" xml:space="preserve"><value>Waiting for SSH connection</value></data>
   <data name="DockerSessionUnavailable" xml:space="preserve"><value>SSH session unavailable</value></data>
-  <data name="DockerUnsupported" xml:space="preserve"><value>Docker is not supported on this connection</value></data>
-  <data name="DockerUnavailable" xml:space="preserve"><value>Docker unavailable</value></data>
-  <data name="DockerPermissionDenied" xml:space="preserve"><value>Docker access denied</value></data>
-  <data name="DockerTimedOut" xml:space="preserve"><value>Docker request timed out</value></data>
-  <data name="DockerMalformedOutput" xml:space="preserve"><value>Docker returned unreadable data</value></data>
-  <data name="DockerFailed" xml:space="preserve"><value>Docker containers could not be loaded</value></data>
+  <data name="DockerUnsupported" xml:space="preserve"><value>This connection does not support containers</value></data>
+  <data name="DockerUnavailable" xml:space="preserve"><value>Docker and Podman unavailable</value></data>
+  <data name="DockerPermissionDenied" xml:space="preserve"><value>Container engine access denied</value></data>
+  <data name="DockerTimedOut" xml:space="preserve"><value>Container request timed out</value></data>
+  <data name="DockerMalformedOutput" xml:space="preserve"><value>The container engine returned unreadable data</value></data>
+  <data name="DockerFailed" xml:space="preserve"><value>Could not load containers</value></data>
   <data name="DockerRunning" xml:space="preserve"><value>Running</value></data>
   <data name="DockerStopped" xml:space="preserve"><value>Stopped</value></data>
+  <data name="DockerStopping" xml:space="preserve"><value>Stopping</value></data>
   <data name="DockerPaused" xml:space="preserve"><value>Paused</value></data>
   <data name="DockerRestarting" xml:space="preserve"><value>Restarting</value></data>
   <data name="DockerRemoving" xml:space="preserve"><value>Removing</value></data>
@@ -590,8 +604,8 @@
   <data name="DockerDeleteCompleted" xml:space="preserve"><value>Container deleted</value></data>
   <data name="DockerActionStateMismatch" xml:space="preserve"><value>{0} completed. Current state is {1}.</value></data>
   <data name="DockerDeleteRunning" xml:space="preserve"><value>The container is running. Stop it manually before deleting.</value></data>
-  <data name="DockerActionTimedOut" xml:space="preserve"><value>Docker did not respond in time. The container list was refreshed. Check the current state before trying again.</value></data>
-  <data name="DockerActionFailed" xml:space="preserve"><value>The Docker action failed. The container list was refreshed.</value></data>
+  <data name="DockerActionTimedOut" xml:space="preserve"><value>The container engine timed out. Check the refreshed list before trying again.</value></data>
+  <data name="DockerActionFailed" xml:space="preserve"><value>The container action failed. The list was refreshed.</value></data>
   <data name="DockerActionRefreshFailed" xml:space="preserve"><value>The current container state could not be confirmed. Refresh and try again.</value></data>
   <data name="DockerDeleteTitle" xml:space="preserve"><value>Delete {0}?</value></data>
   <data name="DockerDeleteImpact" xml:space="preserve"><value>This removes {0} and its writable layer. This cannot be undone.</value></data>
@@ -626,6 +640,55 @@
   <data name="HostKeyFingerprint" xml:space="preserve"><value>Fingerprint</value></data>
   <data name="PreviousHostKeyFingerprint" xml:space="preserve"><value>Previous fingerprint</value></data>
   <data name="SshAuthentication" xml:space="preserve"><value>Authentication</value></data>
+  <data name="SshNetworkSettings" xml:space="preserve"><value>Jump host, proxy and tunnels</value></data>
+  <data name="SshBackToHost" xml:space="preserve"><value>Host details</value></data>
+  <data name="SshJumpHost" xml:space="preserve"><value>Jump host</value></data>
+  <data name="SshNoJump" xml:space="preserve"><value>None</value></data>
+  <data name="SshJumpMissing" xml:space="preserve"><value>Jump host unavailable</value></data>
+  <data name="SshJumpInvalid" xml:space="preserve"><value>Check the jump hosts for loops or more than eight hops.</value></data>
+  <data name="SshProxy" xml:space="preserve"><value>Proxy</value></data>
+  <data name="SshNoProxy" xml:space="preserve"><value>None</value></data>
+  <data name="SshProxyHost" xml:space="preserve"><value>Proxy address</value></data>
+  <data name="SshProxyPort" xml:space="preserve"><value>Proxy port</value></data>
+  <data name="SshProxyUser" xml:space="preserve"><value>Proxy username</value></data>
+  <data name="SshProxyPassword" xml:space="preserve"><value>Proxy password</value></data>
+  <data name="SshProxyInvalid" xml:space="preserve"><value>Check the proxy address, port and username.</value></data>
+  <data name="SshProxyPasswordInvalid" xml:space="preserve"><value>Enter both the proxy username and password or clear both fields.</value></data>
+  <data name="SshSocks5PasswordTooLong" xml:space="preserve"><value>The SOCKS5 password must be 255 bytes or fewer in UTF-8.</value></data>
+  <data name="SshProxyCredentialUnavailable" xml:space="preserve"><value>Check the saved proxy username and password.</value></data>
+  <data name="SshProxyDuplicate" xml:space="preserve"><value>Choose one proxy for the entire route.</value></data>
+  <data name="SshTunnels" xml:space="preserve"><value>SSH tunnels</value></data>
+  <data name="SshAddTunnel" xml:space="preserve"><value>Add tunnel</value></data>
+  <data name="SshTunnelSaveAndStart" xml:space="preserve"><value>Save and start</value></data>
+  <data name="SshTunnelSaveFailed" xml:space="preserve"><value>Could not save the tunnel. Try again.</value></data>
+  <data name="SshTunnelSaveConflict" xml:space="preserve"><value>The host settings changed. Try again.</value></data>
+  <data name="SshTunnelName" xml:space="preserve"><value>Tunnel name (optional)</value></data>
+  <data name="SshTunnelNameInvalid" xml:space="preserve"><value>Use a single line of up to {0} characters for the tunnel name.</value></data>
+  <data name="SshTunnelType" xml:space="preserve"><value>Tunnel type</value></data>
+  <data name="SshTunnelLocal" xml:space="preserve"><value>Local forwarding</value></data>
+  <data name="SshTunnelRemote" xml:space="preserve"><value>Remote forwarding</value></data>
+  <data name="SshTunnelDynamic" xml:space="preserve"><value>Dynamic SOCKS5</value></data>
+  <data name="SshLocalListener" xml:space="preserve"><value>Local listen IP</value></data>
+  <data name="SshRemoteListener" xml:space="preserve"><value>Remote listen IP</value></data>
+  <data name="SshListenPort" xml:space="preserve"><value>Listen port</value></data>
+  <data name="SshRemoteTarget" xml:space="preserve"><value>Remote target</value></data>
+  <data name="SshLocalTarget" xml:space="preserve"><value>Local target</value></data>
+  <data name="SshTargetPort" xml:space="preserve"><value>Target port</value></data>
+  <data name="SshTunnelAuto" xml:space="preserve"><value>Start on connect</value></data>
+  <data name="SshTunnelInvalid" xml:space="preserve"><value>Check the listen IP, target and ports (1–65535).</value></data>
+  <data name="SshTunnelDuplicate" xml:space="preserve"><value>This listener is already configured.</value></data>
+  <data name="SshTunnelStart" xml:space="preserve"><value>Start</value></data>
+  <data name="SshTunnelStop" xml:space="preserve"><value>Stop</value></data>
+  <data name="SshTunnelRunning" xml:space="preserve"><value>Running</value></data>
+  <data name="SshTunnelStopped" xml:space="preserve"><value>Stopped</value></data>
+  <data name="SshTunnelPortBusy" xml:space="preserve"><value>Listen address or port unavailable</value></data>
+  <data name="SshTunnelRejected" xml:space="preserve"><value>Server denied remote forwarding</value></data>
+  <data name="SshTunnelTimeout" xml:space="preserve"><value>Forwarding request timed out</value></data>
+  <data name="SshTunnelFailed" xml:space="preserve"><value>Could not start the tunnel</value></data>
+  <data name="SshTunnelLost" xml:space="preserve"><value>SSH connection closed</value></data>
+  <data name="SshTunnelTargetFailed" xml:space="preserve"><value>A forwarded connection failed</value></data>
+  <data name="SshTunnelsEmpty" xml:space="preserve"><value>No tunnels configured</value></data>
+  <data name="SshTunnelCopyFailed" xml:space="preserve"><value>Could not copy the listen address</value></data>
   <data name="AuthenticationPassword" xml:space="preserve"><value>Password</value></data>
   <data name="AuthenticationPrivateKey" xml:space="preserve"><value>Private key</value></data>
   <data name="CredentialStrategyLabel" xml:space="preserve"><value>Credential strategy</value></data>
@@ -1271,6 +1334,9 @@
   <data name="SerialTxDelayPerByte" xml:space="preserve"><value>Byte delay (ms)</value></data>
   <data name="SerialTxDelayPerLine" xml:space="preserve"><value>Line delay (ms)</value></data>
   <data name="SessionProtocolUnavailable" xml:space="preserve"><value>This connection protocol is not available.</value></data>
+  <data name="LocalShell" xml:space="preserve"><value>Local shell</value></data>
+  <data name="LocalShellRequired" xml:space="preserve"><value>Select an available shell.</value></data>
+  <data name="LocalShellUnavailable" xml:space="preserve"><value>Local shell {0} is unavailable.</value></data>
   <data name="TelnetEnterMode" xml:space="preserve"><value>Enter key</value></data>
   <data name="TelnetRequestBinary" xml:space="preserve"><value>Request binary mode</value></data>
   <data name="TelnetTerminalType" xml:space="preserve"><value>Terminal type</value></data>

@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Data;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -156,7 +157,8 @@ public partial class SettingsView : UserControl
         if (SettingsSummary is not null)
         {
             SettingsSummary.IsVisible = Bounds.Width >= 1120 && !IsAiSelected &&
-                !ReferenceEquals(SettingsPageHost.SelectedSection, AboutSection);
+                !ReferenceEquals(SettingsPageHost.SelectedSection, AboutSection) &&
+                !ReferenceEquals(SettingsPageHost.SelectedSection, McpSection);
         }
     }
 
@@ -179,6 +181,28 @@ public partial class SettingsView : UserControl
         }
 
         DeactivateAiSettings();
+    }
+
+    private async void OnCopyMcp(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control { Tag: string text })
+        {
+            return;
+        }
+
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard ?? throw new InvalidOperationException();
+            await clipboard.SetTextAsync(text);
+        }
+        catch (Exception error)
+        {
+            System.Diagnostics.Trace.TraceWarning("NestDeck.MCP.Clipboard {0}", error.GetType().Name);
+            Toast.Show(this, Strings.Get("HostCopyUnavailable", Strings.Culture), ToastKind.Error);
+            return;
+        }
+
+        Toast.Show(this, Strings.Get("SettingsMcpCopied", Strings.Culture), ToastKind.Success);
     }
 
     private async void OnAddSharedFolder(object? sender, RoutedEventArgs e)
@@ -234,7 +258,7 @@ public partial class SettingsView : UserControl
         object? sender,
         SettingsSectionEventArgs e)
     {
-        if (ReferenceEquals(e.Section, AboutSection))
+        if (ReferenceEquals(e.Section, AboutSection) || ReferenceEquals(e.Section, McpSection))
         {
             return;
         }
@@ -259,7 +283,7 @@ public partial class SettingsView : UserControl
         object? sender,
         SettingsSectionEventArgs e)
     {
-        if (ReferenceEquals(e.Section, AboutSection))
+        if (ReferenceEquals(e.Section, AboutSection) || ReferenceEquals(e.Section, McpSection))
         {
             return;
         }

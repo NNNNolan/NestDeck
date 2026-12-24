@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -7,6 +9,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Data.Sqlite;
 using NestDeck.Core.Hosts;
+using NestDeck.Mcp;
 using NestDeck.Services.Hosts;
 using NestDeck.Services.Sessions;
 using NestDeck.Sftp;
@@ -36,9 +39,11 @@ internal static class AotSmokeTest
         {
             Directory.CreateDirectory(directory);
             VerifyTerminal();
+            VerifyLocalTerminalAsync().GetAwaiter().GetResult();
             var databasePath = Path.Combine(directory, "remote.db");
             using var hosts = HostLibraryService.CreateDefault(databasePath);
             VerifyPersistenceAsync(hosts, directory).GetAwaiter().GetResult();
+            VerifyMcpAsync(databasePath).GetAwaiter().GetResult();
             Program.BuildAvaloniaApp().SetupWithoutStarting();
             VerifyWindow(hosts, databasePath, directory);
             VerifySftp(hosts, databasePath, directory);
@@ -88,6 +93,31 @@ internal static class AotSmokeTest
             "The native terminal did not parse and capture its input.");
     }
 
+    private static async Task VerifyLocalTerminalAsync()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var shell = OperatingSystem.IsWindows() ? "CMD" : "sh";
+        await using var terminal = await LocalTerminalSession.StartAsync(shell, timeout.Token);
+        await terminal.ResizeAsync(96, 30, timeout.Token);
+        // The exact marker appears only in command output, never in the echoed input.
+        var command = OperatingSystem.IsWindows() ? "echo Nest^DeckOK\rexit\r" : "echo Nest'DeckOK'\rexit\r";
+        await terminal.WriteAsync(Encoding.UTF8.GetBytes(command), timeout.Token);
+        var output = new StringBuilder();
+        var buffer = new byte[2048];
+        while (output.Length < 65536)
+        {
+            var count = await terminal.ReadAsync(buffer, timeout.Token);
+            if (count == 0)
+            {
+                break;
+            }
+
+            output.Append(Encoding.UTF8.GetString(buffer, 0, count));
+        }
+
+        Check(output.ToString().Contains("NestDeckOK", StringComparison.Ordinal), "Local terminal did not execute input.");
+    }
+
     private static async Task VerifyPersistenceAsync(HostLibraryService hosts, string directory)
     {
         var ssh = await hosts.CreateAsync(new HostProfile
@@ -97,7 +127,13 @@ internal static class AotSmokeTest
             Username = "smoke",
             Protocol = ConnectionProtocol.Ssh,
             Tags = ["aot"],
-            SshOptions = new SshOptions { DefaultEntry = SshDefaultEntry.Sftp, SftpStartupPath = "/tmp" }
+            SshOptions = new SshOptions
+            {
+                DefaultEntry = SshDefaultEntry.Sftp,
+                SftpStartupPath = "/tmp",
+                Proxy = new SshProxyOptions(SshProxyKind.Socks5, "127.0.0.1", 1080),
+                Tunnels = [new(SshTunnelKind.Local, "127.0.0.1", 8080, "localhost", 80, Name: "App")]
+            }
         });
         var rdp = await hosts.CreateAsync(new HostProfile
         {
@@ -109,7 +145,9 @@ internal static class AotSmokeTest
         });
         var restoredSsh = await hosts.GetAsync(ssh.Id);
         var restoredRdp = await hosts.GetAsync(rdp.Id);
-        Check(restoredSsh is not null && restoredSsh.SshOptions == ssh.SshOptions && restoredSsh.Tags.SequenceEqual(ssh.Tags),
+        Check(restoredSsh is not null && restoredSsh.Tags.SequenceEqual(ssh.Tags) &&
+            restoredSsh.SshOptions.Tunnels.SequenceEqual(ssh.SshOptions.Tunnels) &&
+            restoredSsh.SshOptions == ssh.SshOptions with { Tunnels = restoredSsh.SshOptions.Tunnels },
             "SSH host options and tags did not round trip.");
         Check(restoredRdp?.RdpOptions == rdp.RdpOptions, "RDP host options did not round trip.");
 
@@ -124,6 +162,34 @@ internal static class AotSmokeTest
         var themes = OhMyPoshThemeStore.CreateDefault(Path.Combine(directory, "themes"));
         Check(themes.TryLoad("simple") is not null && themes.TryLoad("powerline") is not null,
             "The embedded terminal themes did not load.");
+    }
+
+    private static async Task VerifyMcpAsync(string databasePath)
+    {
+        await using var server = new McpHttpServer(new McpTools(databasePath, _ => Task.FromResult(Array.Empty<McpTab>())));
+        await server.ToggleAsync(0);
+        using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        http.DefaultRequestHeaders.Accept.ParseAdd("application/json, text/event-stream");
+        var hello = await SendAsync("""
+            {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}
+            """);
+        Check(hello.GetProperty("serverInfo").GetProperty("name").GetString() == "NestDeck", "Unexpected MCP server.");
+        http.DefaultRequestHeaders.Add("MCP-Protocol-Version", "2025-11-25");
+        var result = await SendAsync("""
+            {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_hosts","arguments":{}}}
+            """);
+        Check(result.GetProperty("structuredContent").GetProperty("total").GetInt32() == 2, "MCP host inventory failed.");
+
+        async Task<JsonElement> SendAsync(string request)
+        {
+            using var body = new StringContent(request, Encoding.UTF8, "application/json");
+            using var response = await http.PostAsync(server.Endpoint, body, timeout.Token);
+            response.EnsureSuccessStatusCode();
+            var text = await response.Content.ReadAsStringAsync(timeout.Token);
+            var data = text.Split('\n').FirstOrDefault(line => line.StartsWith("data:", StringComparison.Ordinal));
+            return JsonElement.Parse(data is null ? text : data[5..]).GetProperty("result");
+        }
     }
 
     private static void VerifyWindow(HostLibraryService hosts, string databasePath, string directory)

@@ -5,7 +5,9 @@ using NestDeck.Core.Files;
 using NestDeck.Core.Hosts;
 using NestDeck.Core.Security;
 using NestDeck.Data.Connections;
+using NestDeck.Data.Hosts;
 using NestDeck.Security;
+using NestDeck.Services.Hosts;
 using NestDeck.Sftp;
 using NestDeck.Ssh;
 using NestDeck.Ssh.OhMyPosh;
@@ -21,6 +23,7 @@ public sealed class SshConnectionFactory :
 {
     private readonly ISecretProvider _storedSecrets;
     private readonly IHostKeyTrustRepository _trustRepository;
+    private readonly IHostStore? _hosts;
     private readonly SshConnectHandler _connectHandler;
     private readonly SftpConnectHandler _sftpConnectHandler;
     private readonly ConcurrentDictionary<NetworkEndpoint, SemaphoreSlim> _endpointLocks = new();
@@ -29,13 +32,15 @@ public sealed class SshConnectionFactory :
 
     public SshConnectionFactory(
         ISecretProvider storedSecrets,
-        IHostKeyTrustRepository trustRepository)
+        IHostKeyTrustRepository trustRepository,
+        IHostStore? hosts = null)
         : this(
             storedSecrets,
             trustRepository,
             ConnectWithSshConnectorAsync,
             ownsDependencies: false,
-            sftpConnectHandler: ConnectWithSftpConnectorAsync)
+            sftpConnectHandler: ConnectWithSftpConnectorAsync,
+            hosts: hosts)
     {
     }
 
@@ -44,20 +49,22 @@ public sealed class SshConnectionFactory :
         IHostKeyTrustRepository trustRepository,
         SshConnectHandler connectHandler,
         bool ownsDependencies = false,
-        SftpConnectHandler? sftpConnectHandler = null)
+        SftpConnectHandler? sftpConnectHandler = null,
+        IHostStore? hosts = null)
     {
         _storedSecrets = storedSecrets ?? throw new ArgumentNullException(nameof(storedSecrets));
         _trustRepository = trustRepository ?? throw new ArgumentNullException(nameof(trustRepository));
         _connectHandler = connectHandler ?? throw new ArgumentNullException(nameof(connectHandler));
         _sftpConnectHandler = sftpConnectHandler ?? ConnectWithSftpConnectorAsync;
         _ownsDependencies = ownsDependencies;
+        _hosts = hosts;
     }
 
     public static SshConnectionFactory CreateDefault(string? databasePath = null)
     {
-        var repository = databasePath is null
-            ? SqliteHostKeyTrustRepository.CreateDefault()
-            : new SqliteHostKeyTrustRepository(databasePath);
+        databasePath ??= SqliteHostStore.GetDefaultDatabasePath();
+        var repository = new SqliteHostKeyTrustRepository(databasePath);
+        var hosts = new SqliteHostStore(databasePath);
         try
         {
             var secretStore = SystemSecretStore.CreateDefault();
@@ -66,10 +73,12 @@ public sealed class SshConnectionFactory :
                 repository,
                 ConnectWithSshConnectorAsync,
                 ownsDependencies: true,
-                sftpConnectHandler: ConnectWithSftpConnectorAsync);
+                sftpConnectHandler: ConnectWithSftpConnectorAsync,
+                hosts: hosts);
         }
         catch
         {
+            hosts.Dispose();
             repository.Dispose();
             throw;
         }
@@ -101,13 +110,8 @@ public sealed class SshConnectionFactory :
                 interaction,
                 scopedSecrets,
                 cancellationToken).ConfigureAwait(false);
-            var endpointLock = _endpointLocks.GetOrAdd(
-                spec.Endpoint,
-                static _ => new SemaphoreSlim(1, 1));
-            await endpointLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
+            return await ConnectRouteAsync(spec, async trust =>
             {
-                var trust = new HostKeyTrustService(_trustRepository);
                 var connection = await _connectHandler(
                         spec,
                         scopedSecrets,
@@ -122,11 +126,7 @@ public sealed class SshConnectionFactory :
                     scopedSecrets,
                     trust,
                     spec.Endpoint);
-            }
-            finally
-            {
-                endpointLock.Release();
-            }
+            }, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -159,28 +159,12 @@ public sealed class SshConnectionFactory :
                 interaction,
                 scopedSecrets,
                 cancellationToken).ConfigureAwait(false);
-            var endpointLock = _endpointLocks.GetOrAdd(
-                spec.Endpoint,
-                static _ => new SemaphoreSlim(1, 1));
-            await endpointLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-            ISftpDirectorySession session;
-            try
-            {
-                var trust = new HostKeyTrustService(_trustRepository);
-                session = await _sftpConnectHandler(
-                        spec,
-                        scopedSecrets,
-                        trust,
-                        interaction,
-                        cancellationToken)
-                    .ConfigureAwait(false)
-                    ?? throw new InvalidOperationException(
-                        "The SFTP connection factory returned no session.");
-            }
-            finally
-            {
-                endpointLock.Release();
-            }
+            var session = await ConnectRouteAsync(
+                    spec,
+                    trust => _sftpConnectHandler(spec, scopedSecrets, trust, interaction, cancellationToken),
+                    cancellationToken)
+                .ConfigureAwait(false)
+                ?? throw new InvalidOperationException("The SFTP connection factory returned no session.");
 
             if (cancellationToken.IsCancellationRequested)
             {
@@ -208,6 +192,7 @@ public sealed class SshConnectionFactory :
 
         try
         {
+            (_hosts as IDisposable)?.Dispose();
             if (_trustRepository is IDisposable repository)
             {
                 repository.Dispose();
@@ -222,7 +207,95 @@ public sealed class SshConnectionFactory :
         }
     }
 
+    private async ValueTask<T> ConnectRouteAsync<T>(
+        SshConnectionSpec spec,
+        Func<HostKeyTrustService, ValueTask<T>> connect,
+        CancellationToken cancellationToken)
+    {
+        // Each handshake snapshots trust for every hop. Lock in a global order even for reversed routes.
+        var endpoints = spec.JumpHosts.Append(spec)
+            .Select(static hop => hop.Endpoint)
+            .Distinct()
+            .OrderBy(static endpoint => endpoint.Host, StringComparer.Ordinal)
+            .ThenBy(static endpoint => endpoint.Port);
+        var held = new Stack<SemaphoreSlim>(spec.JumpHosts.Count + 1);
+        try
+        {
+            foreach (var endpoint in endpoints)
+            {
+                var gate = _endpointLocks.GetOrAdd(endpoint, static _ => new SemaphoreSlim(1, 1));
+                await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                held.Push(gate);
+            }
+
+            return await connect(new HostKeyTrustService(_trustRepository)).ConfigureAwait(false);
+        }
+        finally
+        {
+            while (held.TryPop(out var gate))
+            {
+                gate.Release();
+            }
+        }
+    }
+
     private async ValueTask<SshConnectionSpec> CreateSpecAsync(
+        HostProfile host,
+        ISshConnectionInteraction interaction,
+        ScopedSecretProvider scopedSecrets,
+        CancellationToken cancellationToken)
+    {
+        SshRoute route;
+        SshProxyOptions? proxy;
+        try
+        {
+            route = await SshRoute.ResolveAsync(host, _hosts, cancellationToken).ConfigureAwait(false);
+            proxy = route.ProxyOwner?.SshOptions.Proxy?.Normalize();
+        }
+        catch (Exception error) when (error is HostValidationException or ArgumentException)
+        {
+            throw new HostConnectionException(
+                HostConnectionError.Configuration,
+                "The SSH jump host or proxy configuration is invalid.", error);
+        }
+
+        var proxyPassword = proxy is { Username.Length: > 0 }
+            ? await ResolveProxyPasswordAsync(route.ProxyOwner!, scopedSecrets, cancellationToken).ConfigureAwait(false)
+            : (SecretReference?)null;
+
+        var jumps = new List<SshConnectionSpec>(route.JumpHosts.Count);
+        foreach (var jump in route.JumpHosts)
+        {
+            jumps.Add(await CreateHostSpecAsync(jump, interaction, scopedSecrets, cancellationToken)
+                .ConfigureAwait(false));
+        }
+
+        var target = await CreateHostSpecAsync(host, interaction, scopedSecrets, cancellationToken)
+            .ConfigureAwait(false);
+        return target with { JumpHosts = jumps, Proxy = proxy, ProxyPassword = proxyPassword };
+    }
+
+    private async ValueTask<SecretReference> ResolveProxyPasswordAsync(
+        HostProfile owner, ScopedSecretProvider scopedSecrets, CancellationToken cancellationToken)
+    {
+        if (!HostSecretReferences.TryGetSshProxy(owner.Id, owner.SshOptions.ProxyCredentialReference, out var reference))
+        {
+            throw new HostConnectionException(HostConnectionError.ProxyCredentials, "The proxy password is missing.");
+        }
+
+        try
+        {
+            var secret = await _storedSecrets.ResolveAsync(reference, cancellationToken).ConfigureAwait(false)
+                ?? throw new HostConnectionException(HostConnectionError.ProxyCredentials, "The proxy password is unavailable.");
+            return scopedSecrets.Add(secret);
+        }
+        catch (SecretStoreException error)
+        {
+            throw new HostConnectionException(HostConnectionError.ProxyCredentials, "Cannot read the proxy password.", error);
+        }
+    }
+
+    private async ValueTask<SshConnectionSpec> CreateHostSpecAsync(
         HostProfile host,
         ISshConnectionInteraction interaction,
         ScopedSecretProvider scopedSecrets,
@@ -502,6 +575,7 @@ public sealed class SshConnectionFactory :
         CancellationToken cancellationToken);
 
     private sealed class ScopedSessionConnection :
+        ISshTunnelSession,
         ISshDockerCommandSession,
         ISshDockerTerminalSession,
         ISshShellCommandSession,
@@ -561,6 +635,15 @@ public sealed class SshConnectionFactory :
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             return _connection.OpenTerminalAsync(size, cancellationToken);
+        }
+
+        public ValueTask<IAsyncDisposable> OpenTunnelAsync(
+            SshTunnel rule, Action? onForwardError, CancellationToken cancellationToken)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            return _connection is ISshTunnelSession tunnels
+                ? tunnels.OpenTunnelAsync(rule, onForwardError, cancellationToken)
+                : throw new NotSupportedException("The SSH connection does not support port forwarding.");
         }
 
         public ValueTask<ISftpDirectorySession> OpenSftpAsync(

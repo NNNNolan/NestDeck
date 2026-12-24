@@ -42,7 +42,8 @@ public sealed partial class SshFileDockViewModel : LocalizedObservableObject, IA
         ISshConnectionInteraction? transferInteraction = null,
         LocalUploadBatchPlanner? uploadPlanner = null,
         SftpFileOperations? fileOperations = null,
-        RemoteFileBatchPlanner? remotePlanner = null)
+        RemoteFileBatchPlanner? remotePlanner = null,
+        Func<Guid, CancellationToken, Task<HostProfile?>>? reloadHost = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         ArgumentNullException.ThrowIfNull(factory);
@@ -61,7 +62,8 @@ public sealed partial class SshFileDockViewModel : LocalizedObservableObject, IA
         Pane = new SftpPaneViewModel(
             factory,
             ReportLocalizedPaneNotice,
-            fileOperations);
+            fileOperations,
+            reloadHost);
         Root = new SshDirectoryNodeViewModel("/", "/", isRoot: true);
         Roots.Add(Root);
         Pane.PropertyChanged += OnPanePropertyChanged;
@@ -78,7 +80,7 @@ public sealed partial class SshFileDockViewModel : LocalizedObservableObject, IA
 
     public string FileListCaption => string.IsNullOrWhiteSpace(Pane.CurrentPath)
         ? SftpText.FileList
-        : $"{_host.Name} {Pane.CurrentPath}";
+        : $"{Pane.Host?.Name ?? _host.Name} {Pane.CurrentPath}";
 
     public bool ShowTree => Pane.Host is not null;
 
@@ -485,7 +487,7 @@ public sealed partial class SshFileDockViewModel : LocalizedObservableObject, IA
 
     internal DownloadSelection? CaptureDownloadSelection()
     {
-        if (Volatile.Read(ref _disposed) != 0 || !CanDownload)
+        if (Volatile.Read(ref _disposed) != 0 || !CanDownload || Pane.Host is not { } host)
         {
             return null;
         }
@@ -500,7 +502,7 @@ public sealed partial class SshFileDockViewModel : LocalizedObservableObject, IA
         return files.Length == 0
             ? null
             : new DownloadSelection(
-                _host,
+                host,
                 Pane.RemoteGeneration,
                 Pane.NavigationRevision,
                 sourceDirectory,

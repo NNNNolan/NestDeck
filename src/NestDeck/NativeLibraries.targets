@@ -1,6 +1,8 @@
 <Project>
   <PropertyGroup Condition="'$(EmbedNativeLibraries)' == 'true'">
     <DefineConstants>$(DefineConstants);NESTDECK_EMBEDDED_NATIVE_LIBRARIES</DefineConstants>
+    <!-- A single Windows executable uses the system ConPTY without an OpenConsole sidecar. -->
+    <PortaPtyStageConPtyHost>false</PortaPtyStageConPtyHost>
   </PropertyGroup>
 
   <Target Name="EmbedNestDeckNativeLibraries"
@@ -14,6 +16,7 @@
                           Condition="'%(NativeCopyLocalItems.CopyToPublishDirectory)' != 'false' and
                                      $([System.Text.RegularExpressions.Regex]::IsMatch('%(NativeCopyLocalItems.Filename)%(NativeCopyLocalItems.Extension)', '(?i)\.(dll|dylib|so(\.\d+)*)$')) and
                                      '%(NativeCopyLocalItems.Filename)' != 'apphost' and
+                                     '%(NativeCopyLocalItems.Filename)' != 'conpty' and
                                      '%(NativeCopyLocalItems.Filename)' != 'singlefilehost'" />
     </ItemGroup>
     <Error Condition="'@(_NestDeckNativeAsset)' == ''"

@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const net = require('net');
 const { constants: fsConstants, readFileSync } = require('fs');
 
 const modulePath = process.env.REMOTE_SSH2_MODULE;
@@ -68,6 +69,10 @@ const dockerInspectFormat = '{"Id":{{json .Id}},"User":{{json .Config.User}},"Re
 const dockerWebInspectCommand = `LC_ALL=C docker inspect --type container --format '${dockerInspectFormat}' ${dockerWebContainerId}`;
 const dockerWebLogsCommand = `LC_ALL=C docker logs --timestamps --tail 200 ${dockerWebContainerId}`;
 const dockerLifecycleCommand = /^LC_ALL=C docker (start|stop|restart|rm) ([0-9a-f]{64})$/;
+const dockerProbeCommand = 'LC_ALL=C docker ps --quiet > /dev/null && LC_ALL=C docker --version';
+const podmanProbeCommand = 'LC_ALL=C podman ps --quiet > /dev/null && LC_ALL=C podman --version';
+const podmanInspectCommand = dockerWebInspectCommand.replace('docker', 'podman')
+  .replace('json .Id', 'json .ID').replace('index $mount "Name"', '$mount.Name');
 const dockerContainers = new Map([
   [
     dockerWebContainerId,
@@ -360,6 +365,33 @@ async function dockerLifecycleResult(command) {
 }
 
 async function normalExecResult(command) {
+  if (command === dockerProbeCommand) {
+    return execMode === 'podman'
+      ? { stdout: '', stderr: 'permission denied on docker.sock', exitStatus: 1 }
+      : { stdout: 'Docker version 28.0.0', stderr: '', exitStatus: 0 };
+  }
+  if (command === podmanProbeCommand) {
+    return { stdout: 'podman version 5.5.0', stderr: '', exitStatus: 0 };
+  }
+  if (execMode === 'podman' && command.startsWith('LC_ALL=C docker ')) {
+    return null;
+  }
+  if (command.startsWith('LC_ALL=C podman ')) {
+    if (execMode !== 'podman') {
+      return null;
+    }
+    if (command === "LC_ALL=C podman stats --no-stream --no-trunc --format '{{.ID}}|{{.CPUPerc}}|{{.MemUsageBytes}}'") {
+      return { stdout: dockerWebContainerId + '|2.5%|64MiB / 1GiB', stderr: '', exitStatus: 0 };
+    }
+    if (command === "LC_ALL=C podman network ls --format '{{.Name}}|{{.Driver}}|{{.ID}}'") {
+      return { stdout: 'podman|bridge|a71d50', stderr: '', exitStatus: 0 };
+    }
+    if (command.startsWith('LC_ALL=C podman inspect ') && command !== podmanInspectCommand) {
+      return null;
+    }
+    command = command === podmanInspectCommand ? dockerWebInspectCommand : command.replace('podman', 'docker');
+  }
+
   if (command === syntheticShellCommand) {
     return {
       stdout: 'synthetic stdout\n',
@@ -401,6 +433,11 @@ async function waitForDockerActionGate() {
 function attachExec(session, state) {
   session.on('exec', async (accept, reject, info) => {
     const command = typeof info?.command === 'string' ? info.command.trim() : '';
+    if (execMode === 'podman' && state.hasPty &&
+        command === 'LC_ALL=C podman exec -i -t ' + dockerWebContainerId + ' /bin/sh') {
+      session.emit('shell', accept);
+      return;
+    }
     const completionShell =
       completionShellMode === 'accept' || completionShellMode === 'reject-enhanced';
     const rejectEnhancedCompletionShell = completionShellMode === 'reject-enhanced';
@@ -1072,6 +1109,62 @@ function attachSftpServer(sftp) {
   }
 }
 
+function relay(channel, socket) {
+  channel.on('error', () => socket.destroy());
+  channel.on('close', () => socket.destroy());
+  socket.on('error', () => channel.destroy());
+  socket.on('close', () => channel.destroy());
+  channel.pipe(socket).pipe(channel);
+}
+
+function attachLoopbackForwarding(client) {
+  // Only the fixture's own SSH port is reachable through the test jump hosts.
+  client.on('tcpip', (accept, reject, info) => {
+    if (!['jump.test', 'target.test'].includes(info.destIP) || info.destPort !== listeningPort) {
+      return reject();
+    }
+
+    const socket = net.connect(listeningPort, '127.0.0.1');
+    socket.once('error', reject);
+    socket.once('connect', () => {
+      socket.removeListener('error', reject);
+      relay(accept(), socket);
+    });
+  });
+
+  const remote = new Map();
+  client.on('close', () => {
+    for (const listener of remote.values()) {
+      listener.close();
+    }
+  });
+  client.on('request', (accept, reject, name, info) => {
+    if (name === 'cancel-tcpip-forward' && remote.has(info.bindPort)) {
+      remote.get(info.bindPort).close();
+      remote.delete(info.bindPort);
+      return accept?.();
+    }
+    if (name !== 'tcpip-forward' || info.bindAddr !== '127.0.0.1' || info.bindPort < 1024) {
+      return reject?.();
+    }
+
+    const listener = net.createServer(socket => {
+      client.forwardOut(info.bindAddr, info.bindPort, socket.remoteAddress, socket.remotePort, (error, channel) => {
+        if (error) {
+          socket.destroy();
+        } else {
+          relay(channel, socket);
+        }
+      });
+    });
+    listener.once('error', () => reject?.());
+    listener.listen(info.bindPort, info.bindAddr, () => {
+      remote.set(info.bindPort, listener);
+      accept?.();
+    });
+  });
+}
+
 function createSessionServer() {
   return new Server(
     {
@@ -1142,6 +1235,7 @@ function createSessionServer() {
             : ['password', 'publickey']);
       });
       client.on('ready', () => {
+        attachLoopbackForwarding(client);
         client.on('session', (accept) => attachSession(accept()));
       });
     });
@@ -1283,7 +1377,7 @@ async function handleControlLine(line) {
   }
 
   if (command.command === 'exec-mode') {
-    if (!['normal', 'large', 'large-stderr', 'hang'].includes(command.mode)) {
+    if (!['normal', 'podman', 'large', 'large-stderr', 'hang'].includes(command.mode)) {
       writeResponse({ type: 'error' });
       return;
     }

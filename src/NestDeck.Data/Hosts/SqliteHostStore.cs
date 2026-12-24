@@ -11,7 +11,7 @@ namespace NestDeck.Data.Hosts;
 
 public sealed partial class SqliteHostStore : IHostStore, IDisposable
 {
-    private const int SchemaVersion = 13;
+    private const int SchemaVersion = 14;
     private const string HostGroupPathCollation = "RemoteHostGroupPathOrdinalIgnoreCase";
     private static readonly JsonSerializerOptions HostOptionsJson = new()
     {
@@ -20,6 +20,8 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
         {
             new JsonStringEnumConverter<SshAuthenticationMethod>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
             new JsonStringEnumConverter<SshDefaultEntry>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+            new JsonStringEnumConverter<SshProxyKind>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+            new JsonStringEnumConverter<SshTunnelKind>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
             new JsonStringEnumConverter<RdpGatewayMode>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
             new JsonStringEnumConverter<TelnetEnterMode>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
             new JsonStringEnumConverter<TelnetLocalEcho>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
@@ -159,66 +161,78 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
         return saved;
     }
 
-    public async Task<HostProfile> SaveWithLoginSecretAsync(
+    public Task<HostProfile> SaveWithLoginSecretAsync(
         HostProfile host,
         Func<SecretReference, CancellationToken, ValueTask> writeLoginSecret,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(writeLoginSecret);
-        if (host.CredentialStrategy != CredentialStrategy.StoredReference)
+        return SaveWithSecretsAsync(host, writeLoginSecret, null, cancellationToken);
+    }
+
+    public async Task<HostProfile> SaveWithSecretsAsync(
+        HostProfile host,
+        Func<SecretReference, CancellationToken, ValueTask>? writeLoginSecret,
+        Func<SecretReference, CancellationToken, ValueTask>? writeProxySecret,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        if (writeLoginSecret is not null && host.CredentialStrategy != CredentialStrategy.StoredReference)
         {
             throw new HostValidationException(
                 [new HostValidationError("credentialStrategy", "stored-reference-required")]);
         }
 
         var normalized = HostProfileRules.NormalizeOrThrow(host);
-        if (!HostSecretReferences.TryGetLogin(normalized, out var loginReference))
+        var writes = new Dictionary<SecretReference, Func<SecretReference, CancellationToken, ValueTask>>();
+        if (writeLoginSecret is not null)
         {
-            throw new HostValidationException(
-                [new HostValidationError("credentialReference", "invalid-login-reference")]);
+            if (!HostSecretReferences.TryGetLogin(normalized, out var login))
+            {
+                throw new HostValidationException([new("credentialReference", "invalid-login-reference")]);
+            }
+
+            writes.Add(login, writeLoginSecret);
+        }
+
+        if (writeProxySecret is not null)
+        {
+            if (!HostSecretReferences.TryGetSshProxy(normalized.Id, normalized.SshOptions.ProxyCredentialReference, out var proxy))
+            {
+                throw new HostValidationException([new("sshProxyPassword", "invalid")]);
+            }
+
+            writes.Add(proxy, writeProxySecret);
+        }
+
+        if (writes.Count == 0)
+        {
+            throw new ArgumentException("At least one credential writer is required.");
         }
 
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
-        await ReserveLoginSecretAsync(
-            normalized.Id,
-            loginReference,
-            cancellationToken).ConfigureAwait(false);
+        await ReserveSecretsAsync(normalized.Id, writes.Keys, cancellationToken).ConfigureAwait(false);
 
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         using var transaction = connection.BeginTransaction(deferred: false);
-        if (!await IsPendingSecretCleanupAsync(
-                connection,
-                transaction,
-                loginReference,
-                cancellationToken).ConfigureAwait(false))
+        foreach (var reference in writes.Keys)
         {
-            throw new HostSecretReservationLostException(normalized.Id);
+            if (!await IsPendingSecretCleanupAsync(connection, transaction, reference, cancellationToken).ConfigureAwait(false))
+            {
+                throw new HostSecretReservationLostException(normalized.Id);
+            }
         }
 
-        if (await IsActiveSecretReferenceAsync(
-                connection,
-                transaction,
-                loginReference,
-                cancellationToken).ConfigureAwait(false))
+        await EnsureSecretsInactiveAsync(connection, transaction, writes.Keys, cancellationToken).ConfigureAwait(false);
+        await EnsureRevisionAvailableForSecretCommitAsync(connection, transaction, normalized, cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var (reference, write) in writes)
         {
-            throw new HostValidationException(
-                [new HostValidationError("credentialReference", "active-reference")]);
+            await write(reference, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
         }
 
-        await EnsureRevisionAvailableForSecretCommitAsync(
-            connection,
-            transaction,
-            normalized,
-            cancellationToken).ConfigureAwait(false);
-        await writeLoginSecret(loginReference, cancellationToken).ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
-
-        var saved = await SaveCoreAsync(
-            connection,
-            transaction,
-            normalized,
-            cancellationToken).ConfigureAwait(false);
+        var saved = await SaveCoreAsync(connection, transaction, normalized, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         transaction.Commit();
         return saved;
@@ -421,7 +435,7 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                         Address TEXT NOT NULL,
                         Port INTEGER NOT NULL CHECK (Port BETWEEN 1 AND 65535),
                         Username TEXT NOT NULL,
-                        Protocol INTEGER NOT NULL CHECK (Protocol IN (1, 2, 3, 4, 5)),
+                        Protocol INTEGER NOT NULL CHECK (Protocol IN (1, 2, 3, 4, 5, 6)),
                         GroupPath TEXT NOT NULL,
                         Tags TEXT NOT NULL,
                         Notes TEXT NOT NULL,
@@ -510,7 +524,7 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                     CREATE TABLE EventLog (
                         Id INTEGER PRIMARY KEY AUTOINCREMENT,
                         OccurredUtcTicks INTEGER NOT NULL,
-                        Protocol INTEGER NOT NULL CHECK (Protocol IN (1, 2, 3, 4, 5, 6)),
+                        Protocol INTEGER NOT NULL CHECK (Protocol IN (1, 2, 3, 4, 5, 6, 7)),
                         Category INTEGER NOT NULL CHECK (Category IN (1, 2, 3, 4, 5, 6)),
                         Stage INTEGER NOT NULL CHECK (Stage IN (1, 2, 3, 4, 5)),
                         FailureReason INTEGER NULL
@@ -538,7 +552,7 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                         ConversationId TEXT NOT NULL PRIMARY KEY,
                         SessionId TEXT NULL,
                         HostId TEXT NULL,
-                        Protocol INTEGER NULL CHECK (Protocol IS NULL OR Protocol IN (1, 2, 3, 4, 5)),
+                        Protocol INTEGER NULL CHECK (Protocol IS NULL OR Protocol IN (1, 2, 3, 4, 5, 6)),
                         Title TEXT NOT NULL,
                         LastActivityUtcTicks INTEGER NOT NULL,
                         IsDeleted INTEGER NOT NULL DEFAULT 0 CHECK (IsDeleted IN (0, 1))
@@ -657,13 +671,25 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                 using var migrationCommand = connection.CreateCommand();
                 migrationCommand.Transaction = transaction;
                 migrationCommand.CommandText = """
+                    ALTER TABLE HostProfiles ADD COLUMN TelnetOptions TEXT NOT NULL DEFAULT '{}';
+                    ALTER TABLE HostProfiles ADD COLUMN SerialOptions TEXT NOT NULL DEFAULT '{}';
+                    ALTER TABLE HostProfiles ADD COLUMN VncOptions TEXT NOT NULL DEFAULT '{}';
+                    """;
+                await migrationCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            if (version is > 0 and < 14)
+            {
+                using var migrationCommand = connection.CreateCommand();
+                migrationCommand.Transaction = transaction;
+                migrationCommand.CommandText = """
                     CREATE TABLE HostProfiles_Next (
                         Id TEXT NOT NULL PRIMARY KEY,
                         Name TEXT NOT NULL,
                         Address TEXT NOT NULL,
                         Port INTEGER NOT NULL CHECK (Port BETWEEN 1 AND 65535),
                         Username TEXT NOT NULL,
-                        Protocol INTEGER NOT NULL CHECK (Protocol IN (1, 2, 3, 4, 5)),
+                        Protocol INTEGER NOT NULL CHECK (Protocol IN (1, 2, 3, 4, 5, 6)),
                         GroupPath TEXT NOT NULL,
                         Tags TEXT NOT NULL,
                         Notes TEXT NOT NULL,
@@ -687,7 +713,7 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                         CredentialStrategy, SshOptions, RdpOptions, TelnetOptions, SerialOptions, VncOptions)
                     SELECT Id, Name, Address, Port, Username, Protocol, GroupPath, Tags,
                            Notes, IsPinned, LastConnectedUtc, Revision, CredentialReference, PrivateKeyReference,
-                           CredentialStrategy, SshOptions, RdpOptions, '{}', '{}', '{}'
+                           CredentialStrategy, SshOptions, RdpOptions, TelnetOptions, SerialOptions, VncOptions
                     FROM HostProfiles;
 
                     DROP TABLE HostProfiles;
@@ -696,7 +722,7 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                 await migrationCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            if (version is >= 5 and < 13 &&
+            if (version is >= 5 and < 14 &&
                 await TableExistsAsync(
                         connection,
                         transaction,
@@ -710,7 +736,7 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                     CREATE TABLE EventLog_Next (
                         Id INTEGER PRIMARY KEY AUTOINCREMENT,
                         OccurredUtcTicks INTEGER NOT NULL,
-                        Protocol INTEGER NOT NULL CHECK (Protocol IN (1, 2, 3, 4, 5, 6)),
+                        Protocol INTEGER NOT NULL CHECK (Protocol IN (1, 2, 3, 4, 5, 6, 7)),
                         Category INTEGER NOT NULL CHECK (Category IN (1, 2, 3, 4, 5, 6)),
                         Stage INTEGER NOT NULL CHECK (Stage IN (1, 2, 3, 4, 5)),
                         FailureReason INTEGER NULL
@@ -739,7 +765,7 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                 await migrationCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            if (version is >= 6 and < 13 &&
+            if (version is >= 6 and < 14 &&
                 await TableExistsAsync(
                         connection,
                         transaction,
@@ -755,7 +781,7 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                         SessionId TEXT NULL,
                         HostId TEXT NULL,
                         Protocol INTEGER NULL
-                            CHECK (Protocol IS NULL OR Protocol IN (1, 2, 3, 4, 5)),
+                            CHECK (Protocol IS NULL OR Protocol IN (1, 2, 3, 4, 5, 6)),
                         Title TEXT NOT NULL,
                         LastActivityUtcTicks INTEGER NOT NULL,
                         IsDeleted INTEGER NOT NULL DEFAULT 0 CHECK (IsDeleted IN (0, 1))
@@ -845,25 +871,20 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
             is not null;
     }
 
-    private async Task ReserveLoginSecretAsync(
+    private async Task ReserveSecretsAsync(
         Guid hostId,
-        SecretReference loginReference,
+        IReadOnlyCollection<SecretReference> references,
         CancellationToken cancellationToken)
     {
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         using var transaction = connection.BeginTransaction(deferred: false);
-        if (await IsActiveSecretReferenceAsync(
-                connection,
-                transaction,
-                loginReference,
-                cancellationToken).ConfigureAwait(false))
+        await EnsureSecretsInactiveAsync(connection, transaction, references, cancellationToken).ConfigureAwait(false);
+        foreach (var reference in references)
         {
-            throw new HostValidationException(
-                [new HostValidationError("credentialReference", "active-reference")]);
+            await AddPendingSecretReservationAsync(connection, transaction, hostId, reference, cancellationToken)
+                .ConfigureAwait(false);
         }
 
-        await AddPendingSecretReservationAsync(connection, transaction, hostId, loginReference, cancellationToken)
-            .ConfigureAwait(false);
         transaction.Commit();
     }
 
@@ -917,17 +938,17 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
         return await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not null;
     }
 
-    private static async Task<bool> IsActiveSecretReferenceAsync(
+    private static async Task EnsureSecretsInactiveAsync(
         SqliteConnection connection,
         SqliteTransaction transaction,
-        SecretReference reference,
+        IReadOnlyCollection<SecretReference> references,
         CancellationToken cancellationToken)
     {
-        var activeReferences = await ReadAllHostSecretReferencesAsync(
-            connection,
-            transaction,
-            cancellationToken).ConfigureAwait(false);
-        return activeReferences.Contains(reference);
+        var active = await ReadAllHostSecretReferencesAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
+        if (active.Overlaps(references))
+        {
+            throw new HostValidationException([new("credentialReference", "active-reference")]);
+        }
     }
 
     private static async Task EnsureRevisionAvailableForSecretCommitAsync(
@@ -1081,6 +1102,7 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
             host.Protocol,
             host.CredentialReference,
             host.SshOptions?.PrivateKeyPassphraseReference,
+            host.SshOptions?.ProxyCredentialReference,
             host.RdpOptions?.GatewayCredentialReference);
     }
 
@@ -1089,6 +1111,7 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
         ConnectionProtocol protocol,
         string? credentialReference,
         string? privateKeyPassphraseReference,
+        string? proxyCredentialReference,
         string? gatewayCredentialReference)
     {
         var references = new HashSet<SecretReference>();
@@ -1105,6 +1128,11 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                     out var passphrase))
             {
                 references.Add(passphrase);
+            }
+
+            if (HostSecretReferences.TryGetSshProxy(hostId, proxyCredentialReference, out var proxy))
+            {
+                references.Add(proxy);
             }
         }
         else if (protocol == ConnectionProtocol.Rdp &&
@@ -1131,23 +1159,14 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
 
     private static void AddReferencedHostSecrets(
         HashSet<SecretReference> references,
-        string? credentialReference,
-        string? privateKeyPassphraseReference,
-        string? gatewayCredentialReference)
+        params ReadOnlySpan<string?> values)
     {
-        if (HostSecretReferences.IsHostSecretReference(credentialReference))
+        foreach (var value in values)
         {
-            references.Add(new SecretReference(credentialReference!));
-        }
-
-        if (HostSecretReferences.IsHostSecretReference(privateKeyPassphraseReference))
-        {
-            references.Add(new SecretReference(privateKeyPassphraseReference!));
-        }
-
-        if (HostSecretReferences.IsHostSecretReference(gatewayCredentialReference))
-        {
-            references.Add(new SecretReference(gatewayCredentialReference!));
+            if (HostSecretReferences.IsHostSecretReference(value))
+            {
+                references.Add(new SecretReference(value!));
+            }
         }
     }
 
@@ -1180,6 +1199,7 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
             (ConnectionProtocol)reader.GetInt32(reader.GetOrdinal("Protocol")),
             reader.IsDBNull(credentialOrdinal) ? null : reader.GetString(credentialOrdinal),
             sshOptions.PrivateKeyPassphraseReference,
+            sshOptions.ProxyCredentialReference,
             rdpOptions.GatewayCredentialReference);
     }
 
@@ -1206,6 +1226,7 @@ public sealed partial class SqliteHostStore : IHostStore, IDisposable
                 references,
                 reader.IsDBNull(credentialOrdinal) ? null : reader.GetString(credentialOrdinal),
                 sshOptions.PrivateKeyPassphraseReference,
+                sshOptions.ProxyCredentialReference,
                 rdpOptions.GatewayCredentialReference);
         }
 

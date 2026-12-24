@@ -121,7 +121,7 @@
                     <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Terminal}"
                                   Size="18"
                                   Foreground="{DynamicResource Accent}"
-                                  IsVisible="{Binding IsSsh}" />
+                                  IsVisible="{Binding ShowsTerminalIcon}" />
                     <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Monitor}"
                                   Size="18"
                                   Foreground="{DynamicResource Blue}"
@@ -167,10 +167,10 @@
 
                   <Grid Grid.Column="3"
                         VerticalAlignment="Center">
-                    <arc:Badge Content="SSH"
+                    <arc:Badge Content="{Binding ProtocolLabel}"
                                Size="Small"
                                Tone="Success"
-                               IsVisible="{Binding IsSsh}" />
+                               IsVisible="{Binding ShowsTerminalIcon}" />
                     <arc:Badge Content="RDP"
                                Size="Small"
                                Tone="Info"

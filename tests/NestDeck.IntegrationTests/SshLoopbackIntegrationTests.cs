@@ -21,7 +21,7 @@ using NestDeck.Transfers;
 namespace NestDeck.IntegrationTests;
 
 [TestClass]
-public sealed class SshLoopbackIntegrationTests
+public sealed partial class SshLoopbackIntegrationTests
 {
     private const int HandshakeAttemptCount = 8;
     private const string SyntheticShellCommand = "remote-shell-command";
@@ -1931,6 +1931,7 @@ public sealed class SshLoopbackIntegrationTests
 
         Assert.AreEqual(runtime.Id, result.SessionId);
         Assert.AreEqual(1, result.Generation);
+        Assert.AreEqual(SshContainerEngine.Docker, result.ContainerEngine);
         Assert.AreEqual(SshDockerListStatus.Available, result.Status);
         Assert.AreEqual(2, result.Containers.Count);
         Assert.AreEqual("web", result.Containers[0].Name);
@@ -1948,7 +1949,7 @@ public sealed class SshLoopbackIntegrationTests
         Assert.AreEqual(1, activeStats.ConnectionCount);
         Assert.AreEqual(1, activeStats.PtyCount);
         Assert.AreEqual(1, activeStats.PtyRequestCount);
-        Assert.AreEqual(1, activeStats.ExecCount);
+        Assert.AreEqual(2, activeStats.ExecCount);
 
         var stale = await runtime.ListDockerContainersAsync(
             runtime.Generation - 1,
@@ -1956,15 +1957,68 @@ public sealed class SshLoopbackIntegrationTests
         Assert.AreEqual(SshDockerListStatus.SessionUnavailable, stale.Status);
         Assert.AreEqual(0, stale.Containers.Count);
         var afterStaleStats = await fixture.GetStatsAsync(timeout.Token);
-        Assert.AreEqual(1, afterStaleStats.ExecCount);
+        Assert.AreEqual(2, afterStaleStats.ExecCount);
 
         await runtime.DisposeAsync();
         var idleStats = await WaitForFixtureIdleAsync(fixture, timeout.Token);
         Assert.AreEqual(1, idleStats.ConnectionCount);
-        Assert.AreEqual(1, idleStats.ExecCount);
+        Assert.AreEqual(2, idleStats.ExecCount);
         Assert.AreEqual(0, idleStats.ActiveConnections);
         Assert.AreEqual(0, idleStats.ActivePtyCount);
         Assert.AreEqual(0, idleStats.ActiveExecCount);
+    }
+
+    [TestMethod]
+    [Timeout(30000)]
+    public async Task RuntimePodmanFallbackUsesOneProbePerEngineAndRedetectsOnReconnect()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        await using var fixture = await StartFixtureAsync(timeout.Token);
+        await fixture.SetExecModeAsync("podman", timeout.Token);
+        var trustRepository = new InMemoryHostKeyTrustRepository();
+        await trustRepository.SaveAsync(
+            NetworkEndpoint.Create("127.0.0.1", fixture.Startup.Port),
+            new HostKeyRecord("ssh-ed25519", fixture.Startup.Fingerprint),
+            timeout.Token);
+        using var factory = CreateFactory(trustRepository);
+        await using var runtime = new SshSessionRuntime(
+            CreateHost(fixture.Startup), factory, new FixtureInteraction(fixture.Startup.TestPassword));
+        await runtime.StartAsync(new PtySize(90, 30), timeout.Token);
+        var generation = runtime.Generation;
+        var probe = runtime.DetectContainerEngineAsync(generation);
+        var list = await runtime.ListDockerContainersAsync(generation, timeout.Token);
+        Assert.AreEqual(SshContainerEngine.Podman, await probe);
+        Assert.AreEqual(SshContainerEngine.Podman, list.ContainerEngine);
+        Assert.AreEqual(SshDockerListStatus.Available, list.Status);
+        var web = list.Containers.Single(container => container.Name == "web");
+        Assert.AreEqual(3, (await fixture.GetStatsAsync(timeout.Token)).ExecCount);
+
+        var details = await runtime.GetDockerContainerDetailsAsync(generation, web.Id, timeout.Token);
+        Assert.AreEqual(SshDockerReadStatus.Available, details.Status);
+        var logs = await runtime.GetDockerContainerLogsAsync(generation, web.Id, timeout.Token);
+        Assert.AreEqual(SshDockerReadStatus.Available, logs.Status);
+        var usage = await runtime.ReadDockerOverviewAsync(generation, DockerOverviewKind.Usage, timeout.Token);
+        Assert.AreEqual(new DockerUsage(2.5, 64, 1024), usage.Usage[web.Id]);
+        var networks = await runtime.ReadDockerOverviewAsync(generation, DockerOverviewKind.Networks, timeout.Token);
+        Assert.AreEqual(new DockerResource("podman", "bridge", "a71d50"), networks.Resources.Single());
+        await using (var shell = await runtime.OpenDockerTerminalAsync(generation, web.Id, new PtySize(), timeout.Token))
+        {
+            await ReadUntilAsync(shell, "ready 2", timeout.Token);
+            await WriteLineAsync(shell, "echo podman-shell", timeout.Token);
+            await ReadUntilAsync(shell, "podman-shell", timeout.Token);
+        }
+
+        var stopped = await runtime.ExecuteDockerContainerActionAsync(
+            generation, web.Id, SshDockerContainerAction.Stop, timeout.Token);
+        Assert.AreEqual(SshDockerActionStatus.Succeeded, stopped.Status);
+        Assert.AreEqual(9, (await fixture.GetStatsAsync(timeout.Token)).ExecCount);
+
+        await fixture.SetExecModeAsync("normal", timeout.Token);
+        var staleEngine = await runtime.ListDockerContainersAsync(generation, timeout.Token);
+        Assert.AreEqual(SshDockerListStatus.DockerUnavailable, staleEngine.Status);
+        await runtime.ReconnectAsync(timeout.Token);
+        Assert.IsNull(await runtime.DetectContainerEngineAsync(generation));
+        Assert.AreEqual(SshContainerEngine.Docker, await runtime.DetectContainerEngineAsync(runtime.Generation));
     }
 
     [TestMethod]
@@ -2052,7 +2106,7 @@ public sealed class SshLoopbackIntegrationTests
         Assert.AreEqual(1, stats.ConnectionCount);
         Assert.AreEqual(1, stats.PtyCount);
         Assert.AreEqual(1, stats.PtyRequestCount);
-        Assert.AreEqual(3, stats.ExecCount);
+        Assert.AreEqual(4, stats.ExecCount);
         Assert.AreEqual(0, stats.ActiveExecCount);
 
         await WriteLineAsync(pane, "echo after-docker-read", timeout.Token);
@@ -2067,7 +2121,7 @@ public sealed class SshLoopbackIntegrationTests
         await runtime.DisposeAsync();
         var idle = await WaitForFixtureIdleAsync(fixture, timeout.Token);
         Assert.AreEqual(1, idle.ConnectionCount);
-        Assert.AreEqual(3, idle.ExecCount);
+        Assert.AreEqual(4, idle.ExecCount);
         Assert.AreEqual(0, idle.ActiveConnections);
         Assert.AreEqual(0, idle.ActivePtyCount);
         Assert.AreEqual(0, idle.ActiveExecCount);
@@ -2215,13 +2269,13 @@ public sealed class SshLoopbackIntegrationTests
         Assert.AreEqual(1, stats.ConnectionCount);
         Assert.AreEqual(1, stats.PtyCount);
         Assert.AreEqual(1, stats.PtyRequestCount);
-        Assert.AreEqual(11, stats.ExecCount);
+        Assert.AreEqual(12, stats.ExecCount);
         Assert.AreEqual(0, stats.ActiveExecCount);
 
         await runtime.DisposeAsync();
         var idle = await WaitForFixtureIdleAsync(fixture, timeout.Token);
         Assert.AreEqual(1, idle.ConnectionCount);
-        Assert.AreEqual(11, idle.ExecCount);
+        Assert.AreEqual(12, idle.ExecCount);
         Assert.AreEqual(0, idle.ActiveConnections);
         Assert.AreEqual(0, idle.ActivePtyCount);
         Assert.AreEqual(0, idle.ActiveExecCount);

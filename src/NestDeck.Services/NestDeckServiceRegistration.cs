@@ -120,7 +120,8 @@ public static class NestDeckServiceRegistration
         services.AddSingleton<HostImportService>();
         services.AddSingleton<SshConnectionFactory>(static provider => new SshConnectionFactory(
             provider.GetRequiredService<ISecretStore>(),
-            provider.GetRequiredService<IHostKeyTrustRepository>()));
+            provider.GetRequiredService<IHostKeyTrustRepository>(),
+            provider.GetRequiredService<IHostStore>()));
         services.AddSingleton<IEventLogService>(static provider => new EventLogService(
             provider.GetRequiredService<IEventLogStore>(),
             provider.GetService<TimeProvider>() ?? TimeProvider.System));

@@ -216,6 +216,7 @@ internal static class HostImportText
             ConnectionProtocol.Telnet => "Telnet",
             ConnectionProtocol.Serial => "Serial",
             ConnectionProtocol.Vnc => "VNC",
+            ConnectionProtocol.Local => "Local",
             _ => Strings.Get("ImportUnspecified")
         };
     }

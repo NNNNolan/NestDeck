@@ -86,7 +86,7 @@ public sealed class AiSettingsUiTests
             await WaitUntilAsync(
                 () => disabledPage.GetVisualDescendants()
                     .OfType<SettingsPageNavItem>()
-                    .Count() == 8,
+                    .Count() == 9,
                 "The native settings navigation did not render.");
             var disabledNav = disabledPage.GetVisualDescendants()
                 .OfType<SettingsPageNavItem>()
@@ -118,7 +118,7 @@ public sealed class AiSettingsUiTests
             await WaitUntilAsync(
                 () => page.GetVisualDescendants()
                     .OfType<SettingsPageNavItem>()
-                    .Count() == 8,
+                    .Count() == 9,
                 "The native settings navigation did not render.");
             var aiNav = page.GetVisualDescendants()
                 .OfType<SettingsPageNavItem>()

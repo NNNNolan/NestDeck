@@ -453,7 +453,39 @@ public sealed class SftpBrowserUiTests
     }
 
     [TestMethod]
-    public async Task ConnectionFailure_UsesLocalizedMessageWithoutExceptionText()
+    public async Task RetryUsesTheNewSavedProxyReference()
+    {
+        using var original = SecretMaterial.FromString(Guid.NewGuid().ToString("N"));
+        using var replacement = SecretMaterial.FromString(Guid.NewGuid().ToString("N"));
+        var host = await _service.CreateAsync(CreateSshHost("Retry", "server.test") with
+        {
+            SshOptions = new SshOptions
+            {
+                Proxy = new SshProxyOptions(SshProxyKind.Socks5, "proxy.test", 1080, "operator")
+            }
+        }, null, original);
+        var factory = new UiSftpConnectionFactory();
+        factory.EnqueueFailure(new HostConnectionException(HostConnectionError.ProxyCredentials, "Missing"));
+        factory.EnqueueSession(new UiSftpDirectorySession());
+
+        await RunUiAsync(async () =>
+        {
+            await using var browser = new SftpBrowserViewModel(_service, new LocalFileSystem(), factory, _testDirectory);
+            Assert.IsTrue(await browser.OpenHostAsync(host));
+            var pane = browser.Panes.Single(p => p.Host?.Id == host.Id);
+            Assert.IsTrue(pane.CanRetry);
+            var updated = await _service.UpdateAsync(host, null, replacement);
+            await pane.RetryAsync();
+            Assert.IsTrue(pane.IsReady, pane.ErrorMessage);
+            Assert.AreEqual(updated.SshOptions.ProxyCredentialReference, factory.LastHost?.SshOptions.ProxyCredentialReference);
+        });
+    }
+
+    [TestMethod]
+    [DataRow(HostConnectionError.Authentication, "SftpAuthenticationFailedMessage")]
+    [DataRow(HostConnectionError.ProxyCredentials, "SshProxyCredentialUnavailable")]
+    public async Task ConnectionFailure_UsesLocalizedMessageWithoutExceptionText(
+        HostConnectionError error, string messageKey)
     {
         const string sensitiveDetail =
             "The username and secret were rejected by the server.";
@@ -475,12 +507,7 @@ public sealed class SftpBrowserUiTests
             TimeSpan.Zero);
         var factory = new RecordingSftpConnectionFactory
         {
-            ConnectHandler = (_, _, _) =>
-            {
-                throw new HostConnectionException(
-                    HostConnectionError.Authentication,
-                    sensitiveDetail);
-            },
+            ConnectHandler = (_, _, _) => throw new HostConnectionException(error, sensitiveDetail),
         };
 
         await RunUiAsync(async () =>
@@ -506,9 +533,7 @@ public sealed class SftpBrowserUiTests
 
                 Assert.IsTrue(pane.HasError);
                 Assert.AreEqual(SftpText.AuthenticationFailed, pane.ErrorTitle);
-                Assert.AreEqual(
-                    SftpText.AuthenticationFailedMessage,
-                    pane.ErrorMessage);
+                Assert.AreEqual(Strings.Get(messageKey), pane.ErrorMessage);
                 Assert.IsFalse(
                     string.Join(
                         "\n",

@@ -84,7 +84,7 @@ public sealed class AboutSettingsUiTests
                 var navItems = page.GetVisualDescendants()
                     .OfType<SettingsPageNavItem>()
                     .ToArray();
-                Assert.AreEqual(8, navItems.Length);
+                Assert.AreEqual(9, navItems.Length);
                 var aboutSection = page.Items
                     .OfType<SettingsSection>()
                     .Single(section =>

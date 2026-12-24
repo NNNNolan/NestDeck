@@ -4,6 +4,7 @@ using NestDeck.Core.Hosts;
 using NestDeck.Services.Sessions;
 using NestDeck.Models.Sessions;
 using NestDeck.Resources;
+using NestDeck.Ssh;
 
 namespace NestDeck.ViewModels.Sessions;
 
@@ -227,9 +228,21 @@ public sealed partial class SshDockerListViewModel :
 
     public long Generation => _generation;
 
-    public string WindowTitle => Strings.Format(
-        "DockerWindowTitle",
-        _hostName);
+    public SshContainerEngine? ContainerEngine
+    {
+        get;
+        private set
+        {
+            if (SetProperty(ref field, value))
+            {
+                OnPropertyChanged(nameof(WindowTitle));
+            }
+        }
+    }
+
+    public string WindowTitle => ContainerEngine is { } engine
+        ? $"{engine} / {_hostName}"
+        : Strings.Format("DockerWindowTitle", _hostName);
 
     public string ContainerCountText => Strings.Format(
         "DockerContainerCount",
@@ -446,37 +459,39 @@ public sealed partial class SshDockerListViewModel :
         _sessionState = state;
         _generation = generation;
 
-        if (generationChanged)
+        if (invalidated)
         {
             CancelRequest();
             CancelAction();
             SetActionMessage(null);
+            ShowSessionState(state);
             ClearContainers();
-        }
-
-        if (invalidated)
-        {
+            ContainerEngine = null;
             SessionInvalidated?.Invoke(this, EventArgs.Empty);
         }
 
-        if (!_isOpen)
+        if (state != SshSessionState.Connected || wasConnected && !generationChanged)
         {
             return;
         }
 
-        if (state != SshSessionState.Connected)
-        {
-            CancelRequest();
-            CancelAction();
-            SetActionMessage(null);
-            ClearContainers();
-            ShowSessionState(state);
-            return;
-        }
-
-        if (generationChanged || !wasConnected)
+        if (_isOpen)
         {
             _ = StartRequest();
+        }
+        else if (_terminalRuntime is not null)
+        {
+            _ = DetectContainerEngineAsync(_terminalRuntime, generation);
+        }
+    }
+
+    private async Task DetectContainerEngineAsync(SshSessionRuntime runtime, long generation)
+    {
+        var engine = await runtime.DetectContainerEngineAsync(generation);
+        if (engine is not null && _generation == generation && _sessionState == SshSessionState.Connected &&
+            Volatile.Read(ref _disposed) == 0)
+        {
+            ContainerEngine = engine;
         }
     }
 
@@ -822,6 +837,7 @@ public sealed partial class SshDockerListViewModel :
         int fallbackIndex)
     {
         IsLoading = false;
+        ContainerEngine ??= result.ContainerEngine;
         if (result.Status != SshDockerListStatus.Available)
         {
             Containers = [];
@@ -1023,7 +1039,7 @@ public sealed partial class SshDockerListViewModel :
             (action switch
             {
                 SshDockerContainerAction.Start =>
-                    !container.IsRunning,
+                    !container.IsRunning && container.DisplayState != DockerContainerDisplayState.Stopping,
                 SshDockerContainerAction.Stop or
                     SshDockerContainerAction.Restart =>
                     container.IsRunning,

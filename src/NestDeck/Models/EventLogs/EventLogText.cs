@@ -90,6 +90,7 @@ internal static class EventLogText
         EventProtocol.Sftp => "SFTP",
         EventProtocol.Telnet => "Telnet",
         EventProtocol.Serial => "Serial",
+        EventProtocol.Local => "Local",
         EventProtocol.Vnc => "VNC",
         _ => throw new ArgumentOutOfRangeException(
             nameof(protocol),
@@ -174,6 +175,7 @@ internal static class EventLogText
         EventProtocol.Sftp => "SFTP file transfer 文件传输",
         EventProtocol.Telnet => "Telnet 终端",
         EventProtocol.Serial => "Serial serial port 串口",
+        EventProtocol.Local => "Local shell 本地终端",
         EventProtocol.Vnc => "VNC remote framebuffer 远程桌面",
         _ => string.Empty,
     };

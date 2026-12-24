@@ -71,8 +71,7 @@ internal static class SshDockerListParser
                     !fields.TryGetValue("State", out var state) ||
                     !fields.TryGetValue("Image", out var image) ||
                     !fields.TryGetValue("Ports", out var ports) ||
-                    !IsValidValue(id, allowEmpty: false) ||
-                    !IsFullContainerId(id) ||
+                    !SshDockerContainerId.IsFullContainerId(id) ||
                     !IsValidValue(name, allowEmpty: false) ||
                     !IsValidValue(state, allowEmpty: false) ||
                     !IsValidValue(image, allowEmpty: false) ||
@@ -133,11 +132,4 @@ internal static class SshDockerListParser
 
         return !text.Any(char.IsControl);
     }
-
-    private static bool IsFullContainerId(string id) =>
-        id.Length == 64 &&
-        id.All(static character =>
-            char.IsAsciiDigit(character) ||
-            character is >= 'a' and <= 'f');
-
 }

@@ -36,6 +36,7 @@ using NestDeck.ViewModels.Workspace;
 using NestDeck.Views.Sessions;
 using NestDeck.Views.Workspace;
 using Arc = TKCode.Arc;
+using EventLogEntry = NestDeck.Core.Events.EventLogEntry;
 using RowSnapshot = TKCode.Terminal.Core.RowSnapshot;
 
 namespace NestDeck.UI.Tests;
@@ -519,6 +520,8 @@ public sealed class SshMonitorUiTests
                 await settings.SaveAsync("https://api.example.test/v1", "fixed-test-model",
                     AiProtocol.OpenAiChatCompletions, AiKeyChange.Replace, key);
                 await session.ConnectAsync();
+                Assert.AreEqual(SshContainerEngine.Docker, session.Docker.ContainerEngine);
+                Assert.AreEqual(0, connection.ListCount);
                 await session.Docker.OpenWindowAsync();
                 Assert.IsNull(session.Docker.AiSelectedContainer);
                 await assistant.OpenAsync();
@@ -1102,16 +1105,12 @@ public sealed class SshMonitorUiTests
 
                     Strings.UseCulture(CultureInfo.GetCultureInfo("zh-Hans"));
                     var sessionMenuButton = FindNamed<Arc.Button>(window, "SessionMenuButton");
-                    await WaitUntilAsync(() => TryGetHittableButtonPoint(window, sessionMenuButton, out _),
-                        "The connected session menu was not ready.");
-                    ClickButton(window, sessionMenuButton);
+                    await ClickButtonAsync(window, sessionMenuButton);
                     var menu = FindNamed<Arc.Popover>(window, "SessionMenu");
                     await WaitUntilAsync(() => menu.IsOpen && menu.Surface is not null, "The session menu did not open.");
                     var suggestion = menu.Surface!.GetVisualDescendants().OfType<Arc.Button>()
                         .Single(button => Equals(button.Content, workspace.Assistant.Suggestions[0].Text));
-                    await WaitUntilAsync(() => TryGetHittableButtonPoint(window, suggestion, out _),
-                        "The suggestion could not be selected.");
-                    ClickButton(window, suggestion);
+                    await ClickButtonAsync(window, suggestion);
                     Assert.IsFalse(menu.IsOpen);
                     Assert.AreEqual(workspace.Assistant.Suggestions[0].Text, workspace.Assistant.Draft);
                     var composer = FindNamed<Arc.AiComposer>(chat, Arc.AiChat.ComposerPart);
@@ -1128,7 +1127,7 @@ public sealed class SshMonitorUiTests
                     Assert.IsTrue(mode.IsEffectivelyVisible && modePoint.X >= 0 && modePoint.X + mode.Bounds.Width < sendPoint.X);
                     Assert.IsTrue(Math.Abs(modePoint.Y - sendPoint.Y) <= 5 && modePoint.Y + mode.Bounds.Height <= input.Bounds.Height);
                     Assert.AreEqual(SshApprovalMode.Ask, mode.SelectedValue);
-                    ClickButton(window, send);
+                    await ClickButtonAsync(window, send);
                     await WaitUntilAsync(
                         () => !chat.IsBusy &&
                               workspace.Assistant.HasPendingSshAction,
@@ -1187,7 +1186,7 @@ public sealed class SshMonitorUiTests
                             textBlock.GetVisualAncestors())
                         .OfType<Button>()
                         .First();
-                    ClickButton(window, toolHeader);
+                    await ClickButtonAsync(window, toolHeader);
                     await WaitUntilAsync(
                         () => !chat.GetVisualDescendants()
                             .OfType<Arc.Card>()
@@ -1197,7 +1196,7 @@ public sealed class SshMonitorUiTests
                                     .OfType<Arc.Button>()
                                     .Any()),
                         "The approval detail did not collapse from the native tool header.");
-                    ClickButton(window, toolHeader);
+                    await ClickButtonAsync(window, toolHeader);
                     await WaitUntilAsync(
                         () => chat.GetVisualDescendants()
                             .OfType<Arc.Card>()
@@ -1237,7 +1236,7 @@ public sealed class SshMonitorUiTests
                                 StringComparison.Ordinal));
                     Assert.IsNull(((AiSshActionToolItem)tool).Metrics);
                     transport.TextAnswer = "NATIVE_AUTO_ANALYSIS";
-                    ClickButton(window, approveOnce);
+                    await ClickButtonAsync(window, approveOnce);
                     await WaitUntilAsync(
                         () => HasText(chat, Strings.Get("AssistantSshActionSucceeded")),
                         "The completed action status did not render.");
@@ -1330,7 +1329,7 @@ public sealed class SshMonitorUiTests
                     var messageCountBeforeFailure = workspace.Assistant.Messages.Count;
                     var turnCountBeforeFailure =
                         chat.CurrentConversation.Turns.Count;
-                    ClickButton(window, approveFailure);
+                    await ClickButtonAsync(window, approveFailure);
                     await WaitUntilAsync(
                         () => connection.Commands.Count ==
                               SampleActions.Length * 2,
@@ -1420,9 +1419,7 @@ public sealed class SshMonitorUiTests
                         "Final answer did not appear in the original reply.");
 
                     workspace.Assistant.NewConversationCommand.Execute(null);
-                    await WaitUntilAsync(() => TryGetHittableButtonPoint(window, mode, out _),
-                        "The approval selector was not ready after changing conversations.");
-                    ClickButton(window, mode);
+                    await ClickButtonAsync(window, mode);
                     Assert.IsTrue(mode.IsOpen);
                     var options = window.GetVisualDescendants().OfType<Control>()
                         .Single(control => control.GetType().Name == "SelectOptionView" && control.IsEffectivelyVisible);
@@ -2279,7 +2276,7 @@ public sealed class SshMonitorUiTests
                     var monitorButton = FindNamed<Button>(
                         window,
                         "SessionMonitorButton");
-                    ClickButton(window, monitorButton);
+                    await ClickButtonAsync(window, monitorButton);
                     await WaitUntilAsync(
                         () =>
                             !second.IsMonitorVisible &&
@@ -2292,7 +2289,7 @@ public sealed class SshMonitorUiTests
                         secondConnection,
                         "The hidden monitor kept sampling.");
 
-                    ClickButton(window, monitorButton);
+                    await ClickButtonAsync(window, monitorButton);
                     await WaitUntilAsync(
                         () =>
                             second.IsMonitorVisible &&
@@ -2305,7 +2302,7 @@ public sealed class SshMonitorUiTests
                     var settingsButton = FindButtonByAutomationName(
                         window,
                         Text("NavSettings"));
-                    ClickButton(window, settingsButton);
+                    await ClickButtonAsync(window, settingsButton);
                     await WaitUntilAsync(
                         () =>
                             workspace.IsSettingsVisible &&
@@ -3061,13 +3058,7 @@ public sealed class SshMonitorUiTests
                         expectedMonitorWidth: 204,
                         expectedFileDockHeight: 200);
 
-                    await WaitUntilAsync(
-                        () => TryGetHittableButtonPoint(
-                            window,
-                            button,
-                            out _),
-                        "The monitor button did not become hittable at the narrow width.");
-                    ClickButton(window, button);
+                    await ClickButtonAsync(window, button);
                     await WaitUntilAsync(
                         () =>
                             !session.IsMonitorVisible &&
@@ -3090,13 +3081,7 @@ public sealed class SshMonitorUiTests
                         "The file dock did not expand after hiding the monitor.");
                     Assert.IsFalse(button.Classes.Contains("expanded"));
 
-                    await WaitUntilAsync(
-                        () => TryGetHittableButtonPoint(
-                            window,
-                            button,
-                            out _),
-                        "The monitor button did not become hittable after hiding the dock.");
-                    ClickButton(window, button);
+                    await ClickButtonAsync(window, button);
                     await WaitUntilAsync(
                         () =>
                             session.IsMonitorVisible &&
@@ -3183,12 +3168,14 @@ public sealed class SshMonitorUiTests
                 $"The control '{name}' was not found.");
     }
 
-    private static void ClickButton(Window window, Control button)
+    private static async Task ClickButtonAsync(Window window, Control button)
     {
-        Dispatcher.UIThread.RunJobs();
-        Assert.IsTrue(
-            TryGetHittableButtonPoint(window, button, out var point),
-            $"The {button.Name ?? button.GetType().Name} button is not hittable.");
+        Point point = default;
+        await WaitUntilAsync(() =>
+        {
+            Dispatcher.UIThread.RunJobs();
+            return TryGetHittableButtonPoint(window, button, out point);
+        }, $"The {button.Name ?? button.GetType().Name} button is not hittable.");
         window.MouseDown(
             point,
             MouseButton.Left,
@@ -3603,6 +3590,11 @@ public sealed class SshMonitorUiTests
                 Volatile.Read(ref _disposed) != 0,
                 this);
             cancellationToken.ThrowIfCancellationRequested();
+            if (action == SshFixedAction.DetectContainerEngine)
+            {
+                throw new NotSupportedException("This test connection only supports monitoring.");
+            }
+
             var invocation = Interlocked.Increment(ref _invocations);
             var running = Interlocked.Increment(ref _running);
             lock (_gate)
@@ -3850,6 +3842,11 @@ public sealed class SshMonitorUiTests
         public ValueTask<SshCommandResult> RunFixedAsync(SshFixedAction action, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
+            if (action == SshFixedAction.DetectContainerEngine)
+            {
+                return ValueTask.FromResult(Success(string.Empty) with { ContainerEngine = SshContainerEngine.Docker });
+            }
+
             if (action == SshFixedAction.ContainerUsage)
             {
                 return ValueTask.FromResult(Success(string.Empty));

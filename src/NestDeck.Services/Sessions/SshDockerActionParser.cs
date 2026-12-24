@@ -39,6 +39,7 @@ internal static class SshDockerActionParser
         return ContainsAny(
             error,
             "cannot remove a running container",
+            "running or paused containers cannot be removed without force",
             "container is running",
             "stop the container before attempting removal");
     }

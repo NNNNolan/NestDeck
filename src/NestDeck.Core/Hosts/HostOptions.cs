@@ -94,6 +94,10 @@ public sealed record SshOptions
     public bool OpenSftpOnConnected { get; init; }
     public string SftpStartupPath { get; init; } = string.Empty;
     public SshDefaultEntry DefaultEntry { get; init; } = SshDefaultEntry.Terminal;
+    public Guid? JumpHostId { get; init; }
+    public SshProxyOptions? Proxy { get; init; }
+    public string? ProxyCredentialReference { get; init; }
+    public IReadOnlyList<SshTunnel> Tunnels { get; init => field = value is { Count: > 0 } ? value : []; } = [];
 }
 
 public sealed record RdpOptions

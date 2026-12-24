@@ -15,6 +15,7 @@ using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Data.Sqlite;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using NestDeck.Core.Connections;
 using NestDeck.Core.Hosts;
 using NestDeck.Core.Security;
 using NestDeck.Data.Hosts;
@@ -723,6 +724,191 @@ public sealed class HostLibraryUiTests
     }
 
     [TestMethod]
+    public async Task HostEditor_SshNetworkSavesProxySeparatelyAndEditsForwardingRules()
+    {
+        var jump = await _service.CreateAsync(CreateHost("Jump", "jump.test", ""));
+        await RunUiAsync(async () =>
+        {
+            Strings.UseCulture(CultureInfo.GetCultureInfo("zh-Hans"));
+            Palette.Apply(dark: false);
+            var workspace = new WorkspaceViewModel(_service, new UiSshConnectionFactory());
+            var window = new WorkspaceWindow(workspace);
+            try
+            {
+                window.Show();
+                await WaitUntilAsync(() => workspace.HostLibrary.HasHosts, "Missing jump host.");
+                var size = await SetWindowToMinimumAsync(window);
+                var dialog = await OpenNewHostEditorAsync(window, workspace);
+                var editor = workspace.HostLibrary.Editor!;
+                editor.Name = "Private SSH";
+                editor.Address = "target.test";
+                editor.Username = "operator";
+                var network = FindNamed<TKCode.Arc.Button>(window, "SshNetworkButton");
+                network.Command!.Execute(null);
+                await WaitUntilAsync(() => FindNamedOrDefault<Select>(window, "SshJumpHostSelect") is { IsEffectivelyVisible: true },
+                    "SSH network settings did not open.");
+                FindNamed<Select>(window, "SshJumpHostSelect").SelectedItem = editor.JumpHostChoices.Single(c => c.Id == jump.Id);
+                FindNamed<Select>(window, "SshProxySelect").SelectedValue = SshProxyKind.Socks5;
+                Dispatcher.UIThread.RunJobs();
+                Assert.AreEqual("1080", editor.ProxyPort);
+                FindNamed<TKCode.Arc.Input>(window, "SshProxyHostInput").Text = "proxy.test";
+                editor.ProxyUsername = "proxy-user";
+                var password = new string('p', 20);
+                FindNamed<PasswordField>(window, "SshProxyPasswordField").Text = password;
+                FindNamed<TKCode.Arc.Button>(window, "SshAddTunnelButton").Command!.Execute(null);
+                var rule = editor.TunnelRules.Single();
+                rule.BindPort = "8080";
+                rule.TargetPort = "80";
+                rule.AutoStart = true;
+                await WaitUntilAsync(() => window.GetVisualDescendants().OfType<SshTunnelEditorView>()
+                    .Any(view => view.Bounds.Height > 0), "Tunnel settings did not render.");
+                var name = FindNamed<TKCode.Arc.Input>(window, "TunnelName");
+                Assert.IsTrue(name.IsEffectivelyVisible);
+                name.Text = "  应用预览  ";
+                Assert.AreEqual(name.Text, rule.Name);
+                AssertRectInside(GetWindowBounds(dialog.Surface!, window), new Rect(size), "SSH network settings");
+                var directory = Path.Combine(FindRepositoryRoot(), "artifacts", "ui-snapshots");
+                Directory.CreateDirectory(directory);
+                CaptureScreenshot(window, directory, "editor-ssh-network.png", (int)size.Height, (int)size.Width);
+
+                network.Command.Execute(null);
+                await editor.SaveCommand.ExecuteAsync(null);
+                Assert.IsFalse(editor.IsOpen, editor.OptionsError ?? editor.SaveError);
+                var saved = (await _service.ListAsync()).Single(h => h.Id != jump.Id);
+                Assert.AreEqual(jump.Id, saved.SshOptions.JumpHostId);
+                Assert.AreEqual(new SshProxyOptions(SshProxyKind.Socks5, "proxy.test", 1080, "proxy-user"), saved.SshOptions.Proxy);
+                Assert.AreEqual(new SshTunnel(SshTunnelKind.Local, "127.0.0.1", 8080, "127.0.0.1", 80, true, "应用预览"),
+                    saved.SshOptions.Tunnels.Single());
+                Assert.IsNull(saved.CredentialReference);
+                Assert.IsTrue(HostSecretReferences.TryGetSshProxy(saved.Id, saved.SshOptions.ProxyCredentialReference, out var reference));
+                using var stored = await _secretStore.ResolveAsync(reference, CancellationToken.None);
+                Assert.IsTrue(stored?.CopyAsString() == password);
+                Assert.AreEqual(string.Empty, editor.ProxyPassword);
+
+                var edit = new HostEditorViewModel(_service, [], saved, static () => Task.CompletedTask, availableHosts: [jump, saved]);
+                Assert.AreEqual("应用预览", edit.TunnelRules.Single().Name);
+                edit.TunnelRules.Single().Name = "a\nb";
+                await edit.SaveCommand.ExecuteAsync(null);
+                Assert.AreEqual(Strings.Format("SshTunnelNameInvalid", SshTunnel.MaxNameLength), edit.OptionsError);
+                edit.TunnelRules.Single().Name = string.Empty;
+                Assert.IsFalse(edit.JumpHostChoices.Any(choice => choice.Id == saved.Id));
+                Assert.AreEqual(Strings.Get("LoginPasswordKeep"), edit.ProxyPasswordPlaceholder);
+                edit.ProxyHost = "different.test";
+                await edit.SaveCommand.ExecuteAsync(null);
+                Assert.AreEqual(Strings.Get("SshProxyPasswordInvalid"), edit.OptionsError);
+                Assert.IsTrue(edit.IsSshNetworkOpen);
+                edit.ProxyKind = SshProxyKind.None;
+                edit.RemoveTunnelCommand.Execute(edit.TunnelRules.Single());
+                await edit.SaveCommand.ExecuteAsync(null);
+                Assert.IsFalse(edit.IsOpen, edit.SaveError);
+                Assert.IsFalse(await _secretStore.ExistsAsync(reference, CancellationToken.None));
+                var updated = await _service.GetAsync(saved.Id);
+                Assert.IsNull(updated!.SshOptions.Proxy);
+                Assert.IsEmpty(updated.SshOptions.Tunnels);
+            }
+            finally
+            {
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+                Strings.UseCulture(CultureInfo.GetCultureInfo("en"));
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task SshRetryReloadsProxyPasswordAndSavedTunnelsForTheSameEndpoint()
+    {
+        using var original = SecretMaterial.FromString(Guid.NewGuid().ToString("N"));
+        using var replacement = SecretMaterial.FromString(Guid.NewGuid().ToString("N"));
+        var host = await _service.CreateAsync(CreateHost("Retry", "server.test", "") with
+        {
+            SshOptions = new SshOptions
+            {
+                Proxy = new SshProxyOptions(SshProxyKind.HttpConnect, "proxy.test", 8080, "operator"),
+                Tunnels = [new(SshTunnelKind.Dynamic, "127.0.0.1", 1080, AutoStart: true)]
+            }
+        }, null, original);
+        var ssh = new UiSshConnectionFactory();
+        ssh.EnqueueFailure(new HostConnectionException(HostConnectionError.ProxyCredentials, "Missing"));
+        ssh.EnqueueConnection(new FakeSshSessionConnection(new FakeSshTerminalChannel()));
+        var files = new UiSftpConnectionFactory();
+        files.EnqueueFailure(new HostConnectionException(HostConnectionError.ProxyCredentials, "Missing"));
+        files.EnqueueSession(new UiSftpDirectorySession());
+
+        await RunUiAsync(async () =>
+        {
+            await using var workspace = new WorkspaceViewModel(_service, ssh, filesFactory: files);
+            await workspace.ConnectHostAsync(host);
+            var tab = workspace.SelectedSession!;
+            Assert.IsTrue(tab.CanReconnect);
+            Assert.AreEqual(Strings.Get("SshProxyCredentialUnavailable", Strings.Culture), tab.StatusDescription);
+            var updated = await _service.UpdateAsync(host with
+            {
+                SshOptions = host.SshOptions with { Tunnels = [] }
+            }, null, replacement);
+            Assert.AreNotEqual(host.SshOptions.ProxyCredentialReference, updated.SshOptions.ProxyCredentialReference);
+
+            await tab.ReconnectCommand.ExecuteAsync(null);
+            Assert.IsTrue(tab.IsConnected, tab.StatusDescription);
+            Assert.IsEmpty(tab.Tunnels.Items);
+            Assert.AreEqual(updated.SshOptions.ProxyCredentialReference, ssh.LastHost?.SshOptions.ProxyCredentialReference);
+            await tab.ToggleFilesCommand.ExecuteAsync(null);
+            var pane = tab.Files!.Pane;
+            Assert.IsTrue(pane.CanRetry);
+            Assert.AreEqual(updated.SshOptions.ProxyCredentialReference, files.LastHost?.SshOptions.ProxyCredentialReference);
+            var latest = (await _service.GetAsync(host.Id))!;
+            var rotated = await _service.UpdateAsync(latest, null, original);
+            await pane.RetryAsync();
+            Assert.IsTrue(pane.IsReady, pane.ErrorMessage);
+            Assert.AreEqual(rotated.SshOptions.ProxyCredentialReference, files.LastHost?.SshOptions.ProxyCredentialReference);
+
+            await tab.DisconnectCommand.ExecuteAsync(null);
+            await WaitUntilAsync(() => tab.CanReconnect, "The SSH tab did not disconnect.");
+            await _service.UpdateAsync(rotated with { Address = "other.test" });
+            await tab.ReconnectCommand.ExecuteAsync(null);
+            Assert.AreEqual(Strings.Get("ReconnectTargetChanged", Strings.Culture), tab.StatusDescription);
+            Assert.AreEqual(2, ssh.ConnectCount);
+        });
+    }
+
+    [TestMethod]
+    public async Task HostEditor_OnlySocks5LimitsProxyPasswordTo255Utf8Bytes()
+    {
+        await RunUiAsync(async () =>
+        {
+            var password = new string('密', 85);
+            var editor = new HostEditorViewModel(_service, [], null, static () => Task.CompletedTask)
+            {
+                Name = "Proxy",
+                Address = "target.test",
+                Username = "operator",
+                ProxyKind = SshProxyKind.Socks5,
+                ProxyHost = "proxy.test",
+                ProxyUsername = "proxy-user",
+                ProxyPassword = password
+            };
+
+            await editor.SaveCommand.ExecuteAsync(null);
+            Assert.IsFalse(editor.IsOpen, editor.OptionsError ?? editor.SaveError);
+            var saved = (await _service.ListAsync()).Single();
+            var edit = new HostEditorViewModel(_service, [], saved, static () => Task.CompletedTask);
+            edit.ProxyPassword = password + "x";
+            await edit.SaveCommand.ExecuteAsync(null);
+
+            Assert.IsTrue(edit.IsOpen);
+            Assert.IsTrue(edit.IsSshNetworkOpen);
+            Assert.AreEqual(Strings.Get("SshSocks5PasswordTooLong"), edit.OptionsError);
+            Assert.AreEqual(1, _secretStore.SaveCount);
+
+            edit.ProxyKind = SshProxyKind.HttpConnect;
+            edit.ProxyPassword = password + "x";
+            await edit.SaveCommand.ExecuteAsync(null);
+            Assert.IsFalse(edit.IsOpen, edit.OptionsError ?? edit.SaveError);
+            Assert.AreEqual(2, _secretStore.SaveCount);
+        });
+    }
+
+    [TestMethod]
     public async Task HostEditor_SavesAndClearsPrivateKeyPassphrase()
     {
         await RunUiAsync(async () =>
@@ -1064,7 +1250,7 @@ public sealed class HostLibraryUiTests
                 var protocol = FindNamed<SegmentedControl>(
                     window,
                     "HostProtocolSelector");
-                Assert.AreEqual(5, protocol.Items.Count);
+                Assert.AreEqual(6, protocol.Items.Count);
                 protocol.SelectedIndex = 1;
                 Dispatcher.UIThread.RunJobs();
                 await WaitUntilAsync(
@@ -1429,7 +1615,7 @@ public sealed class HostLibraryUiTests
                 var protocol = FindNamed<SegmentedControl>(
                     window,
                     "HostProtocolSelector");
-                Assert.AreEqual(5, protocol.Items.Count);
+                Assert.AreEqual(6, protocol.Items.Count);
                 await WaitUntilAsync(
                     () => protocol.IsKeyboardFocusWithin,
                     "The host editor did not focus the protocol selector first.");
@@ -1444,7 +1630,8 @@ public sealed class HostLibraryUiTests
                     ConnectionProtocol.Rdp,
                     ConnectionProtocol.Telnet,
                     ConnectionProtocol.Serial,
-                    ConnectionProtocol.Vnc
+                    ConnectionProtocol.Vnc,
+                    ConnectionProtocol.Local
                 };
                 for (var index = 0; index < expectedProtocols.Length; index++)
                 {
@@ -1466,6 +1653,14 @@ public sealed class HostLibraryUiTests
                             "editor-serial-minimum.png",
                             expectedHeight: (int)Math.Round(minimumClientSize.Height),
                             expectedWidth: (int)Math.Round(minimumClientSize.Width));
+                    }
+                    else if (editor.IsLocal)
+                    {
+                        AssertEditorFormFits(window, dialog);
+                        var shell = FindNamed<TKCode.Arc.Combobox>(window, "LocalShellSelector");
+                        AssertNotClipped(shell, window, "Local shell");
+                        Assert.IsNotNull(shell.SelectedItem);
+                        Assert.AreEqual(editor.SelectedLocalShell, shell.SelectedItem);
                     }
                 }
 
@@ -2198,6 +2393,10 @@ public sealed class HostLibraryUiTests
                 var scopes = FindNamed<TKCode.Arc.TreeView>(window, "ScopeTree");
                 var tags = FindNamed<TKCode.Arc.TreeView>(window, "TagTree");
                 var protocol = FindNamed<SegmentedControl>(window, "ProtocolFilter");
+                Assert.AreEqual(0, protocol.SelectedIndex);
+                CollectionAssert.AreEqual(
+                    new[] { Strings.Get("AllProtocols", Strings.Culture), "Local", "SSH", "RDP", "Telnet", "Serial", "VNC" },
+                    protocol.Items.Cast<SegmentedOption>().Select(option => option.Label).ToArray());
                 var view = FindNamed<SegmentedControl>(window, "HostViewMode");
                 var folder = library.GroupRoots.Single(group => group.Path == "Ops");
                 Assert.AreEqual(2, folder.Count);
@@ -2212,6 +2411,8 @@ public sealed class HostLibraryUiTests
                 tags.SelectedItem = library.Tags.Single(tag => tag.Count == 2);
                 Assert.IsNull(folders.SelectedItem);
                 protocol.SelectedIndex = 1;
+                Assert.IsEmpty(library.Hosts);
+                protocol.SelectedIndex = 2;
                 Assert.AreEqual(host.Id, library.Hosts.Single().HostId);
                 library.SearchText = "operator@atlas Ops/DB";
                 library.ToggleSelectionModeCommand.Execute(null);
@@ -2221,7 +2422,7 @@ public sealed class HostLibraryUiTests
                 await WaitUntilAsync(() => table.IsEffectivelyVisible && table.GetVisualDescendants()
                     .OfType<TKCode.Arc.Checkbox>().Any(box => box.IsChecked == true), "Table selection did not follow the cards.");
                 library.ToggleSelectionModeCommand.Execute(null);
-                protocol.SelectedIndex = 2;
+                protocol.SelectedIndex = 3;
                 Assert.IsTrue(library.ShowEmptyResults,
                     $"Filter {library.ProtocolIndex}, query {library.SearchText}, visible {library.Hosts.Count}, busy {library.IsBusy}, error {library.ErrorMessage}");
                 scopes.SelectedItem = library.Scopes.Single(scope => scope.Scope == HostScope.Pinned);
@@ -2253,6 +2454,19 @@ public sealed class HostLibraryUiTests
                 Assert.AreEqual("Ops/DB", library.SelectedGroup?.Path);
                 Assert.AreSame(library.SelectedGroup, folders.SelectedItem);
                 Assert.IsTrue(folders.IsItemExpanded(library.GroupRoots.Single(group => group.Path == "Ops")));
+
+                foreach (var expected in new[] { ConnectionProtocol.Ssh, ConnectionProtocol.Rdp })
+                {
+                    await workspace.ShowToolsCommand.ExecuteAsync(null);
+                    Dispatcher.UIThread.RunJobs();
+                    var shortcut = window.GetVisualDescendants().OfType<TKCode.Arc.Button>()
+                        .Single(button => button.Command == workspace.ShowProtocolHostsCommand &&
+                            Equals(button.CommandParameter, expected));
+                    shortcut.Command!.Execute(shortcut.CommandParameter);
+                    Assert.IsTrue(workspace.IsHostLibraryVisible);
+                    Assert.AreEqual(expected, protocol.SelectedValue);
+                    Assert.AreEqual(expected, library.Hosts.Select(card => card.Profile.Protocol).Distinct().Single());
+                }
             }
             finally
             {
@@ -2783,9 +2997,10 @@ public sealed class HostLibraryUiTests
             .Where(IsEditorField)
             .Where(control => !HasEditorFieldAncestor(control, form))
             .ToArray();
+        var minimumFields = form.Content is HostEditorViewModel { IsLocal: true } ? 5 : 6;
         Assert.IsTrue(
-            fields.Length >= 6,
-            $"Expected at least six visible editor fields, found {fields.Length}.");
+            fields.Length >= minimumFields,
+            $"Expected at least {minimumFields} visible editor fields, found {fields.Length}.");
         foreach (var field in fields)
         {
             var label = string.IsNullOrWhiteSpace(field.Name)

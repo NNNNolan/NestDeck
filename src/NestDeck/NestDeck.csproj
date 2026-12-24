@@ -13,8 +13,10 @@
     <ProjectReference Include="..\NestDeck.Core\NestDeck.Core.csproj" />
     <ProjectReference Include="..\NestDeck.Services\NestDeck.Services.csproj" />
     <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Porta.Pty" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" />
     <PackageReference Include="TKCode.Arc" />
     <PackageReference Include="TKCode.Arc.Blocks" />
     <PackageReference Include="TKCode.Arc.Blocks.Ai" />

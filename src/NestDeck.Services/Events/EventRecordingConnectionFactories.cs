@@ -403,7 +403,8 @@ internal static class EventFailureReasonMapper
         {
             HostConnectionError.Network => EventFailureReason.Network,
             HostConnectionError.Timeout => EventFailureReason.Timeout,
-            HostConnectionError.Authentication => EventFailureReason.Authentication,
+            HostConnectionError.Authentication or HostConnectionError.ProxyCredentials =>
+                EventFailureReason.Authentication,
             HostConnectionError.HostKeyRejected => EventFailureReason.HostKeyRejected,
             HostConnectionError.HostKeyVerificationUnavailable =>
                 EventFailureReason.HostKeyUnavailable,

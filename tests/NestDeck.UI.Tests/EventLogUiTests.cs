@@ -23,6 +23,7 @@ using NestDeck.ViewModels.Workspace;
 using NestDeck.Views.EventLogs;
 using NestDeck.Views.Workspace;
 using Arc = TKCode.Arc;
+using EventLogEntry = NestDeck.Core.Events.EventLogEntry;
 
 namespace NestDeck.UI.Tests;
 

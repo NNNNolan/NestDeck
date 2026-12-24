@@ -50,6 +50,10 @@ public sealed class HostCardViewModel : LocalizedObservableObject
 
     public bool IsVnc => Profile.Protocol == ConnectionProtocol.Vnc;
 
+    public bool IsLocal => Profile.Protocol == ConnectionProtocol.Local;
+
+    public bool HasNetworkEndpoint => HostProfileRules.UsesNetworkEndpoint(Profile.Protocol);
+
     public Geometry ProtocolIcon { get; }
 
     public bool IsInspected => ReferenceEquals(_owner.InspectedHost, this);
@@ -68,12 +72,15 @@ public sealed class HostCardViewModel : LocalizedObservableObject
 
     internal void NotifyInspectedChanged() => OnPropertyChanged(nameof(IsInspected));
 
-    public string ProtocolLabel => Profile.Protocol switch
+    public string ProtocolLabel => FormatProtocol(Profile.Protocol);
+
+    internal static string FormatProtocol(ConnectionProtocol protocol) => protocol switch
     {
         ConnectionProtocol.Rdp => "RDP",
         ConnectionProtocol.Telnet => "Telnet",
         ConnectionProtocol.Serial => "Serial",
         ConnectionProtocol.Vnc => "VNC",
+        ConnectionProtocol.Local => "Local",
         _ => "SSH",
     };
 
@@ -81,9 +88,9 @@ public sealed class HostCardViewModel : LocalizedObservableObject
 
     public string PinnedLabel => Strings.Get("Pinned");
 
-    public bool IsConnected => _owner.IsConnected(Profile);
+    public bool IsConnected => _owner.FindConnectedSession(Profile) is not null;
 
-    private bool CanSwitchToSession => IsConnected && !IsSsh;
+    private bool CanSwitchToSession => _owner.FindConnectedSession(Profile)?.CanReuse == true;
 
     public string ConnectLabel => Strings.Get(CanSwitchToSession ? "SwitchToSession" : "Connect");
 
@@ -187,6 +194,8 @@ public sealed class HostCardViewModel : LocalizedObservableObject
                 return ArcIcons.Cpu;
             case ConnectionProtocol.Vnc:
                 return ArcIcons.Image;
+            case ConnectionProtocol.Local:
+                return ArcIcons.Terminal;
         }
 
         bool HasTag(string tag) => host.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase);

@@ -28,7 +28,7 @@ public static class HostIdentityComparer
             return false;
         }
 
-        if (left.Protocol == ConnectionProtocol.Serial)
+        if (!HostProfileRules.UsesNetworkEndpoint(left.Protocol))
         {
             return SerialPortComparer.Equals(left.Address.Trim(), right.Address.Trim()) &&
                    left.Port == right.Port;
@@ -66,9 +66,10 @@ public static class HostIdentityComparer
 
         return left.Protocol switch
         {
-            ConnectionProtocol.Ssh => true,
+            ConnectionProtocol.Ssh => left.SshOptions?.JumpHostId == right.SshOptions?.JumpHostId &&
+                                      left.SshOptions?.Proxy == right.SshOptions?.Proxy,
             ConnectionProtocol.Telnet => true,
-            ConnectionProtocol.Serial => true,
+            ConnectionProtocol.Serial or ConnectionProtocol.Local => true,
             ConnectionProtocol.Vnc => true,
             ConnectionProtocol.Rdp => AreSameRdpRoute(
                 left.RdpOptions ?? new RdpOptions(),

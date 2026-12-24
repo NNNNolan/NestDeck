@@ -7,6 +7,7 @@ using NestDeck.Core.Security;
 using NestDeck.Services.Hosts;
 using NestDeck.Terminal.Serial;
 using NestDeck.Models.Hosts;
+using NestDeck.Platform;
 using NestDeck.Resources;
 
 namespace NestDeck.ViewModels.Hosts;
@@ -27,6 +28,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
 
     private readonly HostLibraryService _service;
     private readonly IReadOnlyList<string> _groups;
+    private readonly IReadOnlyList<HostProfile> _availableHosts;
     private readonly Func<Task> _saved;
     private readonly Action<SecretCleanupResult>? _cleanupPending;
     private readonly Func<IReadOnlyList<SerialPortInfo>> _serialPorts;
@@ -46,17 +48,19 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         Func<Task> saved,
         Action<SecretCleanupResult>? cleanupPending = null,
         string initialGroupPath = "",
-        Func<IReadOnlyList<SerialPortInfo>>? serialPorts = null)
+        Func<IReadOnlyList<SerialPortInfo>>? serialPorts = null,
+        IReadOnlyList<HostProfile>? availableHosts = null)
     {
         _service = service;
         _groups = groups;
+        _availableHosts = availableHosts ?? [];
         _original = original;
         _saved = saved;
         _cleanupPending = cleanupPending;
         _serialPorts = serialPorts ?? SerialPortEnumerator.List;
 
         Name = original?.Name ?? string.Empty;
-        Address = original?.Address ?? string.Empty;
+        Address = original?.Protocol == ConnectionProtocol.Local ? string.Empty : original?.Address ?? string.Empty;
         Username = original?.Username ?? string.Empty;
         _protocol = original?.Protocol ?? ConnectionProtocol.Ssh;
         _lastProtocol = _protocol;
@@ -67,6 +71,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         _sshAuthenticationMethod = original?.SshOptions?.AuthenticationMethod
             ?? SshAuthenticationMethod.Password;
         _lastSshAuthenticationMethod = _sshAuthenticationMethod;
+        LoadSshNetwork(original);
         _credentialStrategy = original?.CredentialStrategy ?? AskCredentialStrategy;
         PrivateKeyReference = original?.PrivateKeyReference ?? string.Empty;
         var telnet = original?.TelnetOptions ?? new TelnetOptions();
@@ -127,6 +132,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     [NotifyPropertyChangedFor(nameof(IsTelnet))]
     [NotifyPropertyChangedFor(nameof(IsSerial))]
     [NotifyPropertyChangedFor(nameof(IsVnc))]
+    [NotifyPropertyChangedFor(nameof(IsLocal))]
     [NotifyPropertyChangedFor(nameof(ProtocolIndex))]
     [NotifyPropertyChangedFor(nameof(ShowPort))]
     [NotifyPropertyChangedFor(nameof(ShowUsername))]
@@ -137,6 +143,12 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     [NotifyPropertyChangedFor(nameof(LoginPasswordPlaceholder))]
     [NotifyPropertyChangedFor(nameof(CanChoosePrivateKeyFile))]
     private ConnectionProtocol _protocol;
+
+    [ObservableProperty]
+    private IReadOnlyList<string> _localShellChoices = [];
+
+    [ObservableProperty]
+    private string? _selectedLocalShell;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(UsesPasswordAuthentication))]
@@ -357,6 +369,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
             ConnectionProtocol.Telnet => 2,
             ConnectionProtocol.Serial => 3,
             ConnectionProtocol.Vnc => 4,
+            ConnectionProtocol.Local => 5,
             _ => 0
         };
         set => Protocol = value switch
@@ -365,6 +378,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
             2 => ConnectionProtocol.Telnet,
             3 => ConnectionProtocol.Serial,
             4 => ConnectionProtocol.Vnc,
+            5 => ConnectionProtocol.Local,
             _ => ConnectionProtocol.Ssh
         };
     }
@@ -381,7 +395,9 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
 
     public bool IsVnc => Protocol == ConnectionProtocol.Vnc;
 
-    public bool ShowPort => !IsSerial;
+    public bool IsLocal => Protocol == ConnectionProtocol.Local;
+
+    public bool ShowPort => HostProfileRules.UsesNetworkEndpoint(Protocol);
 
     public bool ShowUsername => ShowCredentialOptions &&
         (!IsVnc || VncSecurity != VncSecurityMode.VncAuthentication);
@@ -445,6 +461,8 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     protected override void RefreshLocalizedProperties()
     {
         OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(SshNetworkAction));
+        OnPropertyChanged(nameof(ProxyPasswordPlaceholder));
         OnPropertyChanged(nameof(SaveError));
         OnPropertyChanged(nameof(HasSaveError));
         OnPropertyChanged(nameof(NameError));
@@ -535,6 +553,11 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         }
 
         _lastProtocol = value;
+        if (IsLocal && LocalShellChoices.Count == 0)
+        {
+            LoadLocalShells();
+        }
+
         if (value == ConnectionProtocol.Serial)
         {
             LoadSerialPorts();
@@ -546,6 +569,8 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
 
         if (protocolChanged)
         {
+            IsSshNetworkOpen = false;
+            ProxyPassword = string.Empty;
             SetOptionsError(null);
             SetLoginPasswordError(null);
             ClearLoginPasswordState();
@@ -582,12 +607,33 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
     {
         if (!value)
         {
+            ProxyPassword = string.Empty;
             SetLoginPasswordError(null);
             ClearLoginPasswordState();
         }
         else if (IsSerial)
         {
             LoadSerialPorts();
+        }
+        else if (IsLocal)
+        {
+            LoadLocalShells();
+        }
+    }
+
+    private void LoadLocalShells()
+    {
+        LocalShellChoices = LocalShell.Installed().Select(shell => shell.Name).ToArray();
+        SelectedLocalShell = _original?.Protocol == ConnectionProtocol.Local
+            ? LocalShellChoices.FirstOrDefault(name => name == _original.Address)
+            : LocalShellChoices.FirstOrDefault();
+    }
+
+    partial void OnSelectedLocalShellChanged(string? value)
+    {
+        if (IsLocal && value is not null)
+        {
+            SetOptionsError(null);
         }
     }
 
@@ -698,7 +744,21 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         var draft = BuildDraft();
         if (draft is null)
         {
+            IsSshNetworkOpen = false;
             return;
+        }
+
+        if (IsSsh)
+        {
+            try
+            {
+                draft = draft with { SshOptions = BuildSshNetwork(draft.SshOptions) };
+            }
+            catch (HostValidationException error)
+            {
+                ApplyValidationErrors(error);
+                return;
+            }
         }
 
         IsSaving = true;
@@ -709,31 +769,16 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
                                     (ShowLoginPassword || ShowPrivateKeyPassphrase)
                 ? SecretMaterial.FromString(LoginPassword)
                 : null;
+            using var proxySecret = IsSsh && HasProxy && ProxyPassword.Length > 0
+                ? SecretMaterial.FromString(ProxyPassword)
+                : null;
             LoginPassword = string.Empty;
             IsLoginPasswordRevealed = false;
+            ProxyPassword = string.Empty;
 
-            await Task.Run(async () =>
-            {
-                if (_original is null)
-                {
-                    if (loginSecret is null)
-                    {
-                        await _service.CreateAsync(draft);
-                    }
-                    else
-                    {
-                        await _service.CreateAsync(draft, loginSecret);
-                    }
-                }
-                else if (loginSecret is null)
-                {
-                    await _service.UpdateAsync(draft);
-                }
-                else
-                {
-                    await _service.UpdateAsync(draft, loginSecret);
-                }
-            });
+            await Task.Run(() => _original is null
+                ? _service.CreateAsync(draft, loginSecret, proxySecret)
+                : _service.UpdateAsync(draft, loginSecret, proxySecret));
 
             IsOpen = false;
             await _saved();
@@ -853,13 +898,18 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
             _lastSshAuthenticationMethod =
                 profile.SshOptions?.AuthenticationMethod ?? SshAuthenticationMethod.Password;
             Name = profile.Name;
-            Address = profile.Address;
+            Address = profile.Protocol == ConnectionProtocol.Local ? string.Empty : profile.Address;
             Username = profile.Username;
             Protocol = profile.Protocol;
+            if (IsLocal)
+            {
+                LoadLocalShells();
+            }
             PortText = profile.Port.ToString(CultureInfo.InvariantCulture);
             TagsText = string.Join(", ", profile.Tags);
             Domain = profile.RdpOptions?.Domain ?? string.Empty;
             SshAuthenticationMethod = _lastSshAuthenticationMethod;
+            LoadSshNetwork(profile);
             CredentialStrategy = profile.CredentialStrategy;
             PrivateKeyReference = profile.PrivateKeyReference ?? string.Empty;
             var telnet = profile.TelnetOptions ?? new TelnetOptions();
@@ -917,10 +967,10 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         ClearStoredLoginPasswordForChangedTarget();
         var baseline = _original ?? new HostProfile();
         var name = Name.Trim();
-        var address = Address.Trim();
+        var address = IsLocal ? SelectedLocalShell ?? string.Empty : Address.Trim();
         var username = ShowUsername ? Username.Trim() : string.Empty;
         var port = HostProfileRules.GetDefaultPort(Protocol);
-        var portValid = IsSerial || int.TryParse(
+        var portValid = !ShowPort || int.TryParse(
             PortText.Trim(),
             NumberStyles.None,
             CultureInfo.InvariantCulture,
@@ -971,7 +1021,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         SetNameError(name.Length == 0
             ? new LocalizedMessage("NameRequired")
             : null);
-        var invalidAddress = IsSerial
+        var invalidAddress = !ShowPort
             ? address.Any(char.IsControl) ||
               address.Contains("://", StringComparison.Ordinal)
             : address.Any(char.IsWhiteSpace) ||
@@ -979,7 +1029,7 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
               address.Contains("/", StringComparison.Ordinal) ||
               address.Contains("\\", StringComparison.Ordinal) ||
               address.Contains("://", StringComparison.Ordinal);
-        SetAddressError(address.Length == 0
+        SetAddressError(!IsLocal && address.Length == 0
             ? new LocalizedMessage("AddressRequired")
             : invalidAddress
                 ? new LocalizedMessage("AddressInvalid")
@@ -1001,6 +1051,11 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
                 ? new LocalizedMessage("VncCompressionInvalid")
                 : null);
         var groupPath = ValidateGroupPath();
+        if (IsLocal && !LocalShellChoices.Contains(address))
+        {
+            SetOptionsError(new LocalizedMessage("LocalShellRequired"));
+        }
+
         var privateKeyReference = NullIfEmpty(PrivateKeyReference);
         SetPrivateKeyReferenceError(
             ShowPrivateKeyReference && privateKeyReference is null
@@ -1271,6 +1326,13 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
                 case "rdpDomain":
                     SetDomainError(message);
                     break;
+                case "sshJumpHost":
+                case "sshProxy":
+                case "sshProxyPassword":
+                case "sshTunnel":
+                    IsSshNetworkOpen = true;
+                    SetOptionsError(message);
+                    break;
                 case "serialBaudRate":
                 case "serialDataBits":
                 case "serialStopBits":
@@ -1304,8 +1366,13 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
         }
     }
 
-    private static LocalizedMessage DescribeError(string field, string code)
+    internal static LocalizedMessage DescribeError(string field, string code)
     {
+        if (field == "sshTunnel")
+        {
+            return SshTunnelEditorViewModel.DescribeError(code);
+        }
+
         if (field == "telnetTerminalType")
         {
             return new LocalizedMessage("TelnetTerminalTypeInvalid", HostProfileRules.MaxTelnetTerminalTypeLength);
@@ -1322,6 +1389,12 @@ public sealed partial class HostEditorViewModel : LocalizedObservableObject
             ("groupPath", "invalid-character") => "GroupPathInvalid",
             ("rdpDomain", "too-long") => "ValueTooLong",
             ("rdpDomain", "invalid-character") => "ValueInvalid",
+            ("sshJumpHost", "missing") => "SshJumpMissing",
+            ("sshJumpHost", _) => "SshJumpInvalid",
+            ("sshProxy", "duplicate") => "SshProxyDuplicate",
+            ("sshProxy", _) => "SshProxyInvalid",
+            ("sshProxyPassword", "too-long") => "SshSocks5PasswordTooLong",
+            ("sshProxyPassword", _) => "SshProxyPasswordInvalid",
             ("serialBaudRate", "out-of-range") => "SerialOptionsInvalid",
             ("serialDataBits", "out-of-range") => "SerialOptionsInvalid",
             ("vncCompressionLevel", "out-of-range") => "VncCompressionInvalid",

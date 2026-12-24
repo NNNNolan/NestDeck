@@ -1,3 +1,5 @@
+using NestDeck.Ssh;
+
 namespace NestDeck.Services.Sessions;
 
 public sealed class SshDockerContainerNotRunningException()
@@ -66,4 +68,7 @@ public sealed record SshDockerListResult(
     Guid SessionId,
     long Generation,
     SshDockerListStatus Status,
-    IReadOnlyList<SshDockerContainer> Containers);
+    IReadOnlyList<SshDockerContainer> Containers)
+{
+    public SshContainerEngine? ContainerEngine { get; init; }
+}

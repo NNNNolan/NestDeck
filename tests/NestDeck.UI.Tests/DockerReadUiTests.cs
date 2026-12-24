@@ -51,11 +51,15 @@ public sealed class DockerReadUiTests
             var hostPane = (await runtime.StartAsync(new PtySize(), default)).Single();
             using var viewModel = new SshDockerListViewModel(runtime, host);
             viewModel.SyncSession(SshSessionState.Connected, runtime.Generation);
+            viewModel.SyncSession(SshSessionState.Connected, runtime.Generation);
+            Assert.AreEqual(1, connection.ProbeCount);
+            Assert.AreEqual(SshContainerEngine.Podman, viewModel.ContainerEngine);
             var list = new DockerWindow(viewModel);
             try
             {
                 list.Show();
                 await list.LoadAsync();
+                Assert.AreEqual("Podman / " + host.Name, list.Title);
                 Assert.AreEqual(3.25, viewModel.SelectedContainer!.Usage!.CpuPercent);
                 Assert.AreEqual("128 MiB", viewModel.MemoryText);
                 viewModel.PageIndex = 2;
@@ -88,6 +92,10 @@ public sealed class DockerReadUiTests
                 Assert.IsFalse(connection.HostChannel.IsDisposed);
                 await hostPane.WriteAsync(new byte[] { 65 }, default);
                 Assert.AreEqual(1, connection.HostChannel.Writes.Count);
+                viewModel.SyncSession(SshSessionState.Disconnected, runtime.Generation);
+                Assert.IsNull(viewModel.ContainerEngine);
+                Assert.IsFalse(viewModel.IsAvailable);
+                Assert.AreEqual(0, viewModel.Containers.Count);
             }
             finally
             {
@@ -103,6 +111,7 @@ public sealed class DockerReadUiTests
         public FakeSshTerminalChannel HostChannel { get; } = new();
         public FakeSshTerminalChannel ContainerChannel { get; } = new("test-container$ ");
         public bool ContainerOpened { get; private set; }
+        public int ProbeCount { get; private set; }
         public bool IsConnected => true;
         public bool CanRunFixedCommands => true;
         public bool CanOpenDockerTerminal => true;
@@ -120,6 +129,15 @@ public sealed class DockerReadUiTests
 
         public ValueTask<SshCommandResult> RunFixedAsync(SshFixedAction action, CancellationToken cancellationToken)
         {
+            if (action == SshFixedAction.DetectContainerEngine)
+            {
+                ProbeCount++;
+                return ValueTask.FromResult(new SshCommandResult(0, string.Empty, string.Empty, null, false)
+                {
+                    ContainerEngine = SshContainerEngine.Podman,
+                });
+            }
+
             if (action == SshFixedAction.ListDockerVolumes)
             {
                 return ValueTask.FromResult(new SshCommandResult(0, "data|local|local", string.Empty, null, false));

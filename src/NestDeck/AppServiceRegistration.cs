@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using NestDeck.Core.Connections;
 using NestDeck.Core.Events;
+using NestDeck.Mcp;
 using NestDeck.Sftp;
 using NestDeck.Services;
 using NestDeck.Services.Ai;
@@ -31,6 +32,7 @@ public static class AppServiceRegistration
 
         var paths = ApplicationDataPaths.Resolve(databasePath);
         services.AddNestDeckServices(paths.DatabasePath);
+        services.AddSingleton<OpenLocalTerminal>(LocalTerminalSession.StartAsync);
         services.AddSingleton<TimeProvider>(TimeProvider.System);
         services.AddSingleton(
             _ => new AppearanceSettingsStore(paths.AppearancePath));
@@ -46,6 +48,8 @@ public static class AppServiceRegistration
             new ApplicationUpdateViewModel(
                 provider.GetRequiredService<ApplicationUpdateService>()));
         services.AddSingleton<AiSettingsViewModel>();
+        services.AddSingleton(provider => new McpHttpServer(new McpTools(paths.DatabasePath,
+            token => McpHttpServer.ReadTabsAsync(provider.GetRequiredService<WorkspaceViewModel>, token))));
         services.AddSingleton<AppearanceSettingsViewModel>(static provider =>
             new AppearanceSettingsViewModel(
                 provider.GetRequiredService<AppearanceSettingsStore>(),
@@ -54,7 +58,10 @@ public static class AppServiceRegistration
                 provider.GetRequiredService<ILauncherHotkeyService>(),
                 provider.GetRequiredService<OhMyPoshThemeStore>(),
                 provider.GetRequiredService<IEventLogService>(),
-                provider.GetRequiredService<ApplicationUpdateViewModel>()));
+                provider.GetRequiredService<ApplicationUpdateViewModel>())
+            {
+                Mcp = new McpSettingsViewModel(provider.GetRequiredService<McpHttpServer>(), Environment.ProcessPath)
+            });
         services.AddSingleton<EventLogViewModel>(static provider =>
             new EventLogViewModel(
                 provider.GetRequiredService<IEventLogService>(),

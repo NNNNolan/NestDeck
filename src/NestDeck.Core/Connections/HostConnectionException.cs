@@ -11,6 +11,7 @@ public enum HostConnectionError
     Protocol,
     Configuration,
     Disconnected,
+    ProxyCredentials,
 }
 
 public class HostConnectionException : Exception

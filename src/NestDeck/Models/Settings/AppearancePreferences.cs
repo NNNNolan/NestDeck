@@ -71,7 +71,7 @@ public sealed record AppearancePreferences(
                 $"Unknown appearance theme {Theme}.");
         }
 
-        if (CornerIndex is < 0 or > 2 || DensityIndex is < 0 or > 1 || DefaultProtocolIndex is < 0 or > 4)
+        if (CornerIndex is < 0 or > 2 || DensityIndex is < 0 or > 1 || DefaultProtocolIndex is < 0 or > 5)
         {
             throw new InvalidDataException("Invalid appearance or connection option.");
         }
