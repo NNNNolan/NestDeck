@@ -17,6 +17,7 @@ Remote is now NestDeck. **For your first desktop upgrade, quit Remote, download 
 ### Local terminals and tabs
 
 - The desktop host library lists **Local** directly after **All**. Choose an installed shell when creating a profile. Each time you open the profile, NestDeck starts an independent terminal in a new tab.
+- Fixed a race on macOS that could trigger a cleanup error after a local shell exited normally. The same issue could cause the `osx-x64` Native AOT smoke test to fail.
 - Drag session tabs to reorder them. Windows taskbar and tray icons render more clearly at different display scales.
 
 ### Read-only MCP server
@@ -43,6 +44,7 @@ Remote 更名为 NestDeck。**首次升级桌面版时，请退出 Remote，手�
 ### 本地终端与工作区
 
 - 桌面主机库新增 Local 分组，排在“全部”之后。新建本地终端时可选择本机已安装的 Shell。重复打开同一配置会创建独立的终端标签页。
+- 修复了 macOS 上本地 Shell 正常退出后偶发的清理错误。该问题也会导致 `osx-x64` 的 Native AOT 冒烟测试失败。
 - 支持拖动会话标签调整顺序。改进了 Windows 任务栏和托盘图标在不同缩放比例下的清晰度。
 
 ### 只读 MCP 服务

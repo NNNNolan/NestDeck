@@ -5,10 +5,12 @@ namespace NestDeck.Platform;
 
 internal sealed class LocalTerminalSession : ITerminalSession
 {
+    private const int ExitWaitMilliseconds = 2_000;
     private readonly IPtyConnection _terminal;
+    private volatile bool _outputClosed;
     private int _disposed;
 
-    private LocalTerminalSession(IPtyConnection terminal)
+    internal LocalTerminalSession(IPtyConnection terminal)
     {
         _terminal = terminal;
     }
@@ -41,8 +43,16 @@ internal sealed class LocalTerminalSession : ITerminalSession
         return session;
     }
 
-    public ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
-        _terminal.ReaderStream.ReadAsync(buffer, cancellationToken);
+    public async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        var count = await _terminal.ReaderStream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+        if (count == 0 && !buffer.IsEmpty)
+        {
+            _outputClosed = true;
+        }
+
+        return count;
+    }
 
     public ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default) =>
         _terminal.WriterStream.WriteAsync(data, cancellationToken);
@@ -65,10 +75,18 @@ internal sealed class LocalTerminalSession : ITerminalSession
 
         try
         {
-            if (!_terminal.HasExited)
+            if (_terminal.HasExited)
             {
-                await _terminal.KillAsync().ConfigureAwait(false);
+                return;
             }
+
+            // Unix PTY output can reach EOF before Porta.Pty reaps the shell.
+            if (_outputClosed && await Task.Run(() => _terminal.WaitForExit(ExitWaitMilliseconds)).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            await _terminal.KillAsync().ConfigureAwait(false);
         }
         finally
         {

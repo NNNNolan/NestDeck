@@ -10,6 +10,7 @@ Remote is now NestDeck. For the first desktop upgrade, quit Remote, install Nest
 
 - Configure SSH jump hosts, SOCKS5 or HTTP CONNECT proxies, and named tunnels that can start automatically.
 - Open independent local terminals and drag tabs to reorder them. Windows tray and taskbar icons scale more clearly across displays.
+- Fixed an intermittent error when closing local terminals on macOS after the shell exited.
 - Manage Docker or Podman containers with automatic engine detection after SSH connects.
 - Query anonymized host information and session status through the read-only MCP server.
 
@@ -25,6 +26,7 @@ Remote 更名为 NestDeck。首次升级桌面版时，请先退出 Remote，手
 
 - SSH 支持多级跳板、SOCKS5 和 HTTP CONNECT 代理，以及可命名、保存和自动启动的隧道。
 - 桌面端新增 Local 本地终端，支持多开和拖动标签排序。优化 Windows 任务栏和托盘图标的清晰度。
+- 修复 macOS 本地 Shell 正常退出后偶发的终端关闭错误。
 - SSH 连接后自动识别 Docker 或 Podman，可在同一面板管理容器。
 - 新增只读 MCP 服务，可查询脱敏主机清单和会话状态。
 
