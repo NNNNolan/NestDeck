@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: MIT
+// Copyright 2026 VelaShell Labs
+//
+// 规范依据:
+//   OpenSSH sshd(8) 的 SSH_KNOWN_HOSTS 章节（含 @cert-authority / @revoked）
+//   行为规格: spec/03-key-exchange.md §5.4、§5.5
+
+namespace NestDeck.Protocols.Ssh.HostKeys;
+
+/// <summary><c>known_hosts</c> 里的一条。</summary>
+/// <param name="Patterns">主机模式（逗号分隔的原文已经拆开）。</param>
+/// <param name="IsHashed">主机名是不是 <c>|1|salt|hash</c> 形式。</param>
+/// <param name="Marker"><c>@cert-authority</c> 或 <c>@revoked</c>；没有则为空。</param>
+/// <param name="KeyType">密钥类型。</param>
+/// <param name="KeyBlob">公钥 blob。</param>
+/// <param name="LineNumber">在文件里的行号（1 起）。</param>
+public sealed record KnownHostEntry(
+    IReadOnlyList<string> Patterns,
+    bool IsHashed,
+    string Marker,
+    string KeyType,
+    ReadOnlyMemory<byte> KeyBlob,
+    int LineNumber)
+{
+    /// <summary>吊销标记（sshd(8) 的 SSH_KNOWN_HOSTS 一节）。</summary>
+    internal const string RevokedMarker = "@revoked";
+
+    /// <summary>证书颁发者标记（sshd(8) 的 SSH_KNOWN_HOSTS 一节）。</summary>
+    internal const string CertificateAuthorityMarker = "@cert-authority";
+
+    /// <summary>这一条是不是「此密钥已吊销」。</summary>
+    public bool IsRevoked => Marker == RevokedMarker;
+
+    /// <summary>这一条是不是证书颁发者。</summary>
+    public bool IsCertificateAuthority => Marker == CertificateAuthorityMarker;
+}

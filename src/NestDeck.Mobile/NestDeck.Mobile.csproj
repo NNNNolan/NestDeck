@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="NestDeck.Mobile.Tests" />
+    <ProjectReference Include="..\NestDeck.Core\NestDeck.Core.csproj" />
+    <ProjectReference Include="..\NestDeck.Services\NestDeck.Services.csproj" />
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="TKCode.Arc" />
+    <PackageReference Include="TKCode.Arc.Terminal" />
+  </ItemGroup>
+</Project>

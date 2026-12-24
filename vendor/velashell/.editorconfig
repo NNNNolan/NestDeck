@@ -1,6 +1,0 @@
-# Vendored VelaShell sources. Mirror the upstream IDE style preferences locally.
-[*.cs]
-csharp_style_namespace_declarations = file_scoped:warning
-dotnet_diagnostic.IDE0160.severity = none
-csharp_style_expression_bodied_methods = when_on_single_line:silent
-dotnet_diagnostic.IDE0022.severity = silent

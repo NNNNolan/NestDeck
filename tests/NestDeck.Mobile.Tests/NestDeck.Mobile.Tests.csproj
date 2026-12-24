@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <ProjectReference Include="..\..\src\NestDeck.Core\NestDeck.Core.csproj" />
+    <ProjectReference Include="..\..\src\NestDeck.Mobile\NestDeck.Mobile.csproj" />
+    <ProjectReference Include="..\..\src\NestDeck.Rdp\NestDeck.Rdp.csproj" />
+    <ProjectReference Include="..\..\src\NestDeck.Services\NestDeck.Services.csproj" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="MSTest.TestAdapter" />
+    <PackageReference Include="MSTest.TestFramework" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\NestDeck.Core\NestDeck.Core.csproj" />
+    <ProjectReference Include="..\NestDeck.Security\NestDeck.Security.csproj" />
+    <ProjectReference Include="..\Protocols\NestDeck.Protocols.Rdp\NestDeck.Protocols.Rdp.csproj" />
+  </ItemGroup>
+</Project>

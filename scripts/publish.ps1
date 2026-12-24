@@ -13,7 +13,7 @@ $publishDirectory = "artifacts/publish/$RuntimeIdentifier"
 $releaseDirectory = 'artifacts/release'
 New-Item -ItemType Directory -Path $releaseDirectory -Force | Out-Null
 
-dotnet publish src/Remote.UI/Remote.UI.csproj -c Release -r $RuntimeIdentifier `
+dotnet publish src/NestDeck/NestDeck.csproj -c Release -r $RuntimeIdentifier `
     --self-contained true --disable-build-servers -maxcpucount:1 `
     -p:UseSharedCompilation=false -p:PublishAot=true -p:Version=$Version `
     -p:DebugType=None -p:StripSymbols=true -p:EmbedNativeLibraries=true `
@@ -21,8 +21,8 @@ dotnet publish src/Remote.UI/Remote.UI.csproj -c Release -r $RuntimeIdentifier `
 if ($LASTEXITCODE -ne 0) { throw "Native AOT publish failed for $RuntimeIdentifier." }
 
 $extension = if ($IsWindows) { '.exe' } else { '' }
-$binary = Join-Path $releaseDirectory "Remote-$RuntimeIdentifier$extension"
-Copy-Item -LiteralPath (Join-Path $publishDirectory "Remote.UI$extension") -Destination $binary -Force
+$binary = Join-Path $releaseDirectory "NestDeck-$RuntimeIdentifier$extension"
+Copy-Item -LiteralPath (Join-Path $publishDirectory "NestDeck$extension") -Destination $binary -Force
 $binary = (Resolve-Path -LiteralPath $binary).Path
 if (-not $IsWindows) {
     chmod +x $binary

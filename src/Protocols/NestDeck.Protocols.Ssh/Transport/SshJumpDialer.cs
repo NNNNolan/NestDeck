@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: MIT
+// Copyright 2026 VelaShell Labs
+//
+// 规范依据:
+//   RFC 4254 §7.2  direct-tcpip:经跳板主机到达目标
+//   行为规格:      spec/09-dialing.md §5
+
+using NestDeck.Protocols.Ssh.Auth;
+using NestDeck.Protocols.Ssh.Channels;
+using NestDeck.Protocols.Ssh.Diagnostics;
+using NestDeck.Protocols.Ssh.Session;
+
+namespace NestDeck.Protocols.Ssh.Transport;
+
+/// <summary>经另一台 SSH 主机（跳板，<c>ProxyJump</c> / <c>ssh -J</c>）拨号。由 <see cref="DialerChain.Jump(SshConnectionOptions)"/> 创建。</summary>
+/// <remarks>
+/// <para>
+/// 跳板本身是一条完整的 SSH 连接；到目标的字节流是它上面的一条 <c>direct-tcpip</c> 通道。
+/// 跳板的 <see cref="SshConnectionOptions.Dialer"/> 可以又是一个代理或跳板 ——
+/// 多级跳板就是这么嵌套出来的，不需要另外的机制。
+/// </para>
+/// <para>
+/// <b>返回的流拥有这条跳板连接</b>：流释放时先关通道、再断开跳板。
+/// 跳板连接不在多次拨号之间共享 —— 共享会让一条连接的生命周期取决于另一条；
+/// 断线重连时每次拨号都重新连一遍跳板。
+/// </para>
+/// <para>
+/// 目标地址<b>从跳板的视角</b>解析：内网名字、<c>localhost</c> 都指跳板那边。
+/// </para>
+/// <para>
+/// 跳板连接有两种来法：给出它的连接参数（库来连，外层的连接计时器会传进去），
+/// 或者给一个回调（调用方要按跳逐个准备凭据时用，比如先连 ssh-agent）——
+/// 回调拿到的 <see cref="SshJumpContext"/> 带着外层的计时器，两种来法停表的行为一样。
+/// </para>
+/// </remarks>
+internal sealed class SshJumpDialer : ISshTransportDialer, ISshDialKindSource
+{
+    private readonly Func<SshDialTarget, CancellationToken, ValueTask<SshConnection>> _connect;
+    private readonly SshEndPoint _jump;
+    private readonly string _jumpName;
+
+    /// <summary>用跳板的连接参数构造：库自己去连它。</summary>
+    /// <param name="jumpHost">跳板的连接参数：它自己的凭据、主机密钥策略，以及<b>它自己的拨号器</b>。</param>
+    internal SshJumpDialer(SshConnectionOptions jumpHost)
+    {
+        ArgumentNullException.ThrowIfNull(jumpHost);
+        JumpHost = jumpHost;
+        _jump = new SshEndPoint(jumpHost.Host, jumpHost.Port);
+        _jumpName = $"{jumpHost.UserName}@{_jump}";
+
+        // 跳板这一跳的整个建连都发生在外层的拨号阶段里 ——
+        // 把外层的计时器交给它，它在等用户裁决主机密钥时外层也停表（spec/09 §2.4）。
+        _connect = (target, ct) => SshConnection.ConnectAsync(
+            jumpHost with { OuterDeadline = target.Deadline, MetricsHost = target.MetricsHost }, ct);
+    }
+
+    /// <summary>用回调构造：跳板连接由调用方建。</summary>
+    /// <param name="jump">跳板的地址（进诊断信息与逐跳记录）。</param>
+    /// <param name="connect">
+    /// 建立到跳板的连接；每次拨号调一次。回调拿到的上下文带着外层的计时器 ——
+    /// 它用 <see cref="SshJumpContext.ConnectAsync"/> 连，跳板上等人时外层也停表。
+    /// </param>
+    internal SshJumpDialer(SshEndPoint jump, Func<SshJumpContext, CancellationToken, ValueTask<SshConnection>> connect)
+    {
+        ArgumentNullException.ThrowIfNull(connect);
+        _jump = jump;
+        _jumpName = jump.ToString();
+        _connect = (target, ct) => connect(new SshJumpContext(jump, target.Deadline, target.MetricsHost), ct);
+    }
+
+    /// <summary>跳板的连接参数；用回调构造时为 <see langword="null"/>。</summary>
+    internal SshConnectionOptions? JumpHost { get; }
+
+    /// <inheritdoc />
+    public SshDialKind Kind => SshDialKind.SshJump;
+
+    /// <inheritdoc />
+    public async ValueTask<Stream> DialAsync(SshDialTarget target, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+
+        SshEndPoint jump = _jump;
+        long startedAt = Environment.TickCount64;
+
+        SshConnection connection;
+        try
+        {
+            connection = await _connect(target, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex) when (target.Deadline is { IsExpired: true })
+        {
+            // 外层的计时器在跳板这一跳建连时到点了。原样当取消往外传的话，外层只知道自己在「拨号」，
+            // 报出来的是「建立 TCP 连接超时」—— 可卡住的是跳板的握手。说清是哪一跳。
+            throw OuterTimeout(jump, $"经跳板 {_jumpName} 建连时超时", startedAt, ex, SshConnectFailureKind.JumpConnectTimeout, _jumpName);
+        }
+        catch (SshAuthenticationException ex) when (ex.InnerException is not SshAuthenticationException)
+        {
+            // 〔FW-D4〕跳板自己的认证没过：仍然是认证失败，逐条尝试记录与服务端给的方法留在最外层，
+            // 只在消息里说清是哪一跳。曾经改写成 SshConnectException，Attempts / ServerOffered 只剩在 InnerException 里，
+            // 宿主据此把它当成「连不上」而不是「认证失败」。更深一跳已经这样改写过的（内层就是认证失败）原样往外传。
+            throw new SshAuthenticationException(
+                ex.Reason, $"跳板 {_jumpName} 认证失败：{ex.Message}", ex.Attempts, ex.ServerOffered, ex.PartialSuccessAchieved, ex);
+        }
+        catch (SshException ex) when (ex is not SshAuthenticationException)
+        {
+            IReadOnlyList<SshHopInfo> hops = ex is SshConnectException { Hops.Count: > 0 } connect
+                ? [.. connect.Hops, DialHops.Hop(SshDialKind.SshJump, jump, succeeded: false, startedAt, ex.Message)]
+                : [DialHops.Hop(SshDialKind.SshJump, jump, succeeded: false, startedAt, ex.Message)];
+
+            throw DialHops.Rewrap(ex, $"连不上跳板 {_jumpName}：{ex.Message}", hops, SshConnectFailureKind.JumpConnectFailed, _jumpName);
+        }
+
+        SshHopInfo reachedJump = DialHops.Hop(SshDialKind.SshJump, jump, succeeded: true, startedAt);
+        long tunnelStartedAt = Environment.TickCount64;
+
+        try
+        {
+            // originator 填 127.0.0.1:0：我们没有一个真实的来源套接字，
+            // 编造一个看起来真实的地址只会误导跳板的日志（spec/09 §5）。
+            SshChannel channel = await connection
+                .OpenTcpTunnelAsync(target.EndPoint.Host, target.EndPoint.Port, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+
+            return new SshChannelStream(channel, ownsChannel: true, owner: connection);
+        }
+        catch (Exception ex)
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+
+            if (ex is OperationCanceledException canceled && target.Deadline is { IsExpired: true })
+            {
+                SshConnectException timeout = OuterTimeout(
+                    target.EndPoint, $"跳板 {jump} 转发到 {target.EndPoint} 时超时", tunnelStartedAt, canceled,
+                    SshConnectFailureKind.JumpForwardTimeout, jump.ToString(), target.EndPoint);
+                throw new SshConnectException(timeout.Reason, timeout.Phase, timeout.Message, ex)
+                {
+                    Hops = [reachedJump, .. timeout.Hops],
+                    FailureKind = timeout.FailureKind,
+                    Via = timeout.Via,
+                    Target = timeout.Target,
+                };
+            }
+
+            if (ex is not SshException)
+            {
+                throw;
+            }
+
+            string detail = ex.Message;
+            IReadOnlyList<SshHopInfo> hops =
+                [reachedJump, DialHops.Hop(SshDialKind.SshJump, target.EndPoint, succeeded: false, tunnelStartedAt, detail)];
+
+            // 〔spec/09 §2.2〕只有跳板回了 CHANNEL_OPEN_FAILURE 才是「不肯转发」。
+            // 开隧道时跳板自己断了（ClosedByPeer）、违反了协议，照原因码报 —— 曾经一律改写成 ProxyRefused，
+            // 断线被说成了「跳板拒绝」。
+            if (ex is not SshChannelException { Reason: SshFailureReason.ChannelOpenFailed })
+            {
+                throw DialHops.Rewrap(ex, $"跳板 {jump} 在转发到 {target.EndPoint} 时出了问题：{detail}", hops,
+                    SshConnectFailureKind.JumpForwardFailed, jump.ToString(), target.EndPoint);
+            }
+
+            throw new SshConnectException(
+                SshFailureReason.ProxyRefused, SshPhase.Dialing,
+                $"跳板 {jump} 不肯转发到 {target.EndPoint}：{detail}", ex)
+            {
+                Hops = hops,
+                FailureKind = SshConnectFailureKind.JumpForwardRefused,
+                Via = jump.ToString(),
+                Target = target.EndPoint.ToString(),
+            };
+        }
+    }
+
+    private static SshConnectException OuterTimeout(
+        SshEndPoint where, string message, long startedAt, OperationCanceledException inner,
+        SshConnectFailureKind kind, string via, SshEndPoint? target = null) =>
+        new(SshFailureReason.Timeout, SshPhase.Dialing,
+            $"{message}（外层连接的计时器到点了；等人输入的时间不算在内）。", inner)
+        {
+            Hops = [DialHops.Hop(SshDialKind.SshJump, where, succeeded: false, startedAt, "超时")],
+            FailureKind = kind,
+            Via = via,
+            Target = target?.ToString(),
+        };
+}

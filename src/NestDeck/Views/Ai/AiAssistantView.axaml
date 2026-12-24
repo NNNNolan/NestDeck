@@ -1,0 +1,495 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:res="using:NestDeck.Resources"
+             xmlns:vm="using:NestDeck.ViewModels.Ai"
+             x:Class="NestDeck.Views.Ai.AiAssistantView"
+             x:DataType="vm:AiAssistantViewModel"
+             AutomationProperties.Name="{res:Loc Key=AssistantTitle}">
+  <UserControl.Styles>
+    <Style Selector="arc|Markdown[IsVisible=True]">
+      <Setter Property="OpensLinks" Value="False" />
+      <Setter Property="FontSize" Value="{DynamicResource UiFontSize11}" />
+    </Style>
+    <Style Selector="arc|Button.assistant-icon">
+      <Setter Property="Variant" Value="Ghost" />
+      <Setter Property="Size" Value="Small" />
+      <Setter Property="Width" Value="28" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+    </Style>
+    <Style Selector=":is(TemplatedControl)#PART_User /template/ Border[IsVisible=True]">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="10,26,10,5" />
+    </Style>
+    <Style Selector=":is(TemplatedControl)#PART_User">
+      <Setter Property="AdornerLayer.Adorner">
+        <Template>
+          <StackPanel Orientation="Horizontal" Spacing="6" IsHitTestVisible="False" Margin="11,9,0,0" VerticalAlignment="Top">
+            <TextBlock Text="{res:Loc Key=AssistantRoleUser}" Foreground="{DynamicResource Subdued}" FontSize="9" FontWeight="SemiBold" />
+            <TextBlock Classes="message-time" Loaded="OnMessageTimeLoaded" />
+          </StackPanel>
+        </Template>
+      </Setter>
+    </Style>
+    <Style Selector="TextBlock.message-time">
+      <Setter Property="FontSize" Value="9" />
+      <Setter Property="Foreground" Value="{DynamicResource Subdued}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector=":is(Panel)#PART_Lane StackPanel#PART_Actions[IsVisible=True]">
+      <Setter Property="Margin" Value="0,-8,0,0" />
+      <Setter Property="FlowDirection" Value="LeftToRight" />
+    </Style>
+    <Style Selector=":is(Panel)#PART_Lane">
+      <Setter Property="FlowDirection" Value="RightToLeft" />
+    </Style>
+    <Style Selector="Border#PART_Bubble[IsVisible=True]">
+      <Setter Property="FlowDirection" Value="LeftToRight" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="0,0,0,5" />
+    </Style>
+    <Style Selector="Border#PART_Bubble :is(TextBlock)#PART_Text[IsVisible=True]">
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+      <Setter Property="FontSize" Value="{DynamicResource UiFontSize11}" />
+      <Setter Property="LineHeight" Value="17" />
+    </Style>
+    <Style Selector=":is(TemplatedControl)#PART_Reply /template/ StackPanel:not(StackPanel#PART_Tools):not(StackPanel#PART_Details)">
+      <Setter Property="Margin" Value="0,23,0,0" />
+    </Style>
+    <Style Selector=":is(TemplatedControl)#PART_Reply">
+      <Setter Property="AdornerLayer.Adorner">
+        <Template>
+          <StackPanel IsHitTestVisible="False" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+            <Border Width="18" Height="18" CornerRadius="5" Background="{DynamicResource Ink}">
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Sparkles}" Size="10" Width="10" Height="10" Foreground="{DynamicResource AccentInk}" />
+            </Border>
+            <TextBlock Text="NestDeck AI" Foreground="{DynamicResource Subdued}" VerticalAlignment="Center" FontSize="9" FontWeight="SemiBold" />
+            <TextBlock Classes="message-time" Loaded="OnMessageTimeLoaded" />
+          </StackPanel>
+        </Template>
+      </Setter>
+    </Style>
+    <Style Selector="Border#PART_Panel[IsVisible=True]">
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="Border#PART_Dock[IsVisible=True]">
+      <Setter Property="Background" Value="{DynamicResource Workspace}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="0,1,0,0" />
+    </Style>
+    <Style Selector="arc|AiComposer /template/ Border#PART_Surface[IsVisible=True]">
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+    </Style>
+    <Style Selector="arc|AiComposer /template/ :is(TemplatedControl)#PART_Editor[IsVisible=True]">
+      <Setter Property="FontSize" Value="{DynamicResource UiFontSize12}" />
+    </Style>
+    <Style Selector="arc|AiComposer /template/ :is(TemplatedControl)#PART_Send[IsVisible=True]">
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Height" Value="30" />
+    </Style>
+    <Style Selector=":is(TemplatedControl)#PART_Send /template/ Border#PART_Frame[IsVisible=True]">
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="Background" Value="{DynamicResource Ink}" />
+    </Style>
+    <Style Selector="arc|Select#ApprovalMode /template/ arc|ArcGlyph#PART_Chevron[IsVisible=True]">
+      <Setter Property="Margin" Value="2,0,0,0" />
+    </Style>
+    <Style Selector="arc|Button.approval">
+      <Setter Property="FontSize" Value="{DynamicResource UiFontSize11}" />
+      <Setter Property="MinHeight" Value="27" />
+      <Setter Property="Padding" Value="8,0" />
+      <Setter Property="CornerRadius" Value="7" />
+    </Style>
+    <Style Selector="TextBlock.assistant-status">
+      <Setter Property="FontSize" Value="{DynamicResource UiFontSize12}" />
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.assistant-status.error">
+      <Setter Property="Foreground" Value="{DynamicResource Amber}" />
+    </Style>
+    <Style Selector="TextBlock.history-status">
+      <Setter Property="FontSize" Value="{DynamicResource UiFontSize12}" />
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.history-status.error">
+      <Setter Property="Foreground" Value="{DynamicResource Amber}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,*,Auto"
+        Background="{DynamicResource Panel}">
+
+    <Border Height="44" BorderBrush="{DynamicResource Line}"
+            BorderThickness="0,0,0,1">
+      <Grid Margin="13,0,10,0"
+            ColumnDefinitions="Auto,*,Auto"
+            ColumnSpacing="6">
+        <StackPanel Orientation="Horizontal"
+                    Spacing="6"
+                    VerticalAlignment="Center">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Sparkles}"
+                        Size="14"
+                        Foreground="{DynamicResource Muted}" />
+          <TextBlock Text="{res:Loc Key=AssistantTitle}"
+                     FontSize="{DynamicResource HostEndpointSize}"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource Ink}"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+
+        <Border x:Name="ModelPill" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}"
+                BorderThickness="1" CornerRadius="5" Padding="6,2" ToolTip.Tip="{Binding ModelName}">
+          <TextBlock Text="{Binding ModelName}" TextTrimming="CharacterEllipsis"
+                     FontSize="9" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" />
+        </Border>
+
+        <StackPanel Grid.Column="2"
+                    Orientation="Horizontal"
+                    Spacing="4"
+                    VerticalAlignment="Center">
+          <arc:Button x:Name="HistoryButton"
+                      Classes="assistant-icon"
+                      Command="{Binding OpenHistoryCommand}"
+                      AutomationProperties.Name="{res:Loc Key=AssistantHistory}"
+                      ToolTip.Tip="{res:Loc Key=AssistantHistory}">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Clock}" Size="14" />
+          </arc:Button>
+
+          <arc:Button x:Name="SettingsButton" IsVisible="{Binding !HasSessionContext}"
+                      Classes="assistant-icon"
+                      Command="{Binding OpenSettingsCommand}"
+                      AutomationProperties.Name="{res:Loc Key=AssistantSettings}"
+                      ToolTip.Tip="{res:Loc Key=AssistantSettings}">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Settings}" Size="14" />
+          </arc:Button>
+
+          <arc:Button x:Name="CloseAssistantButton"
+                      Classes="assistant-icon"
+                      Command="{Binding RequestCloseCommand}"
+                      AutomationProperties.Name="{res:Loc Key=AssistantClose}"
+                      ToolTip.Tip="{res:Loc Key=AssistantClose}">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.X}" Size="14" />
+          </arc:Button>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <StackPanel Grid.Row="1">
+      <Border x:Name="SessionContext" IsVisible="{Binding HasSessionContext}" Padding="11,9"
+              Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Hairline}" BorderThickness="0,0,0,1">
+        <Grid ColumnDefinitions="26,*,Auto" ColumnSpacing="8">
+          <Border Width="26" Height="26" CornerRadius="7" Background="{DynamicResource AccentWash}">
+            <arc:ArcGlyph x:Name="SessionIcon" Size="13" Width="13" Height="13" Foreground="{DynamicResource Subdued}" />
+          </Border>
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="{Binding ContextTitle}" ToolTip.Tip="{Binding ContextTitle}"
+                       FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis" />
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="{Binding ProtocolLabel}" Foreground="{DynamicResource Subdued}" FontSize="9" />
+              <TextBlock Text="{res:Loc Key=SessionConnected}" Foreground="{DynamicResource Subdued}" FontSize="9" />
+            </StackPanel>
+          </StackPanel>
+          <arc:Button x:Name="SessionMenuButton" Grid.Column="2" Classes="assistant-icon" Click="OnSessionMenuClick"
+                      AutomationProperties.Name="{res:Loc Key=More}" ToolTip.Tip="{res:Loc Key=More}">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Ellipsis}" Size="14" />
+          </arc:Button>
+          <arc:Popover x:Name="SessionMenu" Placement="Bottom" Alignment="End" Offset="5">
+            <StackPanel Spacing="2">
+              <ItemsControl ItemsSource="{Binding Suggestions}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AiSuggestionViewModel">
+                    <arc:Button Content="{Binding Text}" Command="{Binding UseCommand}" Click="OnSessionMenuItemClick"
+                                HorizontalContentAlignment="Left" Variant="Ghost" Size="Small" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <arc:Button Content="{res:Loc Key=AssistantNewConversation}" Command="{Binding NewConversationCommand}"
+                          Click="OnSessionMenuItemClick" HorizontalContentAlignment="Left" Variant="Ghost" Size="Small" />
+              <arc:Button Content="{res:Loc Key=AssistantSettings}" Command="{Binding OpenSettingsCommand}"
+                          Click="OnSessionMenuItemClick" HorizontalContentAlignment="Left" Variant="Ghost" Size="Small" />
+            </StackPanel>
+          </arc:Popover>
+        </Grid>
+      </Border>
+      <Border IsVisible="{Binding IsArchived}" Background="{DynamicResource AccentWash}" Padding="11,8">
+        <TextBlock Text="{res:Loc Key=AssistantArchivedNotice}" FontSize="{DynamicResource UiFontSize11}"
+                   Foreground="{DynamicResource Muted}" TextWrapping="Wrap" />
+      </Border>
+    </StackPanel>
+
+    <arc:AiChat x:Name="Chat"
+                Grid.Row="2"
+                Background="{DynamicResource Panel}"
+                ClipToBounds="True"
+                IsAttachmentEnabled="{Binding CanAttachImage}"
+                AcceptedFileTypes=".png,.jpg,.jpeg"
+                GreetingText="{res:Loc Key=AssistantWelcome}"
+                PlaceholderText="{Binding MessagePlaceholder}">
+      <arc:AiChat.ToolDetailTemplate>
+        <DataTemplate x:DataType="vm:AiSshActionToolItem">
+          <Border BorderBrush="{DynamicResource Accent}" BorderThickness="3,0,0,0" CornerRadius="9" Margin="-1">
+            <arc:Card HorizontalContentAlignment="Stretch" Background="{DynamicResource Surface}"
+                      BorderBrush="{DynamicResource AccentBorder}" BorderThickness="0,1,1,1" CornerRadius="6,9,9,6">
+              <StackPanel Spacing="8">
+                <StackPanel.Styles>
+                  <Style Selector="TextBlock">
+                    <Setter Property="FontSize" Value="{DynamicResource UiFontSize10}" />
+                    <Setter Property="LineHeight" Value="14" />
+                  </Style>
+                </StackPanel.Styles>
+                <Grid ColumnDefinitions="25,*" ColumnSpacing="8">
+                  <Border Width="25" Height="25" Background="{DynamicResource AccentWash}" CornerRadius="7">
+                    <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ShieldCheck}" Size="13" Width="13" Height="13" Foreground="{DynamicResource Subdued}" />
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding DoneLabel}" TextWrapping="Wrap" FontSize="10.5" IsVisible="{Binding !HasCommand}"
+                             FontWeight="SemiBold" Foreground="{DynamicResource Ink}" />
+                  <TextBlock Text="{res:Loc Key=AssistantCommandRequest}" TextWrapping="Wrap" FontSize="10.5"
+                             IsVisible="{Binding HasCommand}" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" />
+                    <TextBlock IsVisible="{Binding IsPending}" Text="{res:Loc Key=AssistantApprovalPending}"
+                               FontSize="9" Foreground="{DynamicResource Subdued}" />
+                  </StackPanel>
+                </Grid>
+
+                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="2">
+                  <TextBlock Text="{res:Loc Key=AssistantSshHost}"
+                             Foreground="{DynamicResource Muted}" />
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding HostText}"
+                             FontFamily="{DynamicResource TerminalFontFamily}"
+                             TextWrapping="Wrap" />
+                  <TextBlock Grid.Row="1"
+                             Text="{res:Loc Key=AssistantSshAccount}"
+                             Foreground="{DynamicResource Muted}" />
+                  <TextBlock Grid.Row="1"
+                             Grid.Column="1"
+                             Text="{Binding AccountText}"
+                             FontFamily="{DynamicResource TerminalFontFamily}"
+                             TextWrapping="Wrap" />
+                  <TextBlock Grid.Row="2"
+                             Text="{res:Loc Key=AssistantSshDirectory}"
+                             Foreground="{DynamicResource Muted}" />
+                  <TextBlock Grid.Row="2"
+                             Grid.Column="1"
+                             Text="{Binding WorkingDirectoryText}"
+                             FontFamily="{DynamicResource TerminalFontFamily}"
+                             TextWrapping="Wrap" />
+                  <TextBlock Grid.Row="3" Text="{res:Loc Key=AssistantSshTimeout}"
+                             IsVisible="{Binding HasTimeout}"
+                             Foreground="{DynamicResource Muted}" />
+                  <TextBlock Grid.Row="3" Grid.Column="1"
+                             Text="{Binding TimeoutText}"
+                             IsVisible="{Binding HasTimeout}"
+                             TextWrapping="Wrap" />
+                  <TextBlock Grid.Row="4"
+                             Text="{res:Loc Key=AssistantSshPurpose}"
+                             Foreground="{DynamicResource Muted}"
+                             IsVisible="{Binding HasPurpose}" />
+                  <TextBlock Grid.Row="4"
+                             Grid.Column="1"
+                             Text="{Binding PurposeText}"
+                             TextWrapping="Wrap"
+                             IsVisible="{Binding HasPurpose}" />
+                </Grid>
+
+                <Border IsVisible="{Binding HasCommand}" Background="{DynamicResource SurfaceSubtle}" CornerRadius="6"
+                        BorderThickness="1" BorderBrush="{DynamicResource Hairline}" Padding="8,7">
+                  <SelectableTextBlock Text="{Binding CommandText}" FontFamily="{DynamicResource TerminalFontFamily}"
+                                       Foreground="{DynamicResource Muted}" FontSize="10" LineHeight="15" TextWrapping="Wrap" />
+                </Border>
+
+                <TextBlock Text="{Binding ImpactText}"
+                           Foreground="{DynamicResource Muted}"
+                           TextWrapping="Wrap" />
+
+                <WrapPanel IsVisible="{Binding IsPending}" HorizontalAlignment="Right" ItemSpacing="6" LineSpacing="4">
+                  <arc:Button Classes="approval" Content="{res:Loc Key=AssistantSshReject}"
+                              Command="{Binding RejectCommand}" Variant="Secondary" Size="Small" />
+                  <arc:Button Classes="approval" Content="{res:Loc Key=AssistantSshAllowSession}"
+                              IsVisible="{Binding Activity.CanRememberApproval}" Command="{Binding AllowSessionCommand}" Variant="Secondary" Size="Small" />
+                  <arc:Button Classes="approval" Content="{res:Loc Key=AssistantSshApproveOnce}"
+                              Command="{Binding ApproveOnceCommand}" Variant="Primary" Size="Small" />
+                </WrapPanel>
+
+                <Grid ColumnDefinitions="Auto,*"
+                      ColumnSpacing="7"
+                      IsVisible="{Binding !IsPending}">
+                  <arc:ProgressRing IsIndeterminate="True"
+                                    Size="Small"
+                                    Width="14"
+                                    Height="14"
+                                    IsVisible="{Binding IsRunning}"
+                                    VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding StatusText}"
+                             TextWrapping="Wrap" />
+                </Grid>
+
+                <StackPanel IsVisible="{Binding HasResult}"
+                            Spacing="4">
+                  <UniformGrid Columns="3" ColumnSpacing="5" IsVisible="{Binding Metrics, Converter={x:Static ObjectConverters.IsNotNull}}">
+                    <UniformGrid.Styles>
+                      <Style Selector="Border.metric">
+                        <Setter Property="Padding" Value="7,6" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+                        <Setter Property="BorderThickness" Value="1" />
+                        <Setter Property="CornerRadius" Value="7" />
+                      </Style>
+                      <Style Selector="TextBlock.metric-label">
+                        <Setter Property="Foreground" Value="{DynamicResource Subdued}" />
+                        <Setter Property="FontSize" Value="8" />
+                        <Setter Property="LineHeight" Value="11" />
+                        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                      </Style>
+                    </UniformGrid.Styles>
+                    <Border Classes="metric">
+                      <StackPanel Spacing="1">
+                        <TextBlock Classes="metric-label" Text="{res:Loc Key=AssistantLoadAverage}" />
+                        <TextBlock Text="{Binding Metrics.Load, StringFormat={}{0:F2}, TargetNullValue=—}" FontWeight="SemiBold" />
+                      </StackPanel>
+                    </Border>
+                    <Border Classes="metric">
+                      <StackPanel Spacing="1">
+                        <TextBlock Classes="metric-label" Text="{res:Loc Key=AssistantProcessors}" />
+                        <TextBlock Text="{Binding Metrics.LogicalProcessors, TargetNullValue=—}" FontWeight="SemiBold" />
+                      </StackPanel>
+                    </Border>
+                    <Border Classes="metric">
+                      <StackPanel Spacing="1">
+                        <TextBlock Classes="metric-label" Text="{res:Loc Key=SessionMonitorMemory}" />
+                        <TextBlock Text="{Binding Metrics.MemoryPercent, StringFormat={}{0:0.#}%, TargetNullValue=—}" FontWeight="SemiBold" />
+                      </StackPanel>
+                    </Border>
+                  </UniformGrid>
+                  <TextBlock Text="{res:Loc Key=AssistantSshActionResult}"
+                             Foreground="{DynamicResource Muted}" />
+                  <arc:ScrollArea MaxHeight="180">
+                    <SelectableTextBlock Text="{Binding ResultText}"
+                                         FontFamily="{DynamicResource TerminalFontFamily}" FontSize="{DynamicResource UiFontSize10}"
+                                         TextWrapping="Wrap" />
+                  </arc:ScrollArea>
+                  <arc:Button Content="{res:Loc Key=AssistantSshUseResult}"
+                              Command="{Binding UseResultCommand}"
+                              IsVisible="{Binding CanUseResult}"
+                              HorizontalAlignment="Left"
+                              Variant="Secondary"
+                              Size="Small" />
+                </StackPanel>
+              </StackPanel>
+            </arc:Card>
+          </Border>
+        </DataTemplate>
+      </arc:AiChat.ToolDetailTemplate>
+    </arc:AiChat>
+
+    <ItemsControl x:Name="SuggestionBar" Grid.Row="2" VerticalAlignment="Bottom"
+                  ItemsSource="{Binding Suggestions}" Margin="12,0,12,54" ClipToBounds="True">
+      <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:AiSuggestionViewModel">
+          <arc:Button Command="{Binding UseCommand}" Content="{Binding Text}" Variant="Ghost" Size="Small"
+                      FontSize="{DynamicResource UiFontSize11}" Padding="6,0" MinHeight="0" Height="20" CornerRadius="5"
+                      Background="{DynamicResource SurfaceSubtle}" Foreground="{DynamicResource Muted}" />
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <arc:Select x:Name="ApprovalMode" Grid.Row="2" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                Margin="19,0,0,19" Size="Small" MinWidth="0" Variant="Ghost" FontSize="{DynamicResource UiFontSize12}"
+                IsVisible="{Binding CanChooseSshApproval}" ToolTip.Tip="{Binding ApprovalHint}"
+                AutomationProperties.Name="{res:Loc Key=AssistantApprovalMode}"
+                SelectedValue="{Binding Approval, Mode=TwoWay}">
+      <arc:SelectItem Content="{res:Loc Key=AssistantApprovalAsk}" Value="{x:Static vm:SshApprovalMode.Ask}" />
+      <arc:SelectItem Content="{res:Loc Key=AssistantApprovalAuto}" Value="{x:Static vm:SshApprovalMode.Auto}" />
+      <arc:SelectItem Content="{res:Loc Key=AssistantApprovalFull}" Value="{x:Static vm:SshApprovalMode.FullControl}" />
+    </arc:Select>
+
+    <StackPanel Grid.Row="3" Margin="12,0" Spacing="6">
+      <TextBlock x:Name="AssistantStatusText"
+                 Classes="assistant-status"
+                 IsVisible="False" />
+      <arc:Button Content="{res:Loc Key=AssistantStop}"
+                  Command="{Binding StopCommand}"
+                  IsVisible="{Binding IsTranslationSending}"
+                  HorizontalAlignment="Left" Variant="Secondary" Size="Small" />
+      <arc:Card IsVisible="{Binding HasTranslationReview}">
+        <StackPanel Spacing="6">
+          <arc:Textarea Label="{res:Loc Key=AssistantTranslationReview}"
+                        Text="{Binding TranslationText, Mode=TwoWay}"
+                        IsEnabled="{Binding !IsBusy}"
+                        IsResizable="False" FrameMinHeight="80" FrameHeight="112" />
+          <WrapPanel>
+            <arc:Button Content="{res:Loc Key=AssistantTranslationSend}"
+                        Command="{Binding ConfirmSelectionTranslationCommand}"
+                        IsEnabled="{Binding !IsBusy}"
+                        Variant="Primary" Size="Small" Margin="0,0,4,2" />
+            <arc:Button Content="{res:Loc Key=Cancel}"
+                        Command="{Binding CancelSelectionTranslationCommand}"
+                        IsEnabled="{Binding !IsBusy}"
+                        Variant="Secondary" Size="Small" Margin="0,0,4,2" />
+          </WrapPanel>
+        </StackPanel>
+      </arc:Card>
+    </StackPanel>
+
+    <arc:Dialog x:Name="HistoryDialog"
+                Grid.RowSpan="4"
+                Title="{res:Loc Key=AssistantHistory}"
+                Size="Large"
+                Background="{DynamicResource Surface}"
+                BackdropBlur="0"
+                ScrimBrush="{DynamicResource HostVeil}"
+                CloseButtonName="{res:Loc Key=Close}"
+                Opened="OnHistoryDialogOpened"
+                Closed="OnHistoryDialogClosed">
+      <StackPanel Spacing="12">
+        <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+          <arc:ProgressRing IsIndeterminate="True" Margin="0,0,7,0"
+                            Size="Small"
+                            Width="16"
+                            Height="16"
+                            IsVisible="{Binding IsHistoryLoading}"
+                            VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1" Text="{Binding HistoryCountText}" FontSize="{DynamicResource UiFontSize11}"
+                     Foreground="{DynamicResource Subdued}" VerticalAlignment="Center" />
+          <TextBlock x:Name="HistoryStatusText"
+                     Grid.Column="2" Margin="7,0"
+                     Classes="history-status"
+                     Classes.error="{Binding IsHistoryStatusError}"
+                     Text="{Binding HistoryStatusText}"
+                     VerticalAlignment="Center" />
+          <arc:Button Grid.Column="3" Size="Small" Variant="Primary" Height="28" CornerRadius="8"
+                      AutomationProperties.Name="{res:Loc Key=AssistantNewConversation}"
+                      Command="{Binding NewConversationCommand}" Click="OnNewConversation">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Plus}" Size="13" />
+              <TextBlock Text="{res:Loc Key=AssistantNewConversation}" FontSize="{DynamicResource UiFontSize11}" />
+            </StackPanel>
+          </arc:Button>
+        </Grid>
+
+        <arc:Table x:Name="HistoryTable"
+                   ItemsSource="{Binding Conversations}"
+                   IsStriped="True"
+                   IsLoading="{Binding IsHistoryLoading}"
+                   MaxHeight="312"
+                   Background="{DynamicResource Surface}"
+                   Caption="{res:Loc Key=AssistantHistory}"
+                   EmptyMessage="{res:Loc Key=AssistantNoConversations}"
+                   ItemNameOne="{res:Loc Key=AssistantConversationOne}"
+                   ItemNameOther="{res:Loc Key=AssistantConversationOther}" />
+      </StackPanel>
+    </arc:Dialog>
+  </Grid>
+</UserControl>

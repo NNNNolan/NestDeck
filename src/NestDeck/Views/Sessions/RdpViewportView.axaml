@@ -1,0 +1,14 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NestDeck.ViewModels.Sessions"
+             x:Class="NestDeck.Views.Sessions.RdpViewportView"
+             x:DataType="vm:RdpSessionTabViewModel"
+             Focusable="True"
+             ClipToBounds="True">
+  <Panel Background="#FF000000">
+    <Image x:Name="FrameImage"
+           Stretch="Fill"
+           HorizontalAlignment="Stretch"
+           VerticalAlignment="Stretch" />
+  </Panel>
+</UserControl>

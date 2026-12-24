@@ -1,0 +1,275 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:vm="using:NestDeck.Mobile.ViewModels"
+             x:Class="NestDeck.Mobile.Views.AiView"
+             x:DataType="vm:AiViewModel"
+             Background="{DynamicResource Canvas}">
+  <Grid RowDefinitions="Auto,Auto,*,Auto">
+    <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto,Auto" Margin="14,12,14,8">
+      <Border Grid.Column="0" Classes="tile accent" Width="44" Height="44" Margin="0,0,10,0">
+        <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Sparkles}" Size="20"
+                      Foreground="{DynamicResource Accent}"
+                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+      </Border>
+      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+        <TextBlock Text="AI 助手" Classes="page-title" />
+        <TextBlock Text="NestDeck AI" Classes="caption" />
+      </StackPanel>
+      <arc:Button Grid.Column="2" Classes="icon" Click="OnConfigClick">
+        <arc:ArcGlyph Data="{x:Static arc:ArcIcons.SlidersHorizontal}" Size="19" />
+      </arc:Button>
+      <arc:Button Grid.Column="3" Classes="icon" Click="OnHistoryClick">
+        <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Clock3}" Size="19" />
+      </arc:Button>
+      <arc:Button Grid.Column="4" Classes="icon" Click="OnNewConversationClick">
+        <arc:ArcGlyph Data="{x:Static arc:ArcIcons.SquarePen}" Size="19" />
+      </arc:Button>
+    </Grid>
+
+    <Border Grid.Row="1" Classes="card" Margin="14,0,14,10" Padding="12,10">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
+        <Border Grid.Column="0" Classes="tile" Width="38" Height="38">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Terminal}" Size="16"
+                        HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+        <StackPanel Grid.Column="1" Margin="4,0,2,0" VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="{Binding ContextName}" FontSize="14" FontWeight="SemiBold"
+                     TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+          <TextBlock Text="{Binding ContextDetail}" Classes="caption"
+                     TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+        </StackPanel>
+        <arc:Button Grid.Column="2" Classes="secondary" Content="返回"
+                    IsVisible="{Binding IsContextBound}"
+                    MinHeight="34" Padding="10,0"
+                    VerticalAlignment="Center" Click="OnReturnSessionClick" />
+        <arc:Button Grid.Column="3" Classes="text" Content="切换"
+                    VerticalAlignment="Center" Click="OnSwitchContextClick" />
+      </Grid>
+    </Border>
+
+    <arc:ScrollArea Grid.Row="2" FadeLength="20">
+      <StackPanel Margin="14,2,14,12" Spacing="12">
+        <StackPanel IsVisible="{Binding !HasMessages}" Spacing="10" Margin="0,26,0,4">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Sparkles}" Size="34"
+                        Foreground="{DynamicResource Accent}" HorizontalAlignment="Center" />
+          <TextBlock Text="询问当前会话" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center" />
+          <TextBlock Text="上下文只读取当前连接主机，敏感信息在请求前脱敏并在回复后还原"
+                     Classes="caption" TextAlignment="Center" />
+        </StackPanel>
+
+        <ItemsControl ItemsSource="{Binding Messages}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Spacing="10" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:AiMessageItem">
+              <StackPanel Spacing="4">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <TextBlock Text="{Binding RoleLabel}" FontSize="12" FontWeight="SemiBold" />
+                  <TextBlock Text="{Binding Timestamp}" Classes="caption" VerticalAlignment="Center" />
+                </StackPanel>
+                <Border Classes="chat-bubble" Classes.user="{Binding IsUser}">
+                  <TextBlock Text="{Binding Text}" Classes="body" />
+                </Border>
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <ItemsControl ItemsSource="{Binding QuickPrompts}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="x:String">
+              <arc:Button Classes="chip" Margin="0,0,8,8"
+                          Content="{Binding .}"
+                          Click="OnQuickPromptClick" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <Border Classes="error" IsVisible="{Binding HasError}">
+          <TextBlock Text="{Binding ErrorText}" Classes="body danger" />
+        </Border>
+      </StackPanel>
+    </arc:ScrollArea>
+
+    <Border Grid.Row="3"
+            Background="{DynamicResource Surface}"
+            BorderBrush="{DynamicResource Line}"
+            BorderThickness="0,1,0,0"
+            Padding="12,9,12,10">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <arc:Input Grid.Column="0"
+                   Text="{Binding Draft, Mode=TwoWay}"
+                   Placeholder="询问当前会话"
+                   IsLabelVisible="False"
+                   KeyDown="OnDraftKeyDown" />
+        <arc:Button Grid.Column="1" Classes="primary"
+                    Width="46" Height="46" MinHeight="46" Padding="0"
+                    IsVisible="{Binding !IsBusy}"
+                    HorizontalContentAlignment="Center"
+                    Click="OnSendClick">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowUp}" Size="20"
+                        Foreground="{DynamicResource Surface}" />
+        </arc:Button>
+        <arc:Button Grid.Column="1" Classes="secondary"
+                    Content="停止"
+                    Height="46" MinHeight="46" Padding="12,0"
+                    IsVisible="{Binding IsBusy}"
+                    Click="OnStopClick" />
+      </Grid>
+    </Border>
+
+    <Grid Grid.RowSpan="4" IsVisible="{Binding IsConfigOpen}">
+      <Border Background="{DynamicResource Scrim}" PointerPressed="OnConfigScrimPressed" />
+      <Border Classes="sheet" VerticalAlignment="Bottom" MaxHeight="620">
+        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
+          <StackPanel Grid.Row="0" Spacing="8">
+            <Border Classes="grabber" />
+            <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,4,0,2">
+              <arc:Button Grid.Column="0" Classes="icon" HorizontalAlignment="Left"
+                          Click="OnCloseConfigClick">
+                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.X}" Size="20" />
+              </arc:Button>
+              <TextBlock Grid.Column="1" Text="模型配置" Classes="sheet-title"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <Border Grid.Column="2" Width="42" />
+            </Grid>
+          </StackPanel>
+
+          <arc:ScrollArea Grid.Row="1" MaxHeight="440" FadeLength="12">
+            <StackPanel Spacing="10">
+              <TextBlock Text="接口地址" Classes="label" />
+              <arc:Input Text="{Binding ConfigBaseAddress, Mode=TwoWay}" IsLabelVisible="False"
+                         Placeholder="https://api.example.com/v1" />
+
+              <TextBlock Text="协议" Classes="label" />
+              <arc:SegmentedControl SelectedIndex="{Binding ConfigProtocolIndex, Mode=TwoWay}">
+                <arc:SegmentedItem Content="OpenAI 兼容" />
+                <arc:SegmentedItem Content="Responses" />
+                <arc:SegmentedItem Content="Anthropic" />
+              </arc:SegmentedControl>
+
+              <arc:PasswordField Label="API 密钥"
+                                 Text="{Binding ConfigApiKey, Mode=TwoWay}"
+                                 ShowPasswordText="显示密钥"
+                                 HidePasswordText="隐藏密钥" />
+              <TextBlock Text="{Binding ConfigStatus}" Classes="caption" />
+
+              <TextBlock Text="模型" Classes="label" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <arc:Select x:Name="AiModelSelect"
+                            Grid.Column="0"
+                            ItemsSource="{Binding AvailableModels}"
+                            SelectedItem="{Binding ConfigModel, Mode=TwoWay}"
+                            Placeholder="{Binding ConfigModelPlaceholder}"
+                            IsEnabled="{Binding CanSelectModel}"
+                            MaxDropDownHeight="240"
+                            HorizontalAlignment="Stretch" />
+                <arc:Button Grid.Column="1"
+                            Classes="secondary"
+                            Content="{Binding FetchModelsButtonText}"
+                            IsEnabled="{Binding CanFetchModels}"
+                            MinHeight="44"
+                            VerticalAlignment="Center"
+                            Click="OnFetchModelsClick" />
+              </Grid>
+              <TextBlock Text="{Binding ConfigModelStatus}"
+                         Classes="caption"
+                         Classes.danger="{Binding IsConfigModelError}"
+                         IsVisible="{Binding HasConfigModelStatus}" />
+
+              <Border Classes="error" IsVisible="{Binding HasConfigError}">
+                <TextBlock Text="{Binding ConfigError}" Classes="body danger" />
+              </Border>
+            </StackPanel>
+          </arc:ScrollArea>
+
+          <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="10">
+            <arc:Button Grid.Column="0" Classes="secondary" Content="取消"
+                        HorizontalAlignment="Stretch" Click="OnCloseConfigClick" />
+            <arc:Button Grid.Column="1" Classes="primary" Content="保存配置"
+                        IsEnabled="{Binding !IsFetchingModels}"
+                        HorizontalAlignment="Stretch" Click="OnSaveConfigClick" />
+          </Grid>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <Grid Grid.RowSpan="4" IsVisible="{Binding IsHistoryOpen}">
+      <Border Background="{DynamicResource Scrim}" PointerPressed="OnHistoryScrimPressed" />
+      <Border Classes="sheet" VerticalAlignment="Bottom" MaxHeight="700">
+        <Grid RowDefinitions="Auto,Auto,*">
+          <StackPanel Grid.Row="0" Spacing="10">
+            <Border Classes="grabber" />
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" Spacing="2">
+                <TextBlock Text="{Binding HistoryTitle}" Classes="sheet-title" />
+                <TextBlock Text="选择对话继续追问" Classes="caption" />
+              </StackPanel>
+              <arc:Button Grid.Column="1" Classes="text" Content="新建对话"
+                          VerticalAlignment="Center" Click="OnHistoryNewClick" />
+            </Grid>
+            <arc:SegmentedControl SelectedIndex="{Binding HistoryFilterIndex, Mode=TwoWay}">
+              <arc:SegmentedItem Content="全部" />
+              <arc:SegmentedItem Content="当前主机" />
+            </arc:SegmentedControl>
+          </StackPanel>
+
+          <arc:ScrollArea Grid.Row="2" MaxHeight="560" Margin="0,10,0,0" FadeLength="14">
+            <StackPanel Spacing="8">
+              <ItemsControl ItemsSource="{Binding HistoryItems}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Spacing="8" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AiHistoryItem">
+                    <Border Classes="card" Padding="10">
+                      <Grid ColumnDefinitions="Auto,*,Auto">
+                        <Border Grid.Column="0" Width="20" Height="20" CornerRadius="10"
+                                Background="{DynamicResource SurfaceMuted}" VerticalAlignment="Center">
+                          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.MessageSquare}" Size="11"
+                                        Foreground="{DynamicResource Subdued}"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="10,0,8,0" Spacing="2"
+                                    Background="Transparent" PointerPressed="OnHistoryItemPressed">
+                          <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold"
+                                     TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                          <TextBlock Classes="caption">
+                            <Run Text="{Binding HostLabel}" />
+                            <Run Text=" " />
+                            <Run Text="{Binding TimeLabel}" />
+                          </TextBlock>
+                        </StackPanel>
+                        <arc:Button Grid.Column="2" Classes="icon" Click="OnDeleteHistoryClick">
+                          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Trash2}" Size="16" />
+                        </arc:Button>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
+              <StackPanel IsVisible="{Binding HasNoHistory}" HorizontalAlignment="Center"
+                          Spacing="8" Margin="0,38,0,10">
+                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Clock3}" Size="30"
+                              Foreground="{DynamicResource Subdued}" HorizontalAlignment="Center" />
+                <TextBlock Text="还没有对话记录" FontSize="15" FontWeight="SemiBold" />
+              </StackPanel>
+            </StackPanel>
+          </arc:ScrollArea>
+        </Grid>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

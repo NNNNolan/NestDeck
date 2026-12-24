@@ -1,0 +1,186 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:res="using:NestDeck.Resources"
+             xmlns:vm="using:NestDeck.ViewModels.Sessions"
+             x:Class="NestDeck.Views.Sessions.RdpConnectionInteractionView"
+             x:DataType="vm:RdpConnectionInteractionViewModel">
+  <Grid IsVisible="{Binding HasOpenDialog}">
+    <arc:Dialog Title="{Binding CredentialTitle}"
+                IsOpen="{Binding IsCredentialDialogOpen, Mode=TwoWay}"
+                CloseButtonName="{res:Loc Key=Cancel}">
+      <StackPanel Spacing="12">
+        <arc:PasswordField Label="{Binding CredentialLabel}"
+                           Text="{Binding CredentialValue, Mode=TwoWay}"
+                           ErrorMessage="{Binding CredentialError}"
+                           ShowPasswordText="{res:Loc Key=ShowCredentialVisibility}"
+                           HidePasswordText="{res:Loc Key=HideCredentialVisibility}" />
+        <StackPanel Orientation="Horizontal"
+                    Spacing="8"
+                    HorizontalAlignment="Right">
+          <arc:Button Variant="Secondary"
+                      Content="{res:Loc Key=Cancel}"
+                      Command="{Binding CancelCredentialCommand}" />
+          <arc:Button Content="{res:Loc Key=Continue}"
+                      Command="{Binding ConfirmCredentialCommand}" />
+        </StackPanel>
+      </StackPanel>
+    </arc:Dialog>
+
+    <arc:Dialog x:Name="CertificateDialog"
+                Title="{Binding CertificateTitle}"
+                IsOpen="{Binding IsCertificateDialogOpen, Mode=TwoWay}"
+                Size="Large"
+                CloseButtonName="{res:Loc Key=RdpRejectCertificate}">
+      <StackPanel Spacing="12">
+        <Border IsVisible="{Binding HasCertificateWarning}"
+                Background="{DynamicResource Raised}"
+                BorderBrush="{DynamicResource Amber}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="12,10">
+          <TextBlock Text="{res:Loc Key=RdpCertificateWarning}"
+                     Foreground="{DynamicResource Amber}"
+                     TextWrapping="Wrap" />
+        </Border>
+
+        <ScrollViewer x:Name="CertificateBody"
+                      MaxHeight="300"
+                      HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto">
+          <Border Background="{DynamicResource Panel}"
+                  BorderBrush="{DynamicResource Hairline}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="12">
+            <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
+                  ColumnDefinitions="Auto,*"
+                  RowSpacing="8"
+                  ColumnSpacing="14">
+              <TextBlock Text="{res:Loc Key=RdpCertificatePurpose}"
+                         Foreground="{DynamicResource Muted}"
+                         VerticalAlignment="Top" />
+              <SelectableTextBlock Grid.Column="1"
+                                   Text="{Binding CertificatePurpose}"
+                                   Foreground="{DynamicResource Ink}"
+                                   TextWrapping="Wrap" />
+
+              <TextBlock Grid.Row="1"
+                         Text="{res:Loc Key=RdpCertificateEndpoint}"
+                         Foreground="{DynamicResource Muted}"
+                         VerticalAlignment="Top" />
+              <SelectableTextBlock x:Name="CertificateEndpointText"
+                                   Grid.Row="1"
+                                   Grid.Column="1"
+                                   Text="{Binding CertificateEndpoint}"
+                                   FontFamily="Cascadia Mono,Consolas,monospace"
+                                   Foreground="{DynamicResource Ink}"
+                                   TextWrapping="Wrap" />
+
+              <TextBlock Grid.Row="2"
+                         Text="{res:Loc Key=RdpCertificateName}"
+                         Foreground="{DynamicResource Muted}"
+                         VerticalAlignment="Top" />
+              <SelectableTextBlock x:Name="CertificateNameText"
+                                   Grid.Row="2"
+                                   Grid.Column="1"
+                                   Text="{Binding CertificateName}"
+                                   Foreground="{DynamicResource Ink}"
+                                   TextWrapping="Wrap" />
+
+              <TextBlock Grid.Row="3"
+                         Text="{res:Loc Key=RdpCertificateSubject}"
+                         Foreground="{DynamicResource Muted}"
+                         VerticalAlignment="Top" />
+              <SelectableTextBlock x:Name="CertificateSubjectText"
+                                   Grid.Row="3"
+                                   Grid.Column="1"
+                                   Text="{Binding CertificateSubject}"
+                                   Foreground="{DynamicResource Ink}"
+                                   TextWrapping="Wrap" />
+
+              <TextBlock Grid.Row="4"
+                         Text="{res:Loc Key=RdpCertificateIssuer}"
+                         Foreground="{DynamicResource Muted}"
+                         VerticalAlignment="Top" />
+              <SelectableTextBlock x:Name="CertificateIssuerText"
+                                   Grid.Row="4"
+                                   Grid.Column="1"
+                                   Text="{Binding CertificateIssuer}"
+                                   Foreground="{DynamicResource Ink}"
+                                   TextWrapping="Wrap" />
+
+              <TextBlock Grid.Row="5"
+                         Text="{res:Loc Key=RdpCertificateValidityLabel}"
+                         Foreground="{DynamicResource Muted}"
+                         VerticalAlignment="Top" />
+              <SelectableTextBlock Grid.Row="5"
+                                   Grid.Column="1"
+                                   Text="{Binding CertificateValidity}"
+                                   Foreground="{DynamicResource Ink}"
+                                   TextWrapping="Wrap" />
+
+              <TextBlock Grid.Row="6"
+                         Text="{res:Loc Key=RdpCertificateTrust}"
+                         Foreground="{DynamicResource Muted}"
+                         VerticalAlignment="Top" />
+              <StackPanel Grid.Row="6"
+                          Grid.Column="1"
+                          Spacing="2">
+                <TextBlock Text="{Binding CertificateTrustStatus}"
+                           Foreground="{DynamicResource Ink}" />
+                <TextBlock Text="{Binding CertificateHostStatus}"
+                           Foreground="{DynamicResource Muted}" />
+              </StackPanel>
+
+              <TextBlock Grid.Row="7"
+                         Text="{res:Loc Key=RdpCertificateFingerprint}"
+                         Foreground="{DynamicResource Muted}"
+                         VerticalAlignment="Top" />
+              <SelectableTextBlock x:Name="CertificateFingerprintText"
+                                   Grid.Row="7"
+                                   Grid.Column="1"
+                                   Text="{Binding CertificateFingerprint}"
+                                   FontFamily="Cascadia Mono,Consolas,monospace"
+                                   Foreground="{DynamicResource Ink}"
+                                   TextWrapping="Wrap" />
+
+              <TextBlock Grid.Row="8"
+                         IsVisible="{Binding HasPreviousCertificateFingerprint}"
+                         Text="{res:Loc Key=RdpPreviousCertificateFingerprint}"
+                         Foreground="{DynamicResource Muted}"
+                         VerticalAlignment="Top" />
+              <SelectableTextBlock x:Name="PreviousCertificateFingerprintText"
+                                   Grid.Row="8"
+                                   Grid.Column="1"
+                                   IsVisible="{Binding HasPreviousCertificateFingerprint}"
+                                   Text="{Binding PreviousCertificateFingerprint}"
+                                   FontFamily="Cascadia Mono,Consolas,monospace"
+                                   Foreground="{DynamicResource Ink}"
+                                   TextWrapping="Wrap" />
+            </Grid>
+          </Border>
+        </ScrollViewer>
+      </StackPanel>
+
+      <arc:Dialog.Actions>
+        <StackPanel Orientation="Horizontal"
+                    Spacing="8"
+                    HorizontalAlignment="Right">
+          <arc:Button x:Name="RejectCertificateButton"
+                      Variant="Secondary"
+                      Content="{res:Loc Key=RdpRejectCertificate}"
+                      Command="{Binding RejectCertificateCommand}" />
+          <arc:Button x:Name="AcceptCertificateOnceButton"
+                      Variant="Secondary"
+                      Content="{res:Loc Key=RdpAcceptCertificateOnce}"
+                      Command="{Binding AcceptCertificateOnceCommand}" />
+          <arc:Button x:Name="AcceptAndRememberCertificateButton"
+                      Variant="Primary"
+                      Content="{res:Loc Key=RdpAcceptAndRememberCertificate}"
+                      Command="{Binding AcceptAndRememberCertificateCommand}" />
+        </StackPanel>
+      </arc:Dialog.Actions>
+    </arc:Dialog>
+  </Grid>
+</UserControl>

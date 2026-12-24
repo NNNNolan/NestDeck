@@ -1,0 +1,45 @@
+<Project>
+  <PropertyGroup Condition="'$(EmbedNativeLibraries)' == 'true'">
+    <DefineConstants>$(DefineConstants);NESTDECK_EMBEDDED_NATIVE_LIBRARIES</DefineConstants>
+  </PropertyGroup>
+
+  <Target Name="EmbedNestDeckNativeLibraries"
+          BeforeTargets="_GenerateCompileInputs"
+          DependsOnTargets="ResolvePackageAssets;GetCopyToPublishDirectoryItems"
+          Condition="'$(EmbedNativeLibraries)' == 'true'">
+    <Error Condition="'$(PublishAot)' != 'true' or '$(RuntimeIdentifier)' == ''"
+           Text="EmbedNativeLibraries requires PublishAot and a RuntimeIdentifier." />
+    <ItemGroup>
+      <_NestDeckNativeAsset Include="@(NativeCopyLocalItems)"
+                          Condition="'%(NativeCopyLocalItems.CopyToPublishDirectory)' != 'false' and
+                                     $([System.Text.RegularExpressions.Regex]::IsMatch('%(NativeCopyLocalItems.Filename)%(NativeCopyLocalItems.Extension)', '(?i)\.(dll|dylib|so(\.\d+)*)$')) and
+                                     '%(NativeCopyLocalItems.Filename)' != 'apphost' and
+                                     '%(NativeCopyLocalItems.Filename)' != 'singlefilehost'" />
+    </ItemGroup>
+    <Error Condition="'@(_NestDeckNativeAsset)' == ''"
+           Text="No native libraries were resolved for $(RuntimeIdentifier)." />
+    <ItemGroup>
+      <_NestDeckTerminalLibrary Include="@(_NestDeckNativeAsset)"
+                              Condition="'%(_NestDeckNativeAsset.Filename)' == 'ghostty-vt' or '%(_NestDeckNativeAsset.Filename)' == 'libghostty-vt'" />
+    </ItemGroup>
+    <Error Condition="'@(_NestDeckTerminalLibrary)' == ''"
+           Text="TKCode.Arc.Terminal does not provide a Ghostty native library for $(RuntimeIdentifier); a complete AOT release cannot be produced." />
+    <ItemGroup>
+      <EmbeddedResource Include="@(_NestDeckNativeAsset)">
+        <Type>Non-Resx</Type>
+        <WithCulture>false</WithCulture>
+        <LogicalName>NestDeck.Native.%(_NestDeckNativeAsset.Filename)%(_NestDeckNativeAsset.Extension)</LogicalName>
+        <ManifestResourceName>NestDeck.Native.%(_NestDeckNativeAsset.Filename)%(_NestDeckNativeAsset.Extension)</ManifestResourceName>
+      </EmbeddedResource>
+      <_NestDeckLicense Include="@(AllPublishItemsFullPathWithTargetPath)"
+                      Condition="$([System.String]::Copy('%(AllPublishItemsFullPathWithTargetPath.Filename)').ToUpperInvariant().Contains('LICENSE')) or
+                                 $([System.String]::Copy('%(AllPublishItemsFullPathWithTargetPath.Filename)').ToUpperInvariant().Contains('NOTICE'))" />
+      <EmbeddedResource Include="@(_NestDeckLicense)">
+        <Type>Non-Resx</Type>
+        <WithCulture>false</WithCulture>
+        <LogicalName>NestDeck.Licenses.%(_NestDeckLicense.TargetPath)</LogicalName>
+        <ManifestResourceName>NestDeck.Licenses.%(_NestDeckLicense.TargetPath)</ManifestResourceName>
+      </EmbeddedResource>
+    </ItemGroup>
+  </Target>
+</Project>

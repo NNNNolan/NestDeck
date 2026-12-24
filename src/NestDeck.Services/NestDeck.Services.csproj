@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="NestDeck.UI.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\NestDeck.Core\NestDeck.Core.csproj" />
+    <ProjectReference Include="..\NestDeck.Data\NestDeck.Data.csproj" />
+    <ProjectReference Include="..\NestDeck.Security\NestDeck.Security.csproj" />
+    <ProjectReference Include="..\NestDeck.Importers\NestDeck.Importers.csproj" />
+    <ProjectReference Include="..\NestDeck.Ssh\NestDeck.Ssh.csproj" />
+    <ProjectReference Include="..\NestDeck.Sftp\NestDeck.Sftp.csproj" />
+    <ProjectReference Include="..\NestDeck.Rdp\NestDeck.Rdp.csproj" />
+    <ProjectReference Include="..\NestDeck.Terminal\NestDeck.Terminal.csproj" />
+    <ProjectReference Include="..\NestDeck.Vnc\NestDeck.Vnc.csproj" />
+    <ProjectReference Include="..\NestDeck.Transfers\NestDeck.Transfers.csproj" />
+    <ProjectReference Include="..\NestDeck.AI\NestDeck.AI.csproj" />
+  </ItemGroup>
+</Project>

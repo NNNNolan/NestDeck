@@ -1,0 +1,20 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:terminal="using:TKCode.Terminal.Avalonia"
+             xmlns:vm="using:NestDeck.ViewModels.Sessions"
+             x:Class="NestDeck.Views.Sessions.TerminalPaneView"
+             x:DataType="vm:TerminalPaneViewModel"
+             ClipToBounds="True">
+  <Border Background="{DynamicResource TerminalSurface}"
+          ClipToBounds="True">
+    <terminal:TerminalView x:Name="Terminal"
+                           Snapshot="{Binding Snapshot}"
+                           FontFamily="{DynamicResource TerminalFontFamily}"
+                           FontSize="{DynamicResource TerminalFontSize}"
+                           Padding="12"
+                           OpacityMask="White"
+                           CursorBlink="Never"
+                           TextBlink="False"
+                           UnfocusedCursorStyle="Hollow" />
+  </Border>
+</UserControl>

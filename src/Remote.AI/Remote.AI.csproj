@@ -1,9 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <InternalsVisibleTo Include="Remote.AI.Tests" />
-  </ItemGroup>
-  <ItemGroup>
-    <ProjectReference Include="..\Remote.Core\Remote.Core.csproj" />
-    <ProjectReference Include="..\Remote.Security\Remote.Security.csproj" />
-  </ItemGroup>
-</Project>

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="NestDeck.Services" />
+    <InternalsVisibleTo Include="NestDeck.Vnc.Tests" />
+    <InternalsVisibleTo Include="NestDeck.Services.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\NestDeck.Core\NestDeck.Core.csproj" />
+    <ProjectReference Include="..\Protocols\NestDeck.Protocols.Vnc\NestDeck.Protocols.Vnc.csproj" />
+  </ItemGroup>
+</Project>

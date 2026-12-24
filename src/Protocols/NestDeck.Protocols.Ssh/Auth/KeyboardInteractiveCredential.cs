@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: MIT
+// Copyright 2026 VelaShell Labs
+//
+// 规范依据:
+//   RFC 4252 §5.2  none
+//   RFC 4252 §7    publickey
+//   RFC 4252 §8    password
+//   RFC 4256       keyboard-interactive
+//   行为规格:      spec/04-authentication.md §2、§4、§5、§6
+
+using NestDeck.Protocols.Ssh.Protocol;
+
+namespace NestDeck.Protocols.Ssh.Auth;
+
+/// <summary>
+/// 键盘交互认证（<c>keyboard-interactive</c>）—— <b>2FA / OTP 走这条</b>。
+/// </summary>
+/// <remarks>
+/// 堡垒机上的 Google Authenticator、Duo、RSA SecurID 都走它。
+/// 服务端可以来回问任意多轮，每轮任意多条提示。
+/// </remarks>
+/// <remarks>用一个应答回调构造。</remarks>
+/// <param name="responder">
+/// 收到一轮询问时被调用，返回与 <see cref="SshKeyboardChallenge.Prompts"/>
+/// <b>条数完全相等</b>的答案（纯展示轮返回空列表）。
+/// </param>
+/// <param name="label">给使用者看的标签,进认证尝试记录。</param>
+public sealed class KeyboardInteractiveCredential(
+    Func<SshKeyboardChallenge, CancellationToken, ValueTask<IReadOnlyList<string>>> responder,
+    string? label = null) : SshCredential
+{
+    private readonly Func<SshKeyboardChallenge, CancellationToken, ValueTask<IReadOnlyList<string>>> _responder = responder ?? throw new ArgumentNullException(nameof(responder));
+
+    /// <inheritdoc />
+    public override string MethodName => SshProtocolNames.AuthKeyboardInteractive;
+
+    /// <inheritdoc />
+    public override string Label { get; } = label ?? "keyboard-interactive";
+
+    /// <summary>认证器把口令凭据改走键盘交互时造的这一条：原来那条口令凭据（进尝试记录的 <see cref="SshAuthAttempt.BridgedCredentialLabel"/>）。</summary>
+    internal PasswordCredential? BridgedFrom { get; init; }
+
+    /// <summary>应答一轮询问。</summary>
+    public ValueTask<IReadOnlyList<string>> RespondAsync(
+        SshKeyboardChallenge challenge, CancellationToken cancellationToken = default) =>
+        _responder(challenge, cancellationToken);
+}

@@ -35,6 +35,9 @@ try {
     if ($notes -notmatch 'first release feature' -or $notes -notmatch '新增与改进') {
         throw 'The first release did not include its actual changes.'
     }
+    if (-not $notes.StartsWith('# NestDeck 1.0.0') -or -not $notes.Contains('NestDeck-1.0.0-online-setup.exe')) {
+        throw 'The release title or installer name does not match the product.'
+    }
     if ((Get-Content -LiteralPath $env:GITHUB_OUTPUT -Raw) -notmatch 'version=1.0.0') {
         throw 'The tag prefix was not removed from the version.'
     }
@@ -45,7 +48,7 @@ try {
     & "$PSScriptRoot/prepare-release.ps1" -Tag v1.1.0 -OutputDirectory output
     $notes = Get-Content -LiteralPath output/release-notes.md -Raw
     if ($notes -notmatch 'corrected native startup' -or $notes -match 'first release feature' -or
-        $notes -notmatch 'v1.0.0\.\.\.v1.1.0') {
+        -not $notes.Contains('https://github.com/NNNNolan/Remote/compare/v1.0.0...v1.1.0')) {
         throw 'The incremental release notes used the wrong commit range.'
     }
     New-Item -ItemType Directory -Path changelogs -Force | Out-Null
@@ -65,33 +68,33 @@ try {
     New-Item -ItemType Directory -Path packages -Force | Out-Null
     Set-Content -LiteralPath packages/release-notes.md -Value 'Installation package test notes'
     $packageNames = @(
-        'Remote-1.2.3-online-setup.exe'
-        'Remote-1.2.3-android.apk', 'Remote-1.2.3-ios-arm64-unsigned.ipa'
-        'Remote-1.2.3-win-x64.zip', 'Remote-1.2.3-win-x64-setup.exe'
-        'Remote-1.2.3-win-arm64.zip', 'Remote-1.2.3-win-arm64-setup.exe'
-        'Remote-1.2.3-linux-x64.tar.gz', 'Remote-1.2.3-linux-arm64.tar.gz'
-        'remote-1.2.3-1.x86_64.rpm', 'remote-1.2.3-1.aarch64.rpm'
-        'remote_1.2.3_amd64.deb', 'remote_1.2.3_arm64.deb'
-        'Remote-1.2.3-x86_64.AppImage', 'Remote-1.2.3-aarch64.AppImage'
-        'Remote-1.2.3-osx-x64.tar.gz', 'Remote-1.2.3-osx-arm64.tar.gz'
-        'Remote-1.2.3-osx-x64.dmg', 'Remote-1.2.3-osx-arm64.dmg'
+        'NestDeck-1.2.3-online-setup.exe'
+        'NestDeck-1.2.3-android.apk', 'NestDeck-1.2.3-ios-arm64-unsigned.ipa'
+        'NestDeck-1.2.3-win-x64.zip', 'NestDeck-1.2.3-win-x64-setup.exe'
+        'NestDeck-1.2.3-win-arm64.zip', 'NestDeck-1.2.3-win-arm64-setup.exe'
+        'NestDeck-1.2.3-linux-x64.tar.gz', 'NestDeck-1.2.3-linux-arm64.tar.gz'
+        'nestdeck-1.2.3-1.x86_64.rpm', 'nestdeck-1.2.3-1.aarch64.rpm'
+        'nestdeck_1.2.3_amd64.deb', 'nestdeck_1.2.3_arm64.deb'
+        'NestDeck-1.2.3-x86_64.AppImage', 'NestDeck-1.2.3-aarch64.AppImage'
+        'NestDeck-1.2.3-osx-x64.tar.gz', 'NestDeck-1.2.3-osx-arm64.tar.gz'
+        'NestDeck-1.2.3-osx-x64.dmg', 'NestDeck-1.2.3-osx-arm64.dmg'
     )
     foreach ($name in $packageNames) { Set-Content -LiteralPath (Join-Path packages $name) -Value $name }
     & "$PSScriptRoot/finalize-release.ps1" -Version 1.2.3 -Directory packages
     $checksums = Get-Content -LiteralPath packages/SHA256SUMS.txt
     if ($checksums.Count -ne ($packageNames.Count + 1)) { throw 'Checksums must cover all packages and licenses.' }
-    $zipHash = (Get-FileHash -LiteralPath packages/Remote-1.2.3-win-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($checksums -notcontains "$zipHash  Remote-1.2.3-win-x64.zip") { throw 'The package checksum is incorrect.' }
+    $zipHash = (Get-FileHash -LiteralPath packages/NestDeck-1.2.3-win-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($checksums -notcontains "$zipHash  NestDeck-1.2.3-win-x64.zip") { throw 'The package checksum is incorrect.' }
     foreach ($failure in @('missing', 'empty', 'unexpected')) {
-        $zipPath = Join-Path packages 'Remote-1.2.3-win-x64.zip'
+        $zipPath = Join-Path packages 'NestDeck-1.2.3-win-x64.zip'
         if ($failure -eq 'missing') { Remove-Item -LiteralPath $zipPath }
         elseif ($failure -eq 'empty') { [IO.File]::WriteAllBytes((Join-Path $testDirectory $zipPath), [byte[]] @()) }
-        else { Set-Content -LiteralPath packages/Remote.UI-win-x64.exe -Value 'unexpected' }
+        else { Set-Content -LiteralPath packages/NestDeck-win-x64.exe -Value 'unexpected' }
         $rejected = $false
         try { & "$PSScriptRoot/finalize-release.ps1" -Version 1.2.3 -Directory packages }
         catch { $rejected = $true }
         if (-not $rejected) { throw "Release packages with $failure asset were unexpectedly accepted." }
-        Set-Content -LiteralPath $zipPath -Value 'Remote-1.2.3-win-x64.zip'
+        Set-Content -LiteralPath $zipPath -Value 'NestDeck-1.2.3-win-x64.zip'
     }
     Write-Output 'Release version, changelog, master tag and complete package checks passed.'
 } finally {

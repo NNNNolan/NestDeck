@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Remote
-Comment=SSH SFTP and RDP client
-Exec=remote
-Icon=remote
-Terminal=false
-Categories=Network;RemoteAccess;
-Keywords=SSH;SFTP;RDP;

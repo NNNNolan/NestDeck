@@ -1,0 +1,1369 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="AppTitle" xml:space="preserve"><value>NestDeck</value></data>
+  <data name="SoftwareFullscreen" xml:space="preserve"><value>Software fullscreen</value></data>
+  <data name="ExitSoftwareFullscreen" xml:space="preserve"><value>Exit software fullscreen</value></data>
+  <data name="TrayShowMain" xml:space="preserve"><value>Show main window</value></data>
+  <data name="TrayExit" xml:space="preserve"><value>Exit</value></data>
+  <data name="TrayUnavailableTitle" xml:space="preserve"><value>System tray unavailable</value></data>
+  <data name="TrayUnavailableDescription" xml:space="preserve"><value>The tray icon could not be created. The window can still be minimized and restored from the taskbar.</value></data>
+  <data name="CloseConfirmTitle" xml:space="preserve"><value>Close all connections?</value></data>
+  <data name="CloseConfirmDescription" xml:space="preserve"><value>The main window will hide to the tray after you choose.</value></data>
+  <data name="CloseConfirmKeep" xml:space="preserve"><value>No, keep tabs</value></data>
+  <data name="CloseConfirmAll" xml:space="preserve"><value>Yes, close all</value></data>
+  <data name="TrayChildRestoreError" xml:space="preserve"><value>Some child windows could not be restored. {0}</value></data>
+  <data name="TrayChildCloseError" xml:space="preserve"><value>Some child windows could not be closed. {0}</value></data>
+  <data name="SessionTabs" xml:space="preserve"><value>Workspace sessions</value></data>
+  <data name="OpenHostTab" xml:space="preserve"><value>Open host</value></data>
+  <data name="CloseTab" xml:space="preserve"><value>Close session</value></data>
+  <data name="ScrollLeft" xml:space="preserve"><value>Scroll sessions left</value></data>
+  <data name="ScrollRight" xml:space="preserve"><value>Scroll sessions right</value></data>
+  <data name="NavHosts" xml:space="preserve"><value>Hosts</value></data>
+  <data name="NavSftp" xml:space="preserve"><value>SFTP</value></data>
+  <data name="NavAi" xml:space="preserve"><value>AI</value></data>
+  <data name="NavLogs" xml:space="preserve"><value>Logs</value></data>
+  <data name="NavSettings" xml:space="preserve"><value>Settings</value></data>
+  <data name="NavSftpUnavailable" xml:space="preserve"><value>SFTP is unavailable in this build</value></data>
+  <data name="NavAiUnavailable" xml:space="preserve"><value>AI is unavailable in this build</value></data>
+  <data name="NavLogsUnavailable" xml:space="preserve"><value>Logs are unavailable in this build</value></data>
+  <data name="NavSettingsUnavailable" xml:space="preserve"><value>Settings are unavailable in this build</value></data>
+  <data name="AssistantTitle" xml:space="preserve"><value>AI assistant</value></data>
+  <data name="AssistantApprovalMode" xml:space="preserve"><value>Action approval</value></data>
+  <data name="AssistantApprovalAsk" xml:space="preserve"><value>Ask first</value></data>
+  <data name="AssistantApprovalAuto" xml:space="preserve"><value>Auto review</value></data>
+  <data name="AssistantApprovalFull" xml:space="preserve"><value>Full control</value></data>
+  <data name="AssistantApprovalAskTip" xml:space="preserve"><value>Ask before executing actions</value></data>
+  <data name="AssistantApprovalAutoTip" xml:space="preserve"><value>AI reviews SSH commands. Automatically approve only low-risk commands, status checks and directory listings.</value></data>
+  <data name="AssistantApprovalFullTip" xml:space="preserve"><value>Automatically approve all SSH tools in this conversation, including shell commands</value></data>
+  <data name="AssistantHistory" xml:space="preserve"><value>Conversation history</value></data>
+  <data name="AssistantNewConversation" xml:space="preserve"><value>New conversation</value></data>
+  <data name="AssistantSettings" xml:space="preserve"><value>AI settings</value></data>
+  <data name="AssistantClose" xml:space="preserve"><value>Close AI assistant</value></data>
+  <data name="AssistantArchived" xml:space="preserve"><value>Archived</value></data>
+  <data name="AssistantArchivedNotice" xml:space="preserve"><value>This conversation is read-only</value></data>
+  <data name="AssistantWelcome" xml:space="preserve"><value>What can I help you with?</value></data>
+  <data name="AssistantMessagePlaceholder" xml:space="preserve"><value>Ask the AI assistant</value></data>
+  <data name="AssistantSessionPlaceholder" xml:space="preserve"><value>Ask about this session</value></data>
+  <data name="AssistantApprovalPending" xml:space="preserve"><value>Confirmation required to run</value></data>
+  <data name="AssistantHistoryCount" xml:space="preserve"><value>{0} {1}</value></data>
+  <data name="AssistantLoadAverage" xml:space="preserve"><value>1 min load</value></data>
+  <data name="AssistantProcessors" xml:space="preserve"><value>Logical CPUs</value></data>
+  <data name="AssistantCommandRequest" xml:space="preserve"><value>Run command request</value></data>
+  <data name="AssistantCurrent" xml:space="preserve"><value>Current</value></data>
+  <data name="AssistantAttachImage" xml:space="preserve"><value>Attach an image</value></data>
+  <data name="AssistantImagePrompt" xml:space="preserve"><value>Please analyze this image.</value></data>
+  <data name="AssistantImageUnavailable" xml:space="preserve"><value>Select one readable PNG or JPEG image up to 4 MiB.</value></data>
+  <data name="AssistantSend" xml:space="preserve"><value>Send</value></data>
+  <data name="AssistantStop" xml:space="preserve"><value>Stop</value></data>
+  <data name="AssistantNoConversations" xml:space="preserve"><value>No conversations</value></data>
+  <data name="AssistantHistoryConversation" xml:space="preserve"><value>Conversation</value></data>
+  <data name="AssistantHistoryTime" xml:space="preserve"><value>Time</value></data>
+  <data name="AssistantHistoryDelete" xml:space="preserve"><value>Delete conversation</value></data>
+  <data name="AssistantHistoryDeleteTitle" xml:space="preserve"><value>Delete “{0}”?</value></data>
+  <data name="AssistantHistoryDeleteDescription" xml:space="preserve"><value>This record will be removed from the current history.</value></data>
+  <data name="AssistantHistoryCurrent" xml:space="preserve"><value>Current conversation</value></data>
+  <data name="AssistantConversationOne" xml:space="preserve"><value>conversation</value></data>
+  <data name="AssistantConversationOther" xml:space="preserve"><value>conversations</value></data>
+  <data name="AssistantHistoryLoading" xml:space="preserve"><value>Loading conversation history</value></data>
+  <data name="AssistantHistoryLoadFailed" xml:space="preserve"><value>Unable to load conversation history</value></data>
+  <data name="AssistantHistorySaveFailed" xml:space="preserve"><value>History could not be updated. The conversation is kept.</value></data>
+  <data name="AssistantHistoryDeleteFailed" xml:space="preserve"><value>Unable to delete the conversation record</value></data>
+  <data name="AssistantStatusUnavailable" xml:space="preserve"><value>AI is unavailable</value></data>
+  <data name="AssistantStatusMissingConfiguration" xml:space="preserve"><value>Configure an AI model to start</value></data>
+  <data name="AssistantStatusUnsupportedProtocol" xml:space="preserve"><value>The configured AI protocol is not supported</value></data>
+  <data name="AssistantStatusReady" xml:space="preserve"><value>Ready</value></data>
+  <data name="AssistantStatusPreparing" xml:space="preserve"><value>Preparing to send</value></data>
+  <data name="AssistantStatusSending" xml:space="preserve"><value>Waiting for the response</value></data>
+  <data name="AssistantThoughtFor" xml:space="preserve"><value>Thought for {0}s</value></data>
+  <data name="AssistantStatusCancelled" xml:space="preserve"><value>Request canceled</value></data>
+  <data name="AssistantStatusFailed" xml:space="preserve"><value>Request failed</value></data>
+  <data name="AssistantSuggestionSshExplain" xml:space="preserve"><value>Explain a command</value></data>
+  <data name="AssistantSuggestionSshStatus" xml:space="preserve"><value>Check server status</value></data>
+  <data name="AssistantSshApprove" xml:space="preserve"><value>Approve</value></data>
+  <data name="AssistantSshApproveOnce" xml:space="preserve"><value>Approve once</value></data>
+  <data name="AssistantSshAllowSession" xml:space="preserve"><value>Allow for session</value></data>
+  <data name="AssistantSshReject" xml:space="preserve"><value>Reject</value></data>
+  <data name="AssistantSshUseResult" xml:space="preserve"><value>Add to draft</value></data>
+  <data name="AssistantSshActionServerStatus" xml:space="preserve"><value>Read server status</value></data>
+  <data name="AssistantSshActionListDirectory" xml:space="preserve"><value>List directory</value></data>
+  <data name="AssistantSshActionCreateDirectory" xml:space="preserve"><value>Create folder</value></data>
+  <data name="AssistantSshActionRestartContainer" xml:space="preserve"><value>Restart container</value></data>
+  <data name="AssistantSshActionRunShellCommand" xml:space="preserve"><value>Run command</value></data>
+  <data name="AssistantSshActionPending" xml:space="preserve"><value>Awaiting local approval</value></data>
+  <data name="AssistantSshActionProposed" xml:space="preserve"><value>Action proposed for approval</value></data>
+  <data name="AssistantSshActionResult" xml:space="preserve"><value>Result</value></data>
+  <data name="AssistantSshImpactServerStatus" xml:space="preserve"><value>Read current system metrics</value></data>
+  <data name="AssistantSshImpactListDirectory" xml:space="preserve"><value>Read one level of directory entries</value></data>
+  <data name="AssistantSshImpactCreateDirectory" xml:space="preserve"><value>Create one subfolder inside the selected directory</value></data>
+  <data name="AssistantSshImpactRestartContainer" xml:space="preserve"><value>Restart the selected container and interrupt its active services</value></data>
+  <data name="AssistantSshImpactRunShellCommand" xml:space="preserve"><value>Run one non-interactive command on the bound SSH session</value></data>
+  <data name="AssistantSshHost" xml:space="preserve"><value>Host</value></data>
+  <data name="AssistantSshAccount" xml:space="preserve"><value>Account</value></data>
+  <data name="AssistantSshDirectory" xml:space="preserve"><value>Directory</value></data>
+  <data name="AssistantSshCommand" xml:space="preserve"><value>Command</value></data>
+  <data name="AssistantSshTimeout" xml:space="preserve"><value>Timeout</value></data>
+  <data name="AssistantSshPurpose" xml:space="preserve"><value>Purpose</value></data>
+  <data name="AssistantSshActionTimeoutValue" xml:space="preserve"><value>{0} s</value></data>
+  <data name="AssistantSshActionTarget" xml:space="preserve"><value>{0} / {1}</value></data>
+  <data name="AssistantSshActionCompleted" xml:space="preserve"><value>{0} — {1}</value></data>
+  <data name="AssistantSshActionExpired" xml:space="preserve"><value>Operation expired</value></data>
+  <data name="AssistantSshActionRejected" xml:space="preserve"><value>Operation rejected</value></data>
+  <data name="AssistantSshActionInProgress" xml:space="preserve"><value>Operation in progress</value></data>
+  <data name="AssistantSshActionSucceeded" xml:space="preserve"><value>Succeeded</value></data>
+  <data name="AssistantSshActionFailed" xml:space="preserve"><value>Failed</value></data>
+  <data name="AssistantSshActionUnknown" xml:space="preserve"><value>Result unknown</value></data>
+  <data name="AssistantSshActionTimedOut" xml:space="preserve"><value>Execution timed out</value></data>
+  <data name="AssistantSshActionAnalysisFailed" xml:space="preserve"><value>Analysis failed</value></data>
+  <data name="AssistantSshActionLogFailed" xml:space="preserve"><value>Operation log could not be saved</value></data>
+  <data name="AssistantSshToolsUnsupported" xml:space="preserve"><value>Chat only. This model does not support tool proposals.</value></data>
+  <data name="AssistantSshResultUptime" xml:space="preserve"><value>Uptime {0:F0} s</value></data>
+  <data name="AssistantSshResultLoad" xml:space="preserve"><value>One-minute load {0:F2}</value></data>
+  <data name="AssistantSshResultCpu" xml:space="preserve"><value>Logical processors {0}</value></data>
+  <data name="AssistantSshResultMemory" xml:space="preserve"><value>Memory {0} / {1} bytes</value></data>
+  <data name="AssistantSshResultDisk" xml:space="preserve"><value>Disk {0} / {1} bytes</value></data>
+  <data name="AssistantSshResultTruncated" xml:space="preserve"><value>More entries omitted</value></data>
+  <data name="AssistantSshResultEmpty" xml:space="preserve"><value>Directory is empty</value></data>
+  <data name="AssistantSshResultConflict" xml:space="preserve"><value>A folder with that name already exists</value></data>
+  <data name="AssistantSshResultHidden" xml:space="preserve"><value>Result withheld by local policy</value></data>
+  <data name="AssistantSshResultExitCode" xml:space="preserve"><value>Exit code {0}</value></data>
+  <data name="AssistantSshResultDuration" xml:space="preserve"><value>Duration {0:F1} s</value></data>
+  <data name="AssistantSshResultStdout" xml:space="preserve"><value>Standard output</value></data>
+  <data name="AssistantSshResultStderr" xml:space="preserve"><value>Standard error</value></data>
+  <data name="AssistantSshResultOutputTruncated" xml:space="preserve"><value>Output truncated</value></data>
+  <data name="AssistantSuggestionRdpScale" xml:space="preserve"><value>Adjust desktop scaling</value></data>
+  <data name="AssistantSuggestionRdpConnection" xml:space="preserve"><value>View connection information</value></data>
+  <data name="AssistantSuggestionStandaloneTriage" xml:space="preserve"><value>Organize troubleshooting steps</value></data>
+  <data name="AssistantSuggestionStandaloneSummary" xml:space="preserve"><value>Summarize text</value></data>
+  <data name="AssistantRoleUser" xml:space="preserve"><value>You</value></data>
+  <data name="AssistantRoleAssistant" xml:space="preserve"><value>AI assistant</value></data>
+  <data name="AssistantUntitledConversation" xml:space="preserve"><value>Untitled conversation</value></data>
+  <data name="SettingsTitle" xml:space="preserve"><value>Settings</value></data>
+  <data name="SettingsTabs" xml:space="preserve"><value>Settings sections</value></data>
+  <data name="SettingsAppearanceTab" xml:space="preserve"><value>Appearance</value></data>
+  <data name="SettingsAiTab" xml:space="preserve"><value>AI</value></data>
+  <data name="SettingsAboutTab" xml:space="preserve"><value>About</value></data>
+  <data name="SettingsAboutApp" xml:space="preserve"><value>Application</value></data>
+  <data name="SettingsAboutVersion" xml:space="preserve"><value>Version</value></data>
+  <data name="SettingsAboutAuthor" xml:space="preserve"><value>Author</value></data>
+  <data name="SettingsAboutRepository" xml:space="preserve"><value>GitHub</value></data>
+  <data name="SettingsAboutOpenRepository" xml:space="preserve"><value>Open GitHub</value></data>
+  <data name="SettingsAboutUpdates" xml:space="preserve"><value>Updates</value></data>
+  <data name="SettingsAboutUpdateStatus" xml:space="preserve"><value>Update status</value></data>
+  <data name="SettingsAboutCheckUpdates" xml:space="preserve"><value>Check for updates</value></data>
+  <data name="SettingsAboutChecking" xml:space="preserve"><value>Checking for updates</value></data>
+  <data name="SettingsAboutNotChecked" xml:space="preserve"><value>Not checked yet</value></data>
+  <data name="SettingsAboutUpToDate" xml:space="preserve"><value>You are using the latest version</value></data>
+  <data name="SettingsAboutUpdateAvailable" xml:space="preserve"><value>Version {0} is available</value></data>
+  <data name="SettingsAboutNoRelease" xml:space="preserve"><value>No published release was found</value></data>
+  <data name="SettingsAboutUpdateFailed" xml:space="preserve"><value>Could not check for updates. Try again later.</value></data>
+  <data name="SettingsAboutOpenFailed" xml:space="preserve"><value>Could not open the link. Copy the address and open it in a browser.</value></data>
+  <data name="SettingsAboutDownloadUpdate" xml:space="preserve"><value>Download and install</value></data>
+  <data name="SettingsAboutUpdateConfirm" xml:space="preserve"><value>After downloading, NestDeck will close all connections, install the update and restart.</value></data>
+  <data name="SettingsAboutDownloading" xml:space="preserve"><value>Downloading and verifying the update</value></data>
+  <data name="SettingsAboutInstalling" xml:space="preserve"><value>Installing the update</value></data>
+  <data name="SettingsAboutInstallFailed" xml:space="preserve"><value>Update failed. Please try again.</value></data>
+  <data name="SettingsAiBaseAddress" xml:space="preserve"><value>Base URL</value></data>
+  <data name="SettingsAiBaseAddressHint" xml:space="preserve"><value>Adds /v1 when the path has no version. HTTPS is required except for loopback HTTP.</value></data>
+  <data name="SettingsAiModel" xml:space="preserve"><value>Model</value></data>
+  <data name="SettingsAiApiKey" xml:space="preserve"><value>API Key</value></data>
+  <data name="SettingsAiProtocol" xml:space="preserve"><value>Conversation protocol</value></data>
+  <data name="SettingsAiClearKey" xml:space="preserve"><value>Clear key</value></data>
+  <data name="SettingsAiProtocolOpenAiChatCompletions" xml:space="preserve"><value>OpenAI Chat Completions</value></data>
+  <data name="SettingsAiProtocolOpenAiResponses" xml:space="preserve"><value>OpenAI Responses</value></data>
+  <data name="SettingsAiProtocolAnthropicMessages" xml:space="preserve"><value>Anthropic Messages</value></data>
+  <data name="SettingsAiGetModels" xml:space="preserve"><value>Get models</value></data>
+  <data name="SettingsAiSavedModel" xml:space="preserve"><value>Saved model</value></data>
+  <data name="SettingsAiSelectModel" xml:space="preserve"><value>Select model</value></data>
+  <data name="SettingsAiModelsFetched" xml:space="preserve"><value>Models loaded {0}</value></data>
+  <data name="SettingsAiModelsEmpty" xml:space="preserve"><value>The service returned no models.</value></data>
+  <data name="SettingsAiModelsAuthenticationFailed" xml:space="preserve"><value>Authentication failed.</value></data>
+  <data name="SettingsAiModelsRateLimited" xml:space="preserve"><value>Rate limited.</value></data>
+  <data name="SettingsAiModelsRequestRejected" xml:space="preserve"><value>Request rejected.</value></data>
+  <data name="SettingsAiModelsUnsupportedProtocol" xml:space="preserve"><value>Protocol is not supported.</value></data>
+  <data name="SettingsAiModelsInvalidResponse" xml:space="preserve"><value>Invalid response.</value></data>
+  <data name="SettingsAiModelsNetworkFailed" xml:space="preserve"><value>Network request failed.</value></data>
+  <data name="SettingsAiModelsBlockedByLocalPolicy" xml:space="preserve"><value>Blocked by local policy.</value></data>
+  <data name="SettingsAiModelsFailed" xml:space="preserve"><value>Models could not be loaded.</value></data>
+  <data name="SettingsAiLoading" xml:space="preserve"><value>Loading AI settings</value></data>
+  <data name="SettingsAiLoadFailed" xml:space="preserve"><value>AI settings could not be loaded.</value></data>
+  <data name="SettingsAiSaveFailed" xml:space="preserve"><value>AI settings could not be saved.</value></data>
+  <data name="SettingsAiInvalidConfiguration" xml:space="preserve"><value>Check the service address and model.</value></data>
+  <data name="SettingsAiSaved" xml:space="preserve"><value>Saved.</value></data>
+  <data name="SettingsAiSavedKeyCleanupFailed" xml:space="preserve"><value>Saved. The previous key could not be removed.</value></data>
+  <data name="SettingsAiKeySaved" xml:space="preserve"><value>Saved</value></data>
+  <data name="SettingsAiKeyNotSaved" xml:space="preserve"><value>Not saved</value></data>
+  <data name="SettingsAiKeyWillSave" xml:space="preserve"><value>Will save</value></data>
+  <data name="SettingsAiKeyWillReplace" xml:space="preserve"><value>Will replace</value></data>
+  <data name="SettingsAiKeyWillClear" xml:space="preserve"><value>Will clear</value></data>
+  <data name="SettingsAiRetry" xml:space="preserve"><value>Retry</value></data>
+  <data name="SettingsAiEnabled" xml:space="preserve"><value>Enable AI</value></data>
+  <data name="SettingsAiEnabledDescription" xml:space="preserve"><value>Turning this off blocks every AI request</value></data>
+  <data name="SettingsAiConnection" xml:space="preserve"><value>Connection</value></data>
+  <data name="SettingsAiModels" xml:space="preserve"><value>Models</value></data>
+  <data name="SettingsAiModelBudget" xml:space="preserve"><value>Model capacity and budget</value></data>
+  <data name="SettingsAiReviewModel" xml:space="preserve"><value>Review model</value></data>
+  <data name="SettingsAiInlineTaskModel" xml:space="preserve"><value>Inline task model</value></data>
+  <data name="SettingsAiCompletionModel" xml:space="preserve"><value>Completion model</value></data>
+  <data name="SettingsAiFollowDefaultModel" xml:space="preserve"><value>Use default model</value></data>
+  <data name="SettingsAiReasoningEffort" xml:space="preserve"><value>Reasoning effort</value></data>
+  <data name="SettingsAiReasoningModelDefault" xml:space="preserve"><value>Follow model</value></data>
+  <data name="SettingsAiReasoningOff" xml:space="preserve"><value>Off</value></data>
+  <data name="SettingsAiReasoningLow" xml:space="preserve"><value>Low</value></data>
+  <data name="SettingsAiReasoningMedium" xml:space="preserve"><value>Medium</value></data>
+  <data name="SettingsAiReasoningHigh" xml:space="preserve"><value>High</value></data>
+  <data name="SettingsAiContextWindow" xml:space="preserve"><value>Context capacity</value></data>
+  <data name="SettingsAiContextWindowTokens" xml:space="preserve"><value>Context capacity (tokens)</value></data>
+  <data name="SettingsAiContext1M" xml:space="preserve"><value>1M</value></data>
+  <data name="SettingsAiContext256K" xml:space="preserve"><value>256K</value></data>
+  <data name="SettingsAiContextCustom" xml:space="preserve"><value>Custom</value></data>
+  <data name="SettingsAiMaxOutput" xml:space="preserve"><value>Maximum output</value></data>
+  <data name="SettingsAiMaxOutputTokens" xml:space="preserve"><value>Maximum output (tokens)</value></data>
+  <data name="SettingsAiFeatures" xml:space="preserve"><value>Features</value></data>
+  <data name="SettingsAiInlineTask" xml:space="preserve"><value>Inline AI task</value></data>
+  <data name="SettingsAiInlineTaskHint" xml:space="preserve"><value>Describe the task at the input line. AI fills one command and the task continues after Enter.</value></data>
+  <data name="SettingsAiCompletionHint" xml:space="preserve"><value>Type a command prefix. Press Right Arrow to accept the gray completion.</value></data>
+  <data name="SettingsAiPredictNext" xml:space="preserve"><value>Predict next command</value></data>
+  <data name="SettingsAiPredictionHint" xml:space="preserve"><value>At an empty prompt. Press Right Arrow to accept the next command.</value></data>
+  <data name="SettingsAiBehavior" xml:space="preserve"><value>Behavior</value></data>
+  <data name="SettingsAiRules" xml:space="preserve"><value>Rules</value></data>
+  <data name="SettingsAiRulesHint" xml:space="preserve"><value>Example&#x0A;Use podman instead of docker&#x0A;Keep answers brief</value></data>
+  <data name="SettingsAiPauseEverySteps" xml:space="preserve"><value>Pause every steps</value></data>
+  <data name="SettingsAiPauseNever" xml:space="preserve"><value>Never</value></data>
+  <data name="SettingsAiMaxToolsPerReply" xml:space="preserve"><value>Tools per reply</value></data>
+  <data name="SettingsAiInlineExcludedHosts" xml:space="preserve"><value>Inline task excluded hosts</value></data>
+  <data name="SettingsAiCompletionExcludedHosts" xml:space="preserve"><value>Completion excluded hosts</value></data>
+  <data name="SettingsAiExcludedHostsHint" xml:space="preserve"><value>Enter host IDs separated by commas.</value></data>
+  <data name="SettingsAiAdvanced" xml:space="preserve"><value>Advanced settings</value></data>
+  <data name="SettingsDiscard" xml:space="preserve"><value>Discard</value></data>
+  <data name="SettingsUnsavedChanges" xml:space="preserve"><value>Unsaved changes</value></data>
+  <data name="SettingsUnsavedSection" xml:space="preserve"><value>Section has unsaved changes</value></data>
+  <data name="SettingsWindowTheme" xml:space="preserve"><value>Theme</value></data>
+  <data name="SettingsThemeLight" xml:space="preserve"><value>Light</value></data>
+  <data name="SettingsThemeDark" xml:space="preserve"><value>Dark</value></data>
+  <data name="SettingsLanguage" xml:space="preserve"><value>Language</value></data>
+  <data name="SettingsLanguageSystem" xml:space="preserve"><value>Follow system</value></data>
+<data name="SettingsLogRetention" xml:space="preserve"><value>Event logs</value></data>
+<data name="SettingsLogRetentionDays" xml:space="preserve"><value>Retention days</value></data>
+<data name="SettingsLogRetentionUnit" xml:space="preserve"><value>days</value></data>
+<data name="SettingsLogRetentionCleanupFailed" xml:space="preserve"><value>Logs older than the retention period could not be removed.</value></data>
+  <data name="SettingsUiFont" xml:space="preserve"><value>Interface font</value></data>
+  <data name="SettingsUiFontSize" xml:space="preserve"><value>Interface font size</value></data>
+  <data name="SettingsTerminalFont" xml:space="preserve"><value>Terminal monospace font</value></data>
+  <data name="SettingsTerminalFontSize" xml:space="preserve"><value>Terminal font size</value></data>
+  <data name="SettingsUiFontPreview" xml:space="preserve"><value>Remote desktop 远程桌面 0123456789</value></data>
+  <data name="SettingsFontDefault" xml:space="preserve"><value>System default ({0})</value></data>
+  <data name="SettingsFontMissing" xml:space="preserve"><value>{0} is unavailable. Using {1}.</value></data>
+  <data name="SettingsStartup" xml:space="preserve"><value>Startup and appearance</value></data>
+  <data name="SettingsWindowPosition" xml:space="preserve"><value>Main window position</value></data>
+  <data name="SettingsFollowPointer" xml:space="preserve"><value>Follow cursor</value></data>
+  <data name="SettingsRememberPosition" xml:space="preserve"><value>Remember position</value></data>
+  <data name="SettingsShortcut" xml:space="preserve"><value>Quick launcher shortcut</value></data>
+  <data name="SettingsShortcutReset" xml:space="preserve"><value>Restore default</value></data>
+  <data name="SettingsShortcutScopeGlobal" xml:space="preserve"><value>Available across apps while NestDeck is running.</value></data>
+  <data name="SettingsShortcutScopeWindow" xml:space="preserve"><value>Available while the NestDeck window is focused.</value></data>
+  <data name="SettingsShortcutCapture" xml:space="preserve"><value>Press a key combination. Esc cancels.</value></data>
+  <data name="SettingsShortcutPending" xml:space="preserve"><value>Save to apply this combination.</value></data>
+  <data name="SettingsShortcutActive" xml:space="preserve"><value>Active</value></data>
+  <data name="SettingsShortcutConflict" xml:space="preserve"><value>This combination is already in use.</value></data>
+  <data name="SettingsShortcutRegistrationFailed" xml:space="preserve"><value>This combination could not be registered.</value></data>
+  <data name="SettingsShortcutPersistenceUncertain" xml:space="preserve"><value>The new shortcut was not registered and the previous settings could not be restored. The new shortcut may remain saved. Restart NestDeck to confirm it.</value></data>
+  <data name="SettingsShortcutModifierRequired" xml:space="preserve"><value>Include at least one modifier key.</value></data>
+  <data name="SettingsLaunchAtLogin" xml:space="preserve"><value>Start when I sign in</value></data>
+  <data name="SettingsLaunchAtLoginEnabled" xml:space="preserve"><value>Starts automatically when this user signs in.</value></data>
+  <data name="SettingsLaunchAtLoginDisabled" xml:space="preserve"><value>Off</value></data>
+  <data name="SettingsLaunchAtLoginDisabledBySystem" xml:space="preserve"><value>Disabled by system startup settings.</value></data>
+  <data name="SettingsLaunchAtLoginUnavailable" xml:space="preserve"><value>Startup registration is unavailable.</value></data>
+  <data name="SettingsLaunchAtLoginUpdateFailed" xml:space="preserve"><value>The startup setting could not be updated.</value></data>
+  <data name="SettingsErrorTitle" xml:space="preserve"><value>Settings unavailable</value></data>
+  <data name="SettingsSaveFailed" xml:space="preserve"><value>The settings could not be saved.</value></data>
+  <data name="SettingsLoadFailed" xml:space="preserve"><value>The saved appearance settings could not be loaded.</value></data>
+  <data name="UnavailableFeature" xml:space="preserve"><value>Unavailable in this build</value></data>
+  <data name="HostsTitle" xml:space="preserve"><value>Hosts</value></data>
+  <data name="SearchHostsLabel" xml:space="preserve"><value>Search hosts</value></data>
+  <data name="SearchHostsPlaceholder" xml:space="preserve"><value>Search hosts</value></data>
+  <data name="HostLibraryTitle" xml:space="preserve"><value>Host library</value></data>
+  <data name="HostCount" xml:space="preserve"><value>{0} hosts</value></data>
+  <data name="HostCountOne" xml:space="preserve"><value>1 host</value></data>
+  <data name="AllProtocols" xml:space="preserve"><value>All</value></data>
+  <data name="HostViewMode" xml:space="preserve"><value>Host view</value></data>
+  <data name="HostTable" xml:space="preserve"><value>List view</value></data>
+  <data name="HostActions" xml:space="preserve"><value>Host actions</value></data>
+  <data name="HostActionsColumn" xml:space="preserve"><value>Actions</value></data>
+  <data name="OtherHosts" xml:space="preserve"><value>Other hosts</value></data>
+  <data name="ShowInGroup" xml:space="preserve"><value>Show in group</value></data>
+  <data name="SwitchToSession" xml:space="preserve"><value>Switch</value></data>
+  <data name="SwitchToHost" xml:space="preserve"><value>Switch to {0}</value></data>
+  <data name="ClearSearch" xml:space="preserve"><value>Clear search</value></data>
+  <data name="SortHosts" xml:space="preserve"><value>Sort hosts</value></data>
+  <data name="SortByName" xml:space="preserve"><value>By name</value></data>
+  <data name="SortByRecent" xml:space="preserve"><value>By recent connection</value></data>
+  <data name="ImportHosts" xml:space="preserve"><value>Import hosts</value></data>
+  <data name="ImportUnavailable" xml:space="preserve"><value>Import is unavailable in this build</value></data>
+  <data name="NewHost" xml:space="preserve"><value>New host</value></data>
+  <data name="SelectHosts" xml:space="preserve"><value>Select hosts</value></data>
+  <data name="SelectHost" xml:space="preserve"><value>Select {0}</value></data>
+  <data name="SelectedHostCount" xml:space="preserve"><value>{0} selected</value></data>
+  <data name="SelectAllHosts" xml:space="preserve"><value>Select all</value></data>
+  <data name="ClearSelection" xml:space="preserve"><value>Clear selection</value></data>
+  <data name="MoveToGroup" xml:space="preserve"><value>Move to group</value></data>
+  <data name="MoveHostsError" xml:space="preserve"><value>The selected hosts could not be moved.</value></data>
+  <data name="DeleteSelectedHosts" xml:space="preserve"><value>Delete selected</value></data>
+  <data name="CancelSelection" xml:space="preserve"><value>Cancel selection</value></data>
+  <data name="CreateGroup" xml:space="preserve"><value>Create group</value></data>
+  <data name="CreateGroupTitle" xml:space="preserve"><value>Create group</value></data>
+  <data name="RenameGroup" xml:space="preserve"><value>Rename</value></data>
+  <data name="RenameGroupTitle" xml:space="preserve"><value>Rename group</value></data>
+  <data name="DeleteGroup" xml:space="preserve"><value>Delete group</value></data>
+  <data name="GroupName" xml:space="preserve"><value>Group name</value></data>
+  <data name="GroupNameInvalid" xml:space="preserve"><value>Enter a valid group name.</value></data>
+  <data name="GroupNameExists" xml:space="preserve"><value>A group with this name already exists.</value></data>
+  <data name="DeleteGroupTitle" xml:space="preserve"><value>Delete {0}?</value></data>
+  <data name="DeleteGroupDescription" xml:space="preserve"><value>The group and its subgroups will be removed. Their hosts stay in the library and move to no group.</value></data>
+  <data name="GroupCreateFailed" xml:space="preserve"><value>The group could not be created.</value></data>
+  <data name="GroupRenameFailed" xml:space="preserve"><value>The group could not be renamed.</value></data>
+  <data name="GroupDeleteFailed" xml:space="preserve"><value>The group could not be deleted.</value></data>
+  <data name="GroupOrderFailed" xml:space="preserve"><value>Could not save the group order</value></data>
+  <data name="GroupNotFound" xml:space="preserve"><value>The selected group was deleted or no longer exists. The group list was refreshed.</value></data>
+  <data name="DeleteSelectedHostsTitle" xml:space="preserve"><value>Delete {0} hosts?</value></data>
+  <data name="DeleteSelectedHostsDescription" xml:space="preserve"><value>The selected host profiles will be removed. This cannot be undone.</value></data>
+  <data name="DeleteSelectedHostsSessionsImpact" xml:space="preserve"><value>Active sessions for the selected hosts will be closed before deletion.</value></data>
+  <data name="DeleteSelectedConflict" xml:space="preserve"><value>Deleted {0} hosts. {1} hosts changed outside this window and were not deleted. The list and selection were refreshed. Confirm and retry.</value></data>
+  <data name="DeleteSelectedPartial" xml:space="preserve"><value>Deleted {0} hosts. {1} had revision conflicts and {2} could not be deleted. The list and selection were refreshed.</value></data>
+  <data name="HostGroups" xml:space="preserve"><value>Host groups</value></data>
+  <data name="AllHosts" xml:space="preserve"><value>All hosts</value></data>
+  <data name="GroupWithCount" xml:space="preserve"><value>{0} {1}</value></data>
+  <data name="ConnectionsUnavailable" xml:space="preserve"><value>Connections unavailable in this build</value></data>
+  <data name="HostCards" xml:space="preserve"><value>Host cards</value></data>
+  <data name="HostCardAccessible" xml:space="preserve"><value>{0}, {1}, {2}</value></data>
+  <data name="LoadingHosts" xml:space="preserve"><value>Loading hosts</value></data>
+  <data name="LoadingHostsDescription" xml:space="preserve"><value>Reading the local host library.</value></data>
+  <data name="NoHosts" xml:space="preserve"><value>No hosts yet</value></data>
+  <data name="NoHostsDescription" xml:space="preserve"><value>Create your first host to start building the library.</value></data>
+  <data name="NoMatches" xml:space="preserve"><value>No matching hosts</value></data>
+  <data name="NoMatchesDescription" xml:space="preserve"><value>Try another name, address or tag.</value></data>
+  <data name="Retry" xml:space="preserve"><value>Retry</value></data>
+  <data name="LoadError" xml:space="preserve"><value>Hosts could not be loaded. {0}</value></data>
+  <data name="HostOperationError" xml:space="preserve"><value>The host operation failed. {0}</value></data>
+  <data name="RevisionConflict" xml:space="preserve"><value>This host changed outside this window. The list was refreshed. Try again.</value></data>
+  <data name="EditConflict" xml:space="preserve"><value>This host changed outside this window. Reload the latest version before saving.</value></data>
+  <data name="ReloadHostError" xml:space="preserve"><value>The latest host data could not be loaded. {0}</value></data>
+  <data name="HostDeleted" xml:space="preserve"><value>This host was deleted.</value></data>
+  <data name="DeleteConflict" xml:space="preserve"><value>This host changed outside this window. The latest version is loaded. Delete again to confirm.</value></data>
+  <data name="DeleteLatest" xml:space="preserve"><value>Delete latest version</value></data>
+  <data name="CopyHostName" xml:space="preserve"><value>{0} copy</value></data>
+  <data name="Connect" xml:space="preserve"><value>Connect</value></data>
+  <data name="ConnectHost" xml:space="preserve"><value>Connect {0}</value></data>
+  <data name="ConnectUnavailable" xml:space="preserve"><value>Connections are unavailable in this build</value></data>
+  <data name="MoreActions" xml:space="preserve"><value>More actions for {0}</value></data>
+  <data name="More" xml:space="preserve"><value>More</value></data>
+  <data name="Edit" xml:space="preserve"><value>Edit</value></data>
+  <data name="EditHost" xml:space="preserve"><value>Edit {0}</value></data>
+  <data name="Duplicate" xml:space="preserve"><value>Duplicate</value></data>
+  <data name="DuplicateHost" xml:space="preserve"><value>Duplicate {0}</value></data>
+  <data name="Pin" xml:space="preserve"><value>Pin</value></data>
+  <data name="Unpin" xml:space="preserve"><value>Unpin</value></data>
+  <data name="PinHost" xml:space="preserve"><value>Pin {0}</value></data>
+  <data name="UnpinHost" xml:space="preserve"><value>Unpin {0}</value></data>
+  <data name="Pinned" xml:space="preserve"><value>Pinned</value></data>
+  <data name="Delete" xml:space="preserve"><value>Delete</value></data>
+  <data name="DeleteHost" xml:space="preserve"><value>Delete {0}</value></data>
+  <data name="DeleteHostTitle" xml:space="preserve"><value>Delete {0}?</value></data>
+  <data name="DeleteHostDescription" xml:space="preserve"><value>This removes the saved host profile. This cannot be undone.</value></data>
+  <data name="DeleteHostSessionsImpact" xml:space="preserve"><value>Active sessions will be closed before this host is deleted.</value></data>
+  <data name="DeleteNoActiveSessions" xml:space="preserve"><value>No active sessions</value></data>
+  <data name="DeleteActiveSessions" xml:space="preserve"><value>{0} active sessions</value></data>
+  <data name="DeleteSessionsError" xml:space="preserve"><value>The host was not deleted. Some sessions could not be closed. {0}</value></data>
+  <data name="DeleteSessionsRemaining" xml:space="preserve"><value>The host was not deleted. Some sessions are still open.</value></data>
+  <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Create" xml:space="preserve"><value>Create</value></data>
+  <data name="Reload" xml:space="preserve"><value>Reload</value></data>
+  <data name="Save" xml:space="preserve"><value>Save</value></data>
+  <data name="CreateHostTitle" xml:space="preserve"><value>New host</value></data>
+  <data name="EditHostTitle" xml:space="preserve"><value>Edit host</value></data>
+  <data name="Name" xml:space="preserve"><value>Name</value></data>
+  <data name="Address" xml:space="preserve"><value>Address</value></data>
+  <data name="AddressPlaceholder" xml:space="preserve"><value>Host name or IP address</value></data>
+  <data name="Port" xml:space="preserve"><value>Port</value></data>
+  <data name="Username" xml:space="preserve"><value>Username</value></data>
+  <data name="Protocol" xml:space="preserve"><value>Protocol</value></data>
+  <data name="Group" xml:space="preserve"><value>Group</value></data>
+  <data name="GroupNone" xml:space="preserve"><value>No group</value></data>
+  <data name="GroupNew" xml:space="preserve"><value>New group</value></data>
+  <data name="GroupPath" xml:space="preserve"><value>New group path</value></data>
+  <data name="GroupPathPlaceholder" xml:space="preserve"><value>Production/Web</value></data>
+  <data name="Tags" xml:space="preserve"><value>Tags</value></data>
+  <data name="TagsPlaceholder" xml:space="preserve"><value>Separate tags with commas</value></data>
+  <data name="Notes" xml:space="preserve"><value>Notes</value></data>
+  <data name="NameRequired" xml:space="preserve"><value>Enter a name.</value></data>
+  <data name="AddressRequired" xml:space="preserve"><value>Enter an address.</value></data>
+  <data name="AddressInvalid" xml:space="preserve"><value>Enter a host name or IP address without spaces or a URL scheme.</value></data>
+  <data name="UsernameRequired" xml:space="preserve"><value>Enter a username.</value></data>
+  <data name="PortInvalid" xml:space="preserve"><value>Use a port from 1 to 65535.</value></data>
+  <data name="ValueTooLong" xml:space="preserve"><value>Enter a shorter value.</value></data>
+  <data name="ValueInvalid" xml:space="preserve"><value>Enter a valid value.</value></data>
+  <data name="SaveHostError" xml:space="preserve"><value>The host could not be saved. {0}</value></data>
+  <data name="HostSaveCleanupPending" xml:space="preserve"><value>The host was saved. Some saved credentials are still pending cleanup. {0}</value></data>
+  <data name="HostDeleteCleanupPending" xml:space="preserve"><value>The host was deleted. Some saved credentials are still pending cleanup. {0}</value></data>
+  <data name="CredentialCleanupPending" xml:space="preserve"><value>Some saved credentials are still pending cleanup. {0}</value></data>
+  <data name="CredentialCleanupRecoveryError" xml:space="preserve"><value>Saved credentials could not be cleaned up. Try again later.</value></data>
+  <data name="Saving" xml:space="preserve"><value>Saving</value></data>
+  <data name="HostNameSubject" xml:space="preserve"><value>host</value></data>
+  <data name="SessionCreated" xml:space="preserve"><value>Ready to connect</value></data>
+  <data name="SessionCreatedDescription" xml:space="preserve"><value>Open the SSH connection to start this terminal.</value></data>
+  <data name="SessionAwaitingCredentials" xml:space="preserve"><value>Waiting for credentials</value></data>
+  <data name="SessionAwaitingCredentialsDescription" xml:space="preserve"><value>Enter the requested credential to continue.</value></data>
+  <data name="SessionConnecting" xml:space="preserve"><value>Connecting</value></data>
+  <data name="SessionConnectingDescription" xml:space="preserve"><value>Opening the SSH connection.</value></data>
+  <data name="SessionReconnecting" xml:space="preserve"><value>Reconnecting</value></data>
+  <data name="SessionReconnectingDescription" xml:space="preserve"><value>Restoring the connection and the current pane layout.</value></data>
+  <data name="SessionVerifyingHostKey" xml:space="preserve"><value>Checking the host</value></data>
+  <data name="SessionVerifyingHostKeyDescription" xml:space="preserve"><value>Verifying the server identity before continuing.</value></data>
+  <data name="SessionAwaitingHostKey" xml:space="preserve"><value>Confirm the host key</value></data>
+  <data name="SessionAwaitingHostKeyDescription" xml:space="preserve"><value>Review the fingerprint before this connection can continue.</value></data>
+  <data name="SessionAuthenticating" xml:space="preserve"><value>Signing in</value></data>
+  <data name="SessionAuthenticatingDescription" xml:space="preserve"><value>Authenticating with the SSH server.</value></data>
+  <data name="SessionConnected" xml:space="preserve"><value>Connected</value></data>
+  <data name="SessionDisconnected" xml:space="preserve"><value>Disconnected</value></data>
+  <data name="SessionDisconnectedDescription" xml:space="preserve"><value>The connection ended. Reconnect to continue with the same panes.</value></data>
+  <data name="SessionFailed" xml:space="preserve"><value>Connection failed</value></data>
+  <data name="SessionCanceled" xml:space="preserve"><value>Connection canceled</value></data>
+  <data name="SessionCanceledDescription" xml:space="preserve"><value>The connection attempt was canceled.</value></data>
+  <data name="SessionClosed" xml:space="preserve"><value>Session closed</value></data>
+  <data name="SessionClosedDescription" xml:space="preserve"><value>This terminal session has ended.</value></data>
+  <data name="PaneConnected" xml:space="preserve"><value>Connected</value></data>
+  <data name="PaneDisconnected" xml:space="preserve"><value>Disconnected</value></data>
+  <data name="PaneFailed" xml:space="preserve"><value>Failed</value></data>
+  <data name="PaneCanceled" xml:space="preserve"><value>Canceled</value></data>
+  <data name="PaneClosed" xml:space="preserve"><value>Closed</value></data>
+  <data name="PaneConnecting" xml:space="preserve"><value>Connecting</value></data>
+  <data name="ConnectionAuthenticationFailed" xml:space="preserve"><value>Authentication failed. Check the username and credential.</value></data>
+  <data name="ConnectionHostKeyRejected" xml:space="preserve"><value>The SSH host key was rejected.</value></data>
+  <data name="ConnectionHostKeyUnavailable" xml:space="preserve"><value>SSH host key verification is unavailable.</value></data>
+  <data name="ConnectionPrivateKeyFailed" xml:space="preserve"><value>The private key could not be loaded.</value></data>
+  <data name="ConnectionTimedOut" xml:space="preserve"><value>The SSH connection timed out.</value></data>
+  <data name="ConnectionProtocolFailed" xml:space="preserve"><value>The SSH server returned an unexpected protocol response.</value></data>
+  <data name="ConnectionConfigurationFailed" xml:space="preserve"><value>The SSH host configuration is incomplete or invalid.</value></data>
+  <data name="ConnectionDisconnected" xml:space="preserve"><value>The SSH connection was closed.</value></data>
+  <data name="ConnectionNetworkFailed" xml:space="preserve"><value>The SSH server could not be reached.</value></data>
+  <data name="ConnectionRecordError" xml:space="preserve"><value>The connection history could not be updated. {0}</value></data>
+  <data name="SessionCloseError" xml:space="preserve"><value>The terminal session could not be closed. {0}</value></data>
+  <data name="ClosePaneError" xml:space="preserve"><value>The terminal pane could not be closed. {0}</value></data>
+  <data name="SplitPaneError" xml:space="preserve"><value>The terminal could not be split. {0}</value></data>
+  <data name="TerminalOperationError" xml:space="preserve"><value>The terminal operation failed. {0}</value></data>
+  <data name="WorkspaceCloseError" xml:space="preserve"><value>The workspace could not be closed cleanly. {0}</value></data>
+  <data name="CloseWindowErrorTitle" xml:space="preserve"><value>Close error</value></data>
+  <data name="SessionTabTitle" xml:space="preserve"><value>{0} ({1})</value></data>
+  <data name="SessionTabAccessible" xml:space="preserve"><value>{0}, {1}, {2}, {3} terminal panes</value></data>
+  <data name="SessionSplitAccessible" xml:space="preserve"><value>Terminal split</value></data>
+  <data name="TerminalPaneAccessible" xml:space="preserve"><value>{0} terminal, {1}</value></data>
+  <data name="CloseTerminal" xml:space="preserve"><value>Close {0} terminal</value></data>
+  <data name="CloseTerminalAction" xml:space="preserve"><value>Close terminal</value></data>
+  <data name="TerminalPaneNumber" xml:space="preserve"><value>Terminal {0}</value></data>
+  <data name="TerminalOnePane" xml:space="preserve"><value>{0} pane</value></data>
+  <data name="TerminalPaneCount" xml:space="preserve"><value>{0} split panes</value></data>
+  <data name="SplitSession" xml:space="preserve"><value>Split terminal</value></data>
+  <data name="SplitRight" xml:space="preserve"><value>Split right</value></data>
+  <data name="SplitDown" xml:space="preserve"><value>Split down</value></data>
+  <data name="SessionMonitor" xml:space="preserve"><value>Service monitor</value></data>
+  <data name="SessionMonitorConnected" xml:space="preserve"><value>Connected</value></data>
+  <data name="SessionMonitorDisconnected" xml:space="preserve"><value>Not connected</value></data>
+  <data name="SessionMonitorWaiting" xml:space="preserve"><value>Waiting for connection</value></data>
+  <data name="SessionMonitorSampling" xml:space="preserve"><value>Sampling</value></data>
+  <data name="SessionMonitorUpdating" xml:space="preserve"><value>Updating sample</value></data>
+  <data name="SessionMonitorLive" xml:space="preserve"><value>Live</value></data>
+  <data name="SessionMonitorPartial" xml:space="preserve"><value>Some metrics unavailable</value></data>
+  <data name="SessionMonitorPaused" xml:space="preserve"><value>Sampling paused</value></data>
+  <data name="SessionMonitorStale" xml:space="preserve"><value>Data is stale</value></data>
+  <data name="SessionMonitorFailed" xml:space="preserve"><value>Sampling failed</value></data>
+  <data name="SessionMonitorSamplingUnavailable" xml:space="preserve"><value>Metrics unavailable</value></data>
+  <data name="SessionMonitorUnsupported" xml:space="preserve"><value>Monitoring is not supported for this session</value></data>
+  <data name="SessionMonitorConnectionFailed" xml:space="preserve"><value>Connection failed</value></data>
+  <data name="SessionMonitorConnectionCanceled" xml:space="preserve"><value>Connection canceled</value></data>
+  <data name="SessionMonitorNoData" xml:space="preserve"><value>No data</value></data>
+  <data name="SessionMonitorNoSample" xml:space="preserve"><value>No sample yet</value></data>
+  <data name="SessionMonitorSampledAt" xml:space="preserve"><value>Sampled {0}</value></data>
+  <data name="SessionMonitorPermissionDenied" xml:space="preserve"><value>Permission denied</value></data>
+  <data name="SessionMonitorTimedOut" xml:space="preserve"><value>Timed out</value></data>
+  <data name="SessionMonitorMalformed" xml:space="preserve"><value>Malformed response</value></data>
+  <data name="SessionMonitorUnavailable" xml:space="preserve"><value>Unavailable</value></data>
+  <data name="SessionMonitorCpu" xml:space="preserve"><value>CPU</value></data>
+  <data name="SessionMonitorMemory" xml:space="preserve"><value>Memory</value></data>
+  <data name="SessionMonitorSwap" xml:space="preserve"><value>Swap</value></data>
+  <data name="SessionMonitorCpuAndMemory" xml:space="preserve"><value>Resource trends</value></data>
+  <data name="SessionMonitorLoad" xml:space="preserve"><value>Load {0}</value></data>
+  <data name="SessionMonitorPeriod" xml:space="preserve"><value>{0} s</value></data>
+  <data name="SessionMonitorTop" xml:space="preserve"><value>Top {0}</value></data>
+  <data name="SessionMonitorUsedCores" xml:space="preserve"><value>{0} / {1} cores</value></data>
+  <data name="SessionMonitorUptimeValue" xml:space="preserve"><value>{0} days {1} hours</value></data>
+  <data name="SessionMonitorCores" xml:space="preserve"><value>{0} cores</value></data>
+  <data name="SessionMonitorProcess" xml:space="preserve"><value>Processes</value></data>
+  <data name="SessionMonitorNetwork" xml:space="preserve"><value>Network</value></data>
+  <data name="SessionMonitorReceived" xml:space="preserve"><value>Received</value></data>
+  <data name="SessionMonitorTransmitted" xml:space="preserve"><value>Transmitted</value></data>
+  <data name="SessionMonitorDisk" xml:space="preserve"><value>Disks</value></data>
+  <data name="SessionMonitorDiskUsage" xml:space="preserve"><value>Used / total</value></data>
+  <data name="SessionMonitorNoTrend" xml:space="preserve"><value>No trend data yet</value></data>
+  <data name="SessionDocker" xml:space="preserve"><value>Docker containers</value></data>
+  <data name="DockerWindowTitle" xml:space="preserve"><value>Docker / {0}</value></data>
+  <data name="DockerHeading" xml:space="preserve"><value>Containers</value></data>
+  <data name="DockerContainerCount" xml:space="preserve"><value>{0} containers</value></data>
+  <data name="DockerRunningCount" xml:space="preserve"><value>{0} running</value></data>
+  <data name="DockerStoppedCount" xml:space="preserve"><value>{0} stopped</value></data>
+  <data name="DockerNameColumn" xml:space="preserve"><value>Container name</value></data>
+  <data name="DockerStateColumn" xml:space="preserve"><value>State</value></data>
+  <data name="DockerImageColumn" xml:space="preserve"><value>Image</value></data>
+  <data name="DockerPortsColumn" xml:space="preserve"><value>Port mappings</value></data>
+  <data name="DockerTableCaption" xml:space="preserve"><value>Container list</value></data>
+  <data name="DockerEmpty" xml:space="preserve"><value>No containers</value></data>
+  <data name="DockerLoading" xml:space="preserve"><value>Loading containers</value></data>
+  <data name="DockerWaitingForConnection" xml:space="preserve"><value>Waiting for SSH connection</value></data>
+  <data name="DockerSessionUnavailable" xml:space="preserve"><value>SSH session unavailable</value></data>
+  <data name="DockerUnsupported" xml:space="preserve"><value>Docker is not supported on this connection</value></data>
+  <data name="DockerUnavailable" xml:space="preserve"><value>Docker unavailable</value></data>
+  <data name="DockerPermissionDenied" xml:space="preserve"><value>Docker access denied</value></data>
+  <data name="DockerTimedOut" xml:space="preserve"><value>Docker request timed out</value></data>
+  <data name="DockerMalformedOutput" xml:space="preserve"><value>Docker returned unreadable data</value></data>
+  <data name="DockerFailed" xml:space="preserve"><value>Docker containers could not be loaded</value></data>
+  <data name="DockerRunning" xml:space="preserve"><value>Running</value></data>
+  <data name="DockerStopped" xml:space="preserve"><value>Stopped</value></data>
+  <data name="DockerPaused" xml:space="preserve"><value>Paused</value></data>
+  <data name="DockerRestarting" xml:space="preserve"><value>Restarting</value></data>
+  <data name="DockerRemoving" xml:space="preserve"><value>Removing</value></data>
+  <data name="DockerUnknownState" xml:space="preserve"><value>Unknown state</value></data>
+  <data name="DockerUnmappedPorts" xml:space="preserve"><value>Not mapped</value></data>
+  <data name="DockerEnter" xml:space="preserve"><value>Open terminal</value></data>
+  <data name="DockerTerminalTitle" xml:space="preserve"><value>Container terminal / {0}</value></data>
+  <data name="DockerTerminalOpening" xml:space="preserve"><value>Opening container terminal</value></data>
+  <data name="DockerTerminalEnded" xml:space="preserve"><value>Container terminal ended</value></data>
+  <data name="DockerTerminalNotRunning" xml:space="preserve"><value>The container is no longer running</value></data>
+  <data name="DockerTerminalTimedOut" xml:space="preserve"><value>Opening the container terminal timed out</value></data>
+  <data name="DockerTerminalFailed" xml:space="preserve"><value>Container terminal failed</value></data>
+  <data name="DockerDetails" xml:space="preserve"><value>Details</value></data>
+  <data name="DockerLogs" xml:space="preserve"><value>Logs</value></data>
+  <data name="DockerStart" xml:space="preserve"><value>Start</value></data>
+  <data name="DockerStop" xml:space="preserve"><value>Stop</value></data>
+  <data name="DockerRestart" xml:space="preserve"><value>Restart</value></data>
+  <data name="DockerDelete" xml:space="preserve"><value>Delete</value></data>
+  <data name="DockerDetailsWindowTitle" xml:space="preserve"><value>Details / {0}</value></data>
+  <data name="DockerLogsWindowTitle" xml:space="preserve"><value>Container logs / {0}</value></data>
+  <data name="DockerDetailsCaption" xml:space="preserve"><value>Container details</value></data>
+  <data name="DockerLogsCaption" xml:space="preserve"><value>Container logs</value></data>
+  <data name="DockerDetailsRuntime" xml:space="preserve"><value>Runtime configuration</value></data>
+  <data name="DockerDetailsNetwork" xml:space="preserve"><value>Network and storage</value></data>
+  <data name="DockerDetailsContainerId" xml:space="preserve"><value>Container ID</value></data>
+  <data name="DockerDetailsImage" xml:space="preserve"><value>Image</value></data>
+  <data name="DockerDetailsUser" xml:space="preserve"><value>User</value></data>
+  <data name="DockerDetailsRestartCount" xml:space="preserve"><value>Restart count</value></data>
+  <data name="DockerDetailsHost" xml:space="preserve"><value>Host</value></data>
+  <data name="DockerDetailsPorts" xml:space="preserve"><value>Port mappings</value></data>
+  <data name="DockerDetailsWorkingDirectory" xml:space="preserve"><value>Working directory</value></data>
+  <data name="DockerDetailsMounts" xml:space="preserve"><value>Volume mounts</value></data>
+  <data name="DockerValueUnavailable" xml:space="preserve"><value>Unavailable</value></data>
+  <data name="DockerNoMounts" xml:space="preserve"><value>No mounts</value></data>
+  <data name="DockerLogCardTitle" xml:space="preserve"><value>{0}.log</value></data>
+  <data name="DockerCopyLogs" xml:space="preserve"><value>Copy logs</value></data>
+  <data name="DockerCopied" xml:space="preserve"><value>Copied</value></data>
+  <data name="DockerCopyFailed" xml:space="preserve"><value>Copy failed</value></data>
+  <data name="DockerDetailsLoading" xml:space="preserve"><value>Loading container details</value></data>
+  <data name="DockerLogsLoading" xml:space="preserve"><value>Loading logs</value></data>
+  <data name="DockerDetailsFailed" xml:space="preserve"><value>Container details could not be loaded</value></data>
+  <data name="DockerLogsFailed" xml:space="preserve"><value>Container logs could not be loaded</value></data>
+  <data name="DockerLogsEmpty" xml:space="preserve"><value>No logs</value></data>
+  <data name="DockerLogsTruncated" xml:space="preserve"><value>Logs truncated</value></data>
+  <data name="DockerContainerMissing" xml:space="preserve"><value>Container no longer exists</value></data>
+  <data name="DockerActionInProgress" xml:space="preserve"><value>{0} in progress</value></data>
+  <data name="DockerStartCompleted" xml:space="preserve"><value>Container started</value></data>
+  <data name="DockerStopCompleted" xml:space="preserve"><value>Container stopped</value></data>
+  <data name="DockerRestartCompleted" xml:space="preserve"><value>Container restarted</value></data>
+  <data name="DockerDeleteCompleted" xml:space="preserve"><value>Container deleted</value></data>
+  <data name="DockerActionStateMismatch" xml:space="preserve"><value>{0} completed. Current state is {1}.</value></data>
+  <data name="DockerDeleteRunning" xml:space="preserve"><value>The container is running. Stop it manually before deleting.</value></data>
+  <data name="DockerActionTimedOut" xml:space="preserve"><value>Docker did not respond in time. The container list was refreshed. Check the current state before trying again.</value></data>
+  <data name="DockerActionFailed" xml:space="preserve"><value>The Docker action failed. The container list was refreshed.</value></data>
+  <data name="DockerActionRefreshFailed" xml:space="preserve"><value>The current container state could not be confirmed. Refresh and try again.</value></data>
+  <data name="DockerDeleteTitle" xml:space="preserve"><value>Delete {0}?</value></data>
+  <data name="DockerDeleteImpact" xml:space="preserve"><value>This removes {0} and its writable layer. This cannot be undone.</value></data>
+  <data name="SessionFiles" xml:space="preserve"><value>Remote files</value></data>
+  <data name="SessionFilesUnavailable" xml:space="preserve"><value>Remote files are unavailable</value></data>
+  <data name="SessionTransfersUnavailable" xml:space="preserve"><value>Transfers are unavailable</value></data>
+  <data name="Reconnect" xml:space="preserve"><value>Reconnect</value></data>
+  <data name="DismissNotice" xml:space="preserve"><value>Dismiss notice</value></data>
+  <data name="PasswordPromptTitle" xml:space="preserve"><value>Password for {0}@{1}</value></data>
+  <data name="PassphrasePromptTitle" xml:space="preserve"><value>Private key passphrase for {0}@{1}</value></data>
+  <data name="Password" xml:space="preserve"><value>Password</value></data>
+  <data name="PrivateKeyPassphrase" xml:space="preserve"><value>Private key passphrase</value></data>
+  <data name="CredentialPromptDescription" xml:space="preserve"><value>This credential is used only for the current connection attempt.</value></data>
+  <data name="CredentialStoreUnavailable" xml:space="preserve"><value>The system credential store is unavailable. {0}</value></data>
+  <data name="SecretStoreLocked" xml:space="preserve"><value>It is locked.</value></data>
+  <data name="SecretStoreAccessDenied" xml:space="preserve"><value>Access was denied.</value></data>
+  <data name="SecretStoreUnavailable" xml:space="preserve"><value>It cannot be reached.</value></data>
+  <data name="SecretStoreWrite" xml:space="preserve"><value>The credential could not be saved.</value></data>
+  <data name="SecretStoreDelete" xml:space="preserve"><value>The credential could not be deleted.</value></data>
+  <data name="SecretStoreRead" xml:space="preserve"><value>The credential could not be read.</value></data>
+  <data name="CredentialReferenceMissing" xml:space="preserve"><value>The saved credential is missing. Enter it for this attempt.</value></data>
+  <data name="HostKeyUnknownTitle" xml:space="preserve"><value>Confirm this SSH host</value></data>
+  <data name="HostKeyChangedTitle" xml:space="preserve"><value>The SSH host key changed</value></data>
+  <data name="HostKeyUnknownDescription" xml:space="preserve"><value>Verify the fingerprint before trusting this host.</value></data>
+  <data name="HostKeyChangedDescription" xml:space="preserve"><value>The key differs from the trusted record. Replacing it allows this connection.</value></data>
+  <data name="TrustHostKey" xml:space="preserve"><value>Remember and connect</value></data>
+  <data name="TrustHostKeyOnce" xml:space="preserve"><value>Trust this once</value></data>
+  <data name="ReplaceHostKey" xml:space="preserve"><value>Replace and connect</value></data>
+  <data name="RejectHostKey" xml:space="preserve"><value>Reject</value></data>
+  <data name="HostKeyEndpoint" xml:space="preserve"><value>Endpoint</value></data>
+  <data name="HostKeyAlgorithm" xml:space="preserve"><value>Algorithm</value></data>
+  <data name="HostKeyFingerprint" xml:space="preserve"><value>Fingerprint</value></data>
+  <data name="PreviousHostKeyFingerprint" xml:space="preserve"><value>Previous fingerprint</value></data>
+  <data name="SshAuthentication" xml:space="preserve"><value>Authentication</value></data>
+  <data name="AuthenticationPassword" xml:space="preserve"><value>Password</value></data>
+  <data name="AuthenticationPrivateKey" xml:space="preserve"><value>Private key</value></data>
+  <data name="CredentialStrategyLabel" xml:space="preserve"><value>Credential strategy</value></data>
+  <data name="CredentialAskEveryTime" xml:space="preserve"><value>Ask every time</value></data>
+  <data name="CredentialStoredReference" xml:space="preserve"><value>System credential store</value></data>
+  <data name="CredentialReferenceLabel" xml:space="preserve"><value>Password reference</value></data>
+  <data name="CredentialReferenceSaved" xml:space="preserve"><value>A saved password reference is in use</value></data>
+  <data name="CredentialReferenceNotSaved" xml:space="preserve"><value>No saved password reference</value></data>
+  <data name="PrivateKeyReferenceLabel" xml:space="preserve"><value>Private key file</value></data>
+  <data name="CredentialReferenceRequired" xml:space="preserve"><value>Choose a saved password reference.</value></data>
+  <data name="PrivateKeyReferenceRequired" xml:space="preserve"><value>Choose a private key file.</value></data>
+  <data name="PrivateKeyFilePick" xml:space="preserve"><value>Choose file</value></data>
+  <data name="PrivateKeyFilePickerTitle" xml:space="preserve"><value>Choose SSH private key</value></data>
+  <data name="PrivateKeyFilePickerError" xml:space="preserve"><value>The local private key file could not be selected.</value></data>
+  <data name="RdpUnavailable" xml:space="preserve"><value>RDP sessions are not available yet.</value></data>
+  <data name="RdpTabAccessible" xml:space="preserve"><value>{0}, {1}, {2} RDP session</value></data>
+  <data name="RdpReady" xml:space="preserve"><value>RDP ready</value></data>
+  <data name="RdpReadyDescription" xml:space="preserve"><value>The remote desktop session has not started.</value></data>
+  <data name="RdpConnecting" xml:space="preserve"><value>Connecting</value></data>
+  <data name="RdpConnectingDescription" xml:space="preserve"><value>Opening the remote desktop connection.</value></data>
+  <data name="RdpConnected" xml:space="preserve"><value>Connected</value></data>
+  <data name="RdpWaitingForFrame" xml:space="preserve"><value>Waiting for the first desktop frame.</value></data>
+  <data name="RdpDisconnecting" xml:space="preserve"><value>Disconnecting</value></data>
+  <data name="RdpDisconnectingDescription" xml:space="preserve"><value>Closing the remote desktop connection.</value></data>
+  <data name="RdpDisconnected" xml:space="preserve"><value>Disconnected</value></data>
+  <data name="RdpDisconnectedDescription" xml:space="preserve"><value>The remote desktop connection ended.</value></data>
+  <data name="RdpFailed" xml:space="preserve"><value>Failed</value></data>
+  <data name="RdpCancelled" xml:space="preserve"><value>Connection canceled</value></data>
+  <data name="RdpCancelledDescription" xml:space="preserve"><value>The remote desktop attempt was canceled.</value></data>
+  <data name="RdpTimedOut" xml:space="preserve"><value>Connection timed out</value></data>
+  <data name="RdpTimedOutDescription" xml:space="preserve"><value>The remote desktop connection did not finish in time.</value></data>
+  <data name="RdpAuthenticationFailed" xml:space="preserve"><value>Authentication failed</value></data>
+  <data name="RdpAuthenticationFailedDescription" xml:space="preserve"><value>Check the account, password, and domain.</value></data>
+  <data name="RdpCertificateRejected" xml:space="preserve"><value>Certificate rejected</value></data>
+  <data name="RdpCertificateRejectedDescription" xml:space="preserve"><value>The remote desktop connection was stopped.</value></data>
+  <data name="RdpCertificateTrustFailed" xml:space="preserve"><value>Certificate trust failed</value></data>
+  <data name="RdpCertificateTrustFailedDescription" xml:space="preserve"><value>Unable to read or save the certificate trust record. Please retry.</value></data>
+  <data name="RdpBackendUnavailable" xml:space="preserve"><value>RDP components unavailable</value></data>
+  <data name="RdpBackendUnavailableDescription" xml:space="preserve"><value>The remote desktop backend could not start on this computer.</value></data>
+  <data name="RdpConfigurationFailed" xml:space="preserve"><value>RDP configuration is invalid</value></data>
+  <data name="RdpConfigurationFailedDescription" xml:space="preserve"><value>Review the host, gateway, and desktop settings.</value></data>
+  <data name="RdpSessionFailed" xml:space="preserve"><value>Remote desktop connection failed</value></data>
+  <data name="RdpSessionFailedDescription" xml:space="preserve"><value>The remote desktop session could not continue.</value></data>
+  <data name="RdpFrameUnavailable" xml:space="preserve"><value>Desktop frame unavailable</value></data>
+  <data name="RdpFrameUnavailableDescription" xml:space="preserve"><value>The remote desktop frame could not be read safely.</value></data>
+  <data name="RdpInputReleaseFailed" xml:space="preserve"><value>Remote input could not be released</value></data>
+  <data name="RdpInputReleaseFailedDescription" xml:space="preserve"><value>Reconnect before continuing. The remote desktop may still hold a key or mouse button.</value></data>
+  <data name="RdpCleanupError" xml:space="preserve"><value>The RDP connection could not be released. Try again.</value></data>
+  <data name="RdpConnectionRecordError" xml:space="preserve"><value>The RDP connection history could not be updated.</value></data>
+  <data name="RdpDesktopCredentialTitle" xml:space="preserve"><value>Desktop password for {0}@{1}</value></data>
+  <data name="RdpGatewayCredentialTitle" xml:space="preserve"><value>Gateway password for {0}@{1}</value></data>
+  <data name="RdpDesktopCertificateTitle" xml:space="preserve"><value>Review the desktop certificate</value></data>
+  <data name="RdpGatewayCertificateTitle" xml:space="preserve"><value>Review the gateway certificate</value></data>
+  <data name="RdpCertificateChangedTitle" xml:space="preserve"><value>The RDP certificate has changed</value></data>
+  <data name="RdpDesktopCertificate" xml:space="preserve"><value>Desktop</value></data>
+  <data name="RdpGatewayCertificate" xml:space="preserve"><value>Gateway</value></data>
+  <data name="RdpCertificatePurpose" xml:space="preserve"><value>Purpose</value></data>
+  <data name="RdpCertificateEndpoint" xml:space="preserve"><value>Endpoint</value></data>
+  <data name="RdpCertificateName" xml:space="preserve"><value>Name</value></data>
+  <data name="RdpCertificateSubject" xml:space="preserve"><value>Subject</value></data>
+  <data name="RdpCertificateIssuer" xml:space="preserve"><value>Issuer</value></data>
+  <data name="RdpCertificateValidityLabel" xml:space="preserve"><value>Validity</value></data>
+  <data name="RdpCertificateValidity" xml:space="preserve"><value>Valid {0} to {1}</value></data>
+  <data name="RdpCertificateTrust" xml:space="preserve"><value>Trust</value></data>
+  <data name="RdpCertificateFingerprint" xml:space="preserve"><value>Fingerprint</value></data>
+  <data name="RdpPreviousCertificateFingerprint" xml:space="preserve"><value>Previous fingerprint</value></data>
+  <data name="RdpCertificateChainTrusted" xml:space="preserve"><value>Certificate chain trusted</value></data>
+  <data name="RdpCertificateChainUntrusted" xml:space="preserve"><value>Certificate chain not trusted</value></data>
+  <data name="RdpCertificateHostnameMatches" xml:space="preserve"><value>Hostname matches</value></data>
+  <data name="RdpCertificateHostnameMismatch" xml:space="preserve"><value>Hostname does not match</value></data>
+  <data name="RdpCertificateWarning" xml:space="preserve"><value>This certificate is not fully trusted. Accept it only after checking the endpoint and fingerprint.</value></data>
+  <data name="RdpAcceptCertificateOnce" xml:space="preserve"><value>Accept for this connection</value></data>
+  <data name="RdpAcceptAndRememberCertificate" xml:space="preserve"><value>Trust this certificate</value></data>
+  <data name="RdpRejectCertificate" xml:space="preserve"><value>Reject</value></data>
+  <data name="RdpFullscreen" xml:space="preserve"><value>RDP fullscreen</value></data>
+  <data name="ExitRdpFullscreen" xml:space="preserve"><value>Exit RDP fullscreen</value></data>
+  <data name="MinimizeWindow" xml:space="preserve"><value>Minimize window</value></data>
+  <data name="RdpCombinationKeys" xml:space="preserve"><value>Combination keys</value></data>
+  <data name="RdpCtrlAltDel" xml:space="preserve"><value>Ctrl+Alt+Del</value></data>
+  <data name="RdpPaste" xml:space="preserve"><value>Paste</value></data>
+  <data name="RdpPasteHint" xml:space="preserve"><value>Paste local clipboard content</value></data>
+  <data name="RdpPasteUnavailable" xml:space="preserve"><value>Clipboard channel is not connected</value></data>
+  <data name="RdpPasteNoContent" xml:space="preserve"><value>Clipboard has no text or files</value></data>
+  <data name="RdpPasteInvalidFiles" xml:space="preserve"><value>Clipboard files are not local files or folders</value></data>
+  <data name="RdpPasteFocusRequired" xml:space="preserve"><value>Return focus to the remote desktop before pasting</value></data>
+  <data name="RdpPasteBusy" xml:space="preserve"><value>A paste is already in progress</value></data>
+  <data name="RdpPasteTimedOut" xml:space="preserve"><value>Paste timed out</value></data>
+  <data name="RdpPasteFailed" xml:space="preserve"><value>Paste failed</value></data>
+  <data name="RdpPasteRejected" xml:space="preserve"><value>Remote rejected the clipboard content</value></data>
+  <data name="RdpPasteTooLarge" xml:space="preserve"><value>Clipboard content exceeds the RDP limit</value></data>
+  <data name="RdpPasteShortcutFailed" xml:space="preserve"><value>Paste shortcut could not be sent</value></data>
+  <data name="RdpPasteCancellationFailed" xml:space="preserve"><value>Clipboard publication could not be cancelled</value></data>
+  <data name="RdpCopy" xml:space="preserve"><value>Copy</value></data>
+  <data name="RdpCopyHint" xml:space="preserve"><value>Copy the selected remote text to this computer</value></data>
+  <data name="RdpCopyUnavailable" xml:space="preserve"><value>Remote text copy is unavailable</value></data>
+  <data name="RdpCopyFocusRequired" xml:space="preserve"><value>Return focus to the remote desktop before copying</value></data>
+  <data name="RdpCopyBusy" xml:space="preserve"><value>A remote copy is already in progress</value></data>
+  <data name="RdpCopyWaiting" xml:space="preserve"><value>Waiting for new remote text</value></data>
+  <data name="RdpCopyTimedOut" xml:space="preserve"><value>No new remote copy was received</value></data>
+  <data name="RdpClipboardFailed" xml:space="preserve"><value>Clipboard synchronization failed</value></data>
+  <data name="RdpCopyFailed" xml:space="preserve"><value>The remote text could not be copied</value></data>
+  <data name="RdpCopyCompleted" xml:space="preserve"><value>Remote text copied</value></data>
+  <data name="RdpCopyShortcutFailed" xml:space="preserve"><value>The copy shortcut could not be sent</value></data>
+  <data name="RdpAutotype" xml:space="preserve"><value>Autotype</value></data>
+  <data name="RdpAutotypeHint" xml:space="preserve"><value>Type local clipboard text into the focused remote input</value></data>
+  <data name="RdpAutotypeStopHint" xml:space="preserve"><value>Autotype is running. Press Esc to stop</value></data>
+  <data name="RdpAutotypeUnavailable" xml:space="preserve"><value>Remote typing is unavailable</value></data>
+  <data name="RdpAutotypeFocusRequired" xml:space="preserve"><value>Return focus to the remote desktop before typing</value></data>
+  <data name="RdpAutotypeBusy" xml:space="preserve"><value>Autotype is already running</value></data>
+  <data name="RdpAutotypeNoText" xml:space="preserve"><value>Clipboard has no text to type</value></data>
+  <data name="RdpAutotypeInvalidText" xml:space="preserve"><value>Clipboard text contains unsupported control characters</value></data>
+  <data name="RdpAutotypeConfirmTitle" xml:space="preserve"><value>Type clipboard text</value></data>
+  <data name="RdpAutotypeTarget" xml:space="preserve"><value>Target</value></data>
+  <data name="RdpAutotypeLength" xml:space="preserve"><value>Text length</value></data>
+  <data name="RdpAutotypeInputs" xml:space="preserve"><value>Input</value></data>
+  <data name="RdpAutotypeInputBehavior" xml:space="preserve"><value>Line breaks are sent as Enter. Tabs are sent as Tab.</value></data>
+  <data name="RdpAutotypeStart" xml:space="preserve"><value>Start</value></data>
+  <data name="RdpAutotypeProgress" xml:space="preserve"><value>Typed {0} of {1} characters. Press Esc to stop</value></data>
+  <data name="RdpAutotypeCompleted" xml:space="preserve"><value>Typing finished</value></data>
+  <data name="RdpAutotypeStopped" xml:space="preserve"><value>Typing stopped after {0} of {1} characters</value></data>
+  <data name="RdpAutotypeQueueFull" xml:space="preserve"><value>Remote input queue is full. Typing stopped</value></data>
+  <data name="RdpAutotypeFailed" xml:space="preserve"><value>Typing could not continue</value></data>
+  <data name="RdpSaveFilesCount" xml:space="preserve"><value>Save {0} files</value></data>
+  <data name="RdpSaveFilesHint" xml:space="preserve"><value>Save the remote clipboard files to this computer</value></data>
+  <data name="RdpSaveFilesCancelHint" xml:space="preserve"><value>A save is running. Click again to cancel</value></data>
+  <data name="RdpSaveFilesUnavailable" xml:space="preserve"><value>Remote file clipboard is unavailable</value></data>
+  <data name="RdpSaveFilesNoFiles" xml:space="preserve"><value>No remote clipboard files are available</value></data>
+  <data name="RdpSaveFilesCanceling" xml:space="preserve"><value>Canceling the save</value></data>
+  <data name="RdpSaveFilesFolderTitle" xml:space="preserve"><value>Choose a folder for remote clipboard files</value></data>
+  <data name="RdpSaveFilesInvalidDestination" xml:space="preserve"><value>The selected save folder is invalid</value></data>
+  <data name="RdpSaveFilesStale" xml:space="preserve"><value>The remote clipboard changed. Copy the files again</value></data>
+  <data name="RdpSaveFilesBusy" xml:space="preserve"><value>A save is already in progress</value></data>
+  <data name="RdpSaveFilesReading" xml:space="preserve"><value>Reading remote clipboard files</value></data>
+  <data name="RdpSaveFilesProgress" xml:space="preserve"><value>Saved {0} of {1} items {2}</value></data>
+  <data name="RdpSaveFilesCompleted" xml:space="preserve"><value>Saved {0} of {1} items</value></data>
+  <data name="RdpSaveFilesPartial" xml:space="preserve"><value>Saved {0} of {1} items. Some items need attention</value></data>
+  <data name="RdpSaveFilesCanceledCount" xml:space="preserve"><value>Save canceled after {0} of {1} items</value></data>
+  <data name="RdpSaveFilesCanceled" xml:space="preserve"><value>Save canceled</value></data>
+  <data name="RdpSaveFilesFailed" xml:space="preserve"><value>The remote clipboard save failed</value></data>
+  <data name="RdpSaveFilesFormatUnavailable" xml:space="preserve"><value>The remote clipboard did not provide a file list</value></data>
+  <data name="RdpSaveFilesTooLarge" xml:space="preserve"><value>The remote clipboard content exceeds the supported limit</value></data>
+  <data name="RdpSaveFilesTimedOut" xml:space="preserve"><value>The remote clipboard save timed out</value></data>
+  <data name="RdpSaveFilesInvalidPath" xml:space="preserve"><value>A remote clipboard item has an invalid path</value></data>
+  <data name="RdpSaveFilesConflict" xml:space="preserve"><value>A destination file already exists</value></data>
+  <data name="RdpSaveFilesConflictTitle" xml:space="preserve"><value>Choose how to handle existing files</value></data>
+  <data name="RdpSaveFilesConflictDescription" xml:space="preserve"><value>Choose how to handle files that already exist in the target folder.</value></data>
+  <data name="RdpSaveFilesConflictSkip" xml:space="preserve"><value>Skip existing</value></data>
+  <data name="RdpSaveFilesConflictReplace" xml:space="preserve"><value>Replace existing</value></data>
+  <data name="RdpSaveFilesConflictRename" xml:space="preserve"><value>Keep both</value></data>
+  <data name="RdpCaptureShortcuts" xml:space="preserve"><value>Capture system shortcuts</value></data>
+  <data name="RdpCaptureShortcutsHint" xml:space="preserve"><value>Send Win, Alt+Tab and Ctrl+Esc to the remote session while the viewport has focus</value></data>
+  <data name="RdpKeyboardCaptureUnsupported" xml:space="preserve"><value>Keyboard capture is only available on Windows</value></data>
+  <data name="RdpKeyboardCaptureFailed" xml:space="preserve"><value>System shortcut capture could not be enabled. {0}</value></data>
+  <data name="RdpKeyboardCaptureReleaseFailed" xml:space="preserve"><value>System shortcut capture could not be released. {0}</value></data>
+  <data name="RdpSecureAttentionFailed" xml:space="preserve"><value>The remote secure attention sequence could not be sent</value></data>
+  <data name="SftpEntryUnavailable" xml:space="preserve"><value>This host opens the file view by default.</value></data>
+  <data name="Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Continue" xml:space="preserve"><value>Continue</value></data>
+    <data name="ShowCredentialVisibility" xml:space="preserve"><value>Show credential</value></data>
+    <data name="HideCredentialVisibility" xml:space="preserve"><value>Hide credential</value></data>
+  <data name="HostEditorForm" xml:space="preserve"><value>Host form</value></data>
+  <data name="RdpDomain" xml:space="preserve"><value>Domain</value></data>
+  <data name="GroupPlaceholder" xml:space="preserve"><value>Choose or enter a group</value></data>
+  <data name="NoMatchingGroups" xml:space="preserve"><value>No matching groups</value></data>
+  <data name="LoginPasswordKeep" xml:space="preserve"><value>Leave blank to keep the saved password</value></data>
+  <data name="LoginPasswordRequired" xml:space="preserve"><value>Enter a password</value></data>
+  <data name="GroupPathInvalid" xml:space="preserve"><value>Enter a valid group path</value></data>
+  <data name="ImportFromFile" xml:space="preserve"><value>Import from file</value></data>
+  <data name="ImportSources" xml:space="preserve"><value>Import sources</value></data>
+  <data name="ImportSourceUnavailable" xml:space="preserve"><value>{0} is not connected yet</value></data>
+  <data name="ImportFilePickerTitle" xml:space="preserve"><value>Choose import files</value></data>
+  <data name="ImportOpenSshFolderTitle" xml:space="preserve"><value>Choose an OpenSSH config folder</value></data>
+  <data name="ImportPickerError" xml:space="preserve"><value>The file picker could not be opened</value></data>
+  <data name="ImportSelectionUnreadable" xml:space="preserve"><value>The selected files cannot be read</value></data>
+  <data name="ImportPreviewFailed" xml:space="preserve"><value>The import could not be read</value></data>
+  <data name="ImportPreviewFailedReason" xml:space="preserve"><value>The import could not be read. {0}</value></data>
+  <data name="ImportPreviewExpired" xml:space="preserve"><value>The host library changed after preview. Review the updated plan and confirm again.</value></data>
+  <data name="ImportPlanIncomplete" xml:space="preserve"><value>Some records were not read because an import limit was reached.</value></data>
+  <data name="ImportPlanSummary" xml:space="preserve"><value>{0} records, {1} can be handled</value></data>
+  <data name="ImportSourceSummary" xml:space="preserve"><value>Source {0}</value></data>
+  <data name="ImportSourceSummaryMany" xml:space="preserve"><value>Source {0} and {1} more</value></data>
+  <data name="ImportNoRows" xml:space="preserve"><value>No records were found in the selected source</value></data>
+  <data name="ImportStateNew" xml:space="preserve"><value>New</value></data>
+  <data name="ImportStateExisting" xml:space="preserve"><value>Existing</value></data>
+  <data name="ImportStateConflict" xml:space="preserve"><value>Conflict</value></data>
+  <data name="ImportStateBlocked" xml:space="preserve"><value>Blocked</value></data>
+  <data name="ImportReasonNew" xml:space="preserve"><value>Ready to add</value></data>
+  <data name="ImportReasonExistingUnchanged" xml:space="preserve"><value>Matches an existing host and is skipped by default</value></data>
+  <data name="ImportReasonExistingDiff" xml:space="preserve"><value>Has fields that can be updated</value></data>
+  <data name="ImportReasonConflict" xml:space="preserve"><value>This record has a conflict</value></data>
+  <data name="ImportReasonBlocked" xml:space="preserve"><value>This record cannot be imported</value></data>
+  <data name="ImportReasonIncomplete" xml:space="preserve"><value>Connection details need attention</value></data>
+  <data name="ImportReasonInvalidPort" xml:space="preserve"><value>The port is invalid</value></data>
+  <data name="ImportReasonInvalidAddress" xml:space="preserve"><value>The address is missing or invalid</value></data>
+  <data name="ImportReasonUnsupportedProtocol" xml:space="preserve"><value>The protocol is not supported</value></data>
+  <data name="ImportReasonMissingUsername" xml:space="preserve"><value>The login name is required</value></data>
+  <data name="ImportReasonUnsupportedRoute" xml:space="preserve"><value>Proxy, jump host or conditional routes are not supported</value></data>
+  <data name="ImportReasonMottyRouteUnverified" xml:space="preserve"><value>The MoTTY export does not include proxy or jump host settings. Verify the actual connection route.</value></data>
+  <data name="ImportReasonNeedsCredential" xml:space="preserve"><value>The credential must be selected again</value></data>
+  <data name="ImportReasonNeedsKey" xml:space="preserve"><value>The key reference must be selected again</value></data>
+  <data name="ImportReasonCommandIgnored" xml:space="preserve"><value>Source startup commands are not run</value></data>
+  <data name="ImportReasonSecretNotMigrated" xml:space="preserve"><value>Source passwords are not migrated</value></data>
+  <data name="ImportReasonGatewayUnsupported" xml:space="preserve"><value>This gateway configuration is not supported</value></data>
+  <data name="ImportReasonSourceBinding" xml:space="preserve"><value>The source binding conflicts with an existing host</value></data>
+  <data name="ImportReasonDuplicateSource" xml:space="preserve"><value>The same source record appears more than once</value></data>
+  <data name="ImportReasonMultipleMatches" xml:space="preserve"><value>Several existing hosts match this record</value></data>
+  <data name="ImportReasonBatchConflict" xml:space="preserve"><value>The same endpoint appears more than once in this batch</value></data>
+  <data name="ImportReasonIncludeIncomplete" xml:space="preserve"><value>OpenSSH Include files could not be read completely</value></data>
+  <data name="ImportReasonFormatUnknown" xml:space="preserve"><value>The import format is not recognized</value></data>
+  <data name="ImportReasonInvalidRecord" xml:space="preserve"><value>The bookmark record is invalid</value></data>
+  <data name="ImportReasonNeedsReview" xml:space="preserve"><value>This record needs review</value></data>
+  <data name="ImportReasonSystemEncoding" xml:space="preserve"><value>Read using the system text encoding. Check names and groups.</value></data>
+  <data name="ImportReasonUnsupportedEncoding" xml:space="preserve"><value>The file has an unsupported or invalid text encoding.</value></data>
+  <data name="ImportReasonSourceGroup" xml:space="preserve"><value>The source group is missing, invalid, duplicated or cyclic. Select the complete source directory and check its groups.</value></data>
+  <data name="ImportReasonInvalidDefaults" xml:space="preserve"><value>The source SSH default options have an invalid structure.</value></data>
+  <data name="ImportReasonUnsupportedAuthentication" xml:space="preserve"><value>The source authentication method cannot be imported. Choose an export with a supported authentication method.</value></data>
+  <data name="ImportOriginLabel" xml:space="preserve"><value>Origin {0}</value></data>
+  <data name="ImportOriginFile" xml:space="preserve"><value>{0}</value></data>
+  <data name="ImportOriginLine" xml:space="preserve"><value>{0} line {1}</value></data>
+  <data name="ImportOriginRecord" xml:space="preserve"><value>{0} record {1}</value></data>
+  <data name="ImportOriginRecordAndLine" xml:space="preserve"><value>{0} record {1} line {2}</value></data>
+  <data name="ImportConnectionSummary" xml:space="preserve"><value>{0} {1}, port {2}, account {3}</value></data>
+  <data name="ImportGroupSummaryNew" xml:space="preserve"><value>Target group {0}</value></data>
+  <data name="ImportGroupSummaryExisting" xml:space="preserve"><value>Current group {0}, target group {1}</value></data>
+  <data name="ImportTargetGroup" xml:space="preserve"><value>Target group override</value></data>
+  <data name="ImportTargetGroupPlaceholder" xml:space="preserve"><value>Leave empty to keep the source group</value></data>
+  <data name="ImportTargetGroupClear" xml:space="preserve"><value>Move imported hosts to Ungrouped</value></data>
+  <data name="ImportUnspecified" xml:space="preserve"><value>Not provided</value></data>
+  <data name="ImportUngrouped" xml:space="preserve"><value>Ungrouped</value></data>
+  <data name="ImportNoTags" xml:space="preserve"><value>No tags</value></data>
+  <data name="ImportInvalidPortValue" xml:space="preserve"><value>Invalid</value></data>
+  <data name="ImportSelectToAdd" xml:space="preserve"><value>Add</value></data>
+  <data name="ImportReviewDifferences" xml:space="preserve"><value>Compare</value></data>
+  <data name="ImportHideDifferences" xml:space="preserve"><value>Hide</value></data>
+  <data name="ImportCurrentValue" xml:space="preserve"><value>Current</value></data>
+  <data name="ImportIncomingValue" xml:space="preserve"><value>Imported</value></data>
+  <data name="ImportPendingTitle" xml:space="preserve"><value>Ready to import</value></data>
+  <data name="ImportCountAdded" xml:space="preserve"><value>{0} to add</value></data>
+  <data name="ImportCountUpdated" xml:space="preserve"><value>{0} to update</value></data>
+  <data name="ImportCountSkipped" xml:space="preserve"><value>{0} skipped</value></data>
+  <data name="ImportConfirmCount" xml:space="preserve"><value>Import {0}</value></data>
+  <data name="ImportBackToSources" xml:space="preserve"><value>Choose source again</value></data>
+  <data name="ImportCommitFailed" xml:space="preserve"><value>The import did not finish. Review the plan and try again.</value></data>
+  <data name="ImportCommitFailedReason" xml:space="preserve"><value>Import did not finish. {0}</value></data>
+  <data name="ImportMigrateCredentials" xml:space="preserve"><value>Save selected hosts’ passwords in the system credential store</value></data>
+  <data name="ImportReasonCredentialSourceChanged" xml:space="preserve"><value>The source file changed. Select it again to preview the import.</value></data>
+  <data name="ImportReasonCredentialSourcePresent" xml:space="preserve"><value>Source password found</value></data>
+  <data name="ImportReasonGatewayCredentialSourcePresent" xml:space="preserve"><value>Source gateway password found</value></data>
+  <data name="ImportReasonCredentialMigrationFailed" xml:space="preserve"><value>Could not save passwords in the system credential store.</value></data>
+  <data name="ImportReasonCredentialCleanupPending" xml:space="preserve"><value>The system credential store needs to finish cleaning up staged passwords.</value></data>
+  <data name="ImportCommitCanceled" xml:space="preserve"><value>The import was canceled</value></data>
+  <data name="ImportResultTitle" xml:space="preserve"><value>Import finished</value></data>
+  <data name="ImportResultAdded" xml:space="preserve"><value>{0} added</value></data>
+  <data name="ImportResultUpdated" xml:space="preserve"><value>{0} updated</value></data>
+  <data name="ImportResultSkipped" xml:space="preserve"><value>{0} skipped</value></data>
+  <data name="ImportResultFailed" xml:space="preserve"><value>{0} failed</value></data>
+  <data name="ImportResultSkippedDetail" xml:space="preserve"><value>{0} unselected, {1} blocked</value></data>
+  <data name="ImportResultRefreshFailed" xml:space="preserve"><value>The host list could not be refreshed. Refresh it manually.</value></data>
+  <data name="ImportDiagnosticsTitle" xml:space="preserve"><value>Needs attention</value></data>
+  <data name="ImportLoadingPreview" xml:space="preserve"><value>Reading import</value></data>
+  <data name="ImportLoadingCommit" xml:space="preserve"><value>Saving hosts</value></data>
+  <data name="SftpFileBrowser" xml:space="preserve"><value>SFTP file browser</value></data>
+  <data name="SftpLocal" xml:space="preserve"><value>This computer</value></data>
+  <data name="SftpChooseEndpoint" xml:space="preserve"><value>Choose endpoint</value></data>
+  <data name="SftpSwitchEndpoint" xml:space="preserve"><value>Switch endpoint</value></data>
+  <data name="SftpAvailableEndpoints" xml:space="preserve"><value>Available endpoints</value></data>
+  <data name="SftpNoSshHosts" xml:space="preserve"><value>No SSH hosts</value></data>
+  <data name="SftpEndpointLoadFailed" xml:space="preserve"><value>Host configurations could not be read</value></data>
+  <data name="SftpFilter" xml:space="preserve"><value>Filter</value></data>
+  <data name="SftpFilterFiles" xml:space="preserve"><value>Filter files</value></data>
+  <data name="SftpClearFilter" xml:space="preserve"><value>Clear filter</value></data>
+  <data name="SftpBack" xml:space="preserve"><value>Back</value></data>
+  <data name="SftpForward" xml:space="preserve"><value>Forward</value></data>
+  <data name="SftpUp" xml:space="preserve"><value>Parent directory</value></data>
+  <data name="SftpDrives" xml:space="preserve"><value>Switch drive</value></data>
+  <data name="SftpAddPane" xml:space="preserve"><value>Add file pane</value></data>
+  <data name="SftpClosePane" xml:space="preserve"><value>Close file pane</value></data>
+  <data name="SftpPaneLimit" xml:space="preserve"><value>All file panes are in use</value></data>
+  <data name="SftpTransfer" xml:space="preserve"><value>Send to another pane</value></data>
+  <data name="SftpTransferUnavailable" xml:space="preserve"><value>Transfers are not available yet</value></data>
+  <data name="SftpName" xml:space="preserve"><value>Name</value></data>
+  <data name="SftpModified" xml:space="preserve"><value>Modified</value></data>
+  <data name="SftpSize" xml:space="preserve"><value>Size</value></data>
+  <data name="SftpPermissions" xml:space="preserve"><value>Permissions</value></data>
+  <data name="SftpOwner" xml:space="preserve"><value>Owner</value></data>
+  <data name="SftpFileList" xml:space="preserve"><value>Files</value></data>
+  <data name="SftpItemOne" xml:space="preserve"><value>item</value></data>
+  <data name="SftpItemOther" xml:space="preserve"><value>items</value></data>
+  <data name="SftpSelected" xml:space="preserve"><value>selected</value></data>
+  <data name="SftpClearSelection" xml:space="preserve"><value>Clear selection</value></data>
+  <data name="SftpSelectAll" xml:space="preserve"><value>Select all</value></data>
+  <data name="SftpDirectoryEmpty" xml:space="preserve"><value>This directory is empty</value></data>
+  <data name="SftpNoMatches" xml:space="preserve"><value>No matching files</value></data>
+  <data name="SftpReadingDirectory" xml:space="preserve"><value>Reading directory</value></data>
+  <data name="SftpConnecting" xml:space="preserve"><value>Connecting to SFTP</value></data>
+  <data name="SftpRetry" xml:space="preserve"><value>Retry</value></data>
+  <data name="SftpDismiss" xml:space="preserve"><value>Dismiss</value></data>
+  <data name="SftpReadDirectoryFailed" xml:space="preserve"><value>Directory could not be read</value></data>
+  <data name="SftpInvalidPath" xml:space="preserve"><value>Invalid path</value></data>
+  <data name="SftpConnectionFailed" xml:space="preserve"><value>Connection failed</value></data>
+  <data name="SftpConnectionTimedOut" xml:space="preserve"><value>Connection timed out</value></data>
+  <data name="SftpAuthenticationFailed" xml:space="preserve"><value>Authentication failed</value></data>
+  <data name="SftpHostKeyRejected" xml:space="preserve"><value>Host key not trusted</value></data>
+  <data name="SftpHostKeyUnavailable" xml:space="preserve"><value>Host identity could not be verified</value></data>
+  <data name="SftpPrivateKeyFailed" xml:space="preserve"><value>Private key unavailable</value></data>
+  <data name="SftpProtocolFailed" xml:space="preserve"><value>SFTP is unavailable</value></data>
+  <data name="SftpConfigurationFailed" xml:space="preserve"><value>Configuration is invalid</value></data>
+  <data name="SftpNetworkFailed" xml:space="preserve"><value>Endpoint could not be reached</value></data>
+  <data name="SftpDisconnected" xml:space="preserve"><value>SFTP disconnected</value></data>
+  <data name="SftpDirectoryNotFound" xml:space="preserve"><value>Directory not found</value></data>
+  <data name="SftpPermissionDenied" xml:space="preserve"><value>Permission denied</value></data>
+  <data name="SftpUnsupportedLocation" xml:space="preserve"><value>Location cannot be read</value></data>
+  <data name="SftpDirectoryConflict" xml:space="preserve"><value>Directory changed</value></data>
+  <data name="SftpCloseSessionFailed" xml:space="preserve"><value>Unable to close the SFTP connection</value></data>
+  <data name="SftpDirectoryMissingMessage" xml:space="preserve"><value>The directory no longer exists or has moved</value></data>
+  <data name="SftpPermissionDeniedMessage" xml:space="preserve"><value>The current account cannot read this directory</value></data>
+  <data name="SftpDisconnectedMessage" xml:space="preserve"><value>The SFTP connection is no longer available</value></data>
+  <data name="SftpUnsupportedLocationMessage" xml:space="preserve"><value>This path is not a readable directory</value></data>
+  <data name="SftpDirectoryConflictMessage" xml:space="preserve"><value>Reload the directory before continuing</value></data>
+  <data name="SftpReadFailedMessage" xml:space="preserve"><value>The directory could not be read</value></data>
+  <data name="SftpInvalidPathMessage" xml:space="preserve"><value>Enter an absolute directory path</value></data>
+  <data name="SftpSessionClosedMessage" xml:space="preserve"><value>The SFTP connection is closed</value></data>
+  <data name="SftpHostKeyRejectedMessage" xml:space="preserve"><value>The host key did not pass verification</value></data>
+  <data name="SftpNetworkFailedMessage" xml:space="preserve"><value>The SFTP endpoint could not be reached</value></data>
+  <data name="SftpConnectionTimedOutMessage" xml:space="preserve"><value>The SFTP connection timed out</value></data>
+  <data name="SftpAuthenticationFailedMessage" xml:space="preserve"><value>The username, password, or key was not accepted</value></data>
+  <data name="SftpHostKeyUnavailableMessage" xml:space="preserve"><value>The host identity could not be confirmed</value></data>
+  <data name="SftpPrivateKeyFailedMessage" xml:space="preserve"><value>The SSH private key could not be loaded</value></data>
+  <data name="SftpProtocolFailedMessage" xml:space="preserve"><value>The server did not provide an SFTP subsystem</value></data>
+  <data name="SftpConfigurationFailedMessage" xml:space="preserve"><value>This host cannot be used for SFTP</value></data>
+  <data name="SftpConnectionCanceledMessage" xml:space="preserve"><value>The SFTP connection was canceled</value></data>
+  <data name="SftpInvalidConfigurationMessage" xml:space="preserve"><value>The host configuration is invalid</value></data>
+  <data name="SftpConnectionGenericMessage" xml:space="preserve"><value>The SFTP connection failed</value></data>
+  <data name="SftpHostUnavailableMessage" xml:space="preserve"><value>The host configuration was removed or is unavailable</value></data>
+  <data name="SftpCurrentDirectory" xml:space="preserve"><value>Current directory</value></data>
+  <data name="SftpMoreParents" xml:space="preserve"><value>More parent directories</value></data>
+  <data name="SftpPaneLabel" xml:space="preserve"><value>File pane {0}</value></data>
+  <data name="SftpSelectEndpoint" xml:space="preserve"><value>Select endpoint {0}</value></data>
+  <data name="SftpOpenFolder" xml:space="preserve"><value>Open {0}</value></data>
+  <data name="SftpItemAccessible" xml:space="preserve"><value>{0} {1}</value></data>
+  <data name="SftpKindDirectory" xml:space="preserve"><value>folder</value></data>
+  <data name="SftpKindLink" xml:space="preserve"><value>symbolic link</value></data>
+  <data name="SftpKindFile" xml:space="preserve"><value>file</value></data>
+  <data name="SftpKindOther" xml:space="preserve"><value>other item</value></data>
+  <data name="SftpFileUpload" xml:space="preserve"><value>Upload</value></data>
+  <data name="SftpFileRename" xml:space="preserve"><value>Rename</value></data>
+  <data name="SftpFileCopy" xml:space="preserve"><value>Copy</value></data>
+  <data name="SftpFileProperties" xml:space="preserve"><value>Properties</value></data>
+  <data name="SftpFileOperationExpired" xml:space="preserve"><value>Selection is out of date</value></data>
+  <data name="SftpFileOperationReselect" xml:space="preserve"><value>Open the file menu again</value></data>
+  <data name="SftpFileOperationItemMissing" xml:space="preserve"><value>Item is no longer available</value></data>
+  <data name="SftpFileEndpoint" xml:space="preserve"><value>Endpoint</value></data>
+  <data name="SftpFileNewName" xml:space="preserve"><value>New name</value></data>
+  <data name="SftpFileDestinationFolder" xml:space="preserve"><value>Destination folder</value></data>
+  <data name="SftpFileDestinationPlaceholder" xml:space="preserve"><value>/path/to/folder</value></data>
+  <data name="SftpFileDeleteSingleTitle" xml:space="preserve"><value>Delete item?</value></data>
+  <data name="SftpFileDeleteMultipleTitle" xml:space="preserve"><value>Delete {0} items?</value></data>
+  <data name="SftpFileDeleteImpact" xml:space="preserve"><value>This cannot be undone.</value></data>
+  <data name="SftpFileRenameTitle" xml:space="preserve"><value>Rename item</value></data>
+  <data name="SftpFileCopySingleTitle" xml:space="preserve"><value>Copy file</value></data>
+  <data name="SftpFileCopyMultipleTitle" xml:space="preserve"><value>Copy {0} files</value></data>
+  <data name="SftpFileInvalidName" xml:space="preserve"><value>Name cannot be empty and cannot contain path separators or control characters</value></data>
+  <data name="SftpFileRenameSameName" xml:space="preserve"><value>Enter a different name</value></data>
+  <data name="SftpFileInvalidDestination" xml:space="preserve"><value>Enter an absolute remote folder path without relative segments</value></data>
+  <data name="SftpFileOperationCompletedCount" xml:space="preserve"><value>Completed {0} of {1}</value></data>
+  <data name="SftpFileOperationFailedCount" xml:space="preserve"><value>{0} failed</value></data>
+  <data name="SftpFileOperationNeedsReviewCount" xml:space="preserve"><value>{0} need review</value></data>
+  <data name="SftpFileOperationSkippedCount" xml:space="preserve"><value>{0} skipped</value></data>
+  <data name="SftpFileOperationNotExecutedCount" xml:space="preserve"><value>{0} not executed</value></data>
+  <data name="SftpFileOperationRefreshFailed" xml:space="preserve"><value>The operation completed but the file list did not refresh</value></data>
+  <data name="SftpFileOperationConflict" xml:space="preserve"><value>A file changed or the destination already exists. Refresh and try again.</value></data>
+  <data name="SftpFileOperationPathMissing" xml:space="preserve"><value>A path is no longer available. Refresh and try again.</value></data>
+  <data name="SftpFileOperationCopyConflict" xml:space="preserve"><value>The destination already exists. Choose another folder.</value></data>
+  <data name="SftpFilePropertiesTitle" xml:space="preserve"><value>Properties for {0}</value></data>
+  <data name="SftpFileLocation" xml:space="preserve"><value>Location</value></data>
+  <data name="SftpFileOwnerUid" xml:space="preserve"><value>Owner UID</value></data>
+  <data name="SftpFileGroupGid" xml:space="preserve"><value>Group GID</value></data>
+  <data name="SftpFilePermissionGroup" xml:space="preserve"><value>Group</value></data>
+  <data name="SftpFilePermissionOthers" xml:space="preserve"><value>Others</value></data>
+  <data name="SftpFilePermissionSetUid" xml:space="preserve"><value>Set UID</value></data>
+  <data name="SftpFilePermissionSetGid" xml:space="preserve"><value>Set GID</value></data>
+  <data name="SftpFilePermissionSticky" xml:space="preserve"><value>Sticky bit</value></data>
+  <data name="SftpFilePermissionOctal" xml:space="preserve"><value>Octal</value></data>
+  <data name="SftpUploadFilesTitle" xml:space="preserve"><value>Upload files</value></data>
+  <data name="SftpUploadFolderTitle" xml:space="preserve"><value>Upload folder</value></data>
+  <data name="SftpUploadChooseFiles" xml:space="preserve"><value>Choose files</value></data>
+  <data name="SftpUploadChooseFolder" xml:space="preserve"><value>Choose folder</value></data>
+  <data name="SftpUploadFailed" xml:space="preserve"><value>The upload could not be queued</value></data>
+  <data name="SftpUploadInvalidSource" xml:space="preserve"><value>This local source cannot be uploaded</value></data>
+  <data name="SftpUploadSelectSource" xml:space="preserve"><value>Choose a file or folder inside a local drive</value></data>
+  <data name="SftpUploadEnqueued" xml:space="preserve"><value>Queued {0} upload items</value></data>
+  <data name="SftpUploadNothing" xml:space="preserve"><value>No upload items were added</value></data>
+  <data name="SftpUploadSkipped" xml:space="preserve"><value>Skipped {0} items</value></data>
+  <data name="SftpUploadSymbolicLinks" xml:space="preserve"><value>Skipped {0} symbolic links</value></data>
+  <data name="SftpUploadUnsupported" xml:space="preserve"><value>Skipped {0} unsupported items</value></data>
+  <data name="EventLogTitle" xml:space="preserve"><value>Activity log</value></data>
+  <data name="EventLogTable" xml:space="preserve"><value>Event log</value></data>
+  <data name="EventLogSearchLabel" xml:space="preserve"><value>Search logs</value></data>
+  <data name="EventLogSearchPlaceholder" xml:space="preserve"><value>Search event, host or protocol</value></data>
+  <data name="EventLogDateRange" xml:space="preserve"><value>Time range</value></data>
+  <data name="EventLogAllDates" xml:space="preserve"><value>All dates</value></data>
+  <data name="EventLogPickEnd" xml:space="preserve"><value>Select end date</value></data>
+  <data name="EventLogApply" xml:space="preserve"><value>Apply</value></data>
+  <data name="EventLogCancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="EventLogDayCountOne" xml:space="preserve"><value>{0} day</value></data>
+  <data name="EventLogDayCountOther" xml:space="preserve"><value>{0} days</value></data>
+  <data name="EventLogPreviousMonth" xml:space="preserve"><value>Previous month</value></data>
+  <data name="EventLogNextMonth" xml:space="preserve"><value>Next month</value></data>
+  <data name="EventLogPresetToday" xml:space="preserve"><value>Today</value></data>
+  <data name="EventLogPresetYesterday" xml:space="preserve"><value>Yesterday</value></data>
+  <data name="EventLogPresetLast7Days" xml:space="preserve"><value>Last 7 days</value></data>
+  <data name="EventLogPresetLast30Days" xml:space="preserve"><value>Last 30 days</value></data>
+  <data name="EventLogColumnTime" xml:space="preserve"><value>Time</value></data>
+  <data name="EventLogColumnEvent" xml:space="preserve"><value>Event</value></data>
+  <data name="EventLogColumnHost" xml:space="preserve"><value>Host</value></data>
+  <data name="EventLogColumnProtocol" xml:space="preserve"><value>Protocol</value></data>
+  <data name="EventLogEmpty" xml:space="preserve"><value>No matching events</value></data>
+  <data name="EventLogLoading" xml:space="preserve"><value>Loading events</value></data>
+  <data name="EventLogLoadErrorTitle" xml:space="preserve"><value>Logs unavailable</value></data>
+  <data name="EventLogLoadError" xml:space="preserve"><value>Event records could not be loaded. Try again.</value></data>
+  <data name="EventLogRetry" xml:space="preserve"><value>Retry</value></data>
+  <data name="EventLogNoHost" xml:space="preserve"><value>No host</value></data>
+  <data name="EventLogUnknownHost" xml:space="preserve"><value>Unknown host</value></data>
+  <data name="EventLogWriteUnavailable" xml:space="preserve"><value>Log recording unavailable</value></data>
+  <data name="EventLogWriteUnavailableDescription" xml:space="preserve"><value>Existing sessions continue to run.</value></data>
+  <data name="EventCategoryConnection" xml:space="preserve"><value>Connection</value></data>
+  <data name="EventCategoryHostTrust" xml:space="preserve"><value>Host trust</value></data>
+  <data name="EventCategoryAuthentication" xml:space="preserve"><value>Authentication</value></data>
+  <data name="EventCategorySftp" xml:space="preserve"><value>SFTP</value></data>
+  <data name="EventCategorySftpTransfer" xml:space="preserve"><value>SFTP transfer</value></data>
+  <data name="EventCategoryAiOperation" xml:space="preserve"><value>AI operation</value></data>
+  <data name="EventStageSucceeded" xml:space="preserve"><value>succeeded</value></data>
+  <data name="EventStageFailed" xml:space="preserve"><value>failed</value></data>
+  <data name="EventStageCancelled" xml:space="preserve"><value>cancelled</value></data>
+  <data name="EventStageDenied" xml:space="preserve"><value>denied</value></data>
+  <data name="EventStageUnknown" xml:space="preserve"><value>status unknown</value></data>
+  <data name="EventFailureNetwork" xml:space="preserve"><value>network error</value></data>
+  <data name="EventFailureTimeout" xml:space="preserve"><value>timeout</value></data>
+  <data name="EventFailureAuthentication" xml:space="preserve"><value>authentication error</value></data>
+  <data name="EventFailureHostKeyRejected" xml:space="preserve"><value>host key rejected</value></data>
+  <data name="EventFailureHostKeyUnavailable" xml:space="preserve"><value>host key unavailable</value></data>
+  <data name="EventFailurePrivateKey" xml:space="preserve"><value>private key error</value></data>
+  <data name="EventFailureProtocol" xml:space="preserve"><value>protocol error</value></data>
+  <data name="EventFailureConfiguration" xml:space="preserve"><value>configuration error</value></data>
+  <data name="EventFailureDisconnected" xml:space="preserve"><value>disconnected</value></data>
+  <data name="EventFailureUnknown" xml:space="preserve"><value>unknown error</value></data>
+  <data name="EventLogLabelFormat" xml:space="preserve"><value>{0} {1}</value></data>
+  <data name="EventLogReasonFormat" xml:space="preserve"><value>{0}, {1}</value></data>
+  <data name="QuickLauncherTitle" xml:space="preserve"><value>Quick launcher</value></data>
+  <data name="QuickLauncherSearchLabel" xml:space="preserve"><value>Search hosts</value></data>
+  <data name="QuickLauncherSearchPlaceholder" xml:space="preserve"><value>Search hosts, addresses or tags</value></data>
+  <data name="QuickLauncherRecentHeading" xml:space="preserve"><value>Recent connections</value></data>
+  <data name="QuickLauncherAllHostsHeading" xml:space="preserve"><value>Hosts</value></data>
+  <data name="QuickLauncherResultsHeading" xml:space="preserve"><value>Search results</value></data>
+  <data name="QuickLauncherResultsLabel" xml:space="preserve"><value>Host results</value></data>
+  <data name="QuickLauncherNoHosts" xml:space="preserve"><value>No hosts</value></data>
+  <data name="QuickLauncherNoMatches" xml:space="preserve"><value>No matching hosts</value></data>
+  <data name="QuickLauncherNavigateAction" xml:space="preserve"><value>Select</value></data>
+  <data name="QuickLauncherResultAccessible" xml:space="preserve"><value>Connect {0}, {1}, {2}</value></data>
+  <data name="QuickLauncherErrorTitle" xml:space="preserve"><value>Could not load hosts</value></data>
+  <data name="QuickLauncherLoadError" xml:space="preserve"><value>The host library could not be loaded. Try again.</value></data>
+  <data name="TransferList" xml:space="preserve"><value>Transfers</value></data>
+  <data name="TransferEmpty" xml:space="preserve"><value>No transfers</value></data>
+  <data name="TransferClearFinished" xml:space="preserve"><value>Clear finished</value></data>
+  <data name="TransferPauseUnavailable" xml:space="preserve"><value>Pause is not available yet</value></data>
+  <data name="TransferConflictSkip" xml:space="preserve"><value>Skip</value></data>
+  <data name="TransferConflictRename" xml:space="preserve"><value>Keep both</value></data>
+  <data name="TransferDownload" xml:space="preserve"><value>Download</value></data>
+  <data name="TransferDownloadFolderTitle" xml:space="preserve"><value>Choose download folder</value></data>
+  <data name="TransferDownloadFailed" xml:space="preserve"><value>The download could not be queued</value></data>
+  <data name="TransferNoTargetPane" xml:space="preserve"><value>No ready target pane</value></data>
+  <data name="TransferEnqueueFailed" xml:space="preserve"><value>The transfer could not be started</value></data>
+  <data name="SftpNoLocalPane" xml:space="preserve"><value>No ready local pane</value></data>
+  <data name="TransferRouteDownload" xml:space="preserve"><value>{0} → This computer</value></data>
+  <data name="TransferRouteUpload" xml:space="preserve"><value>This computer → {0}</value></data>
+  <data name="TransferRouteRemoteCopy" xml:space="preserve"><value>{0} → {1}</value></data>
+  <data name="TransferPartlySkipped" xml:space="preserve"><value>Partly skipped</value></data>
+  <data name="TransferRemoteSkippedSymbolicLinks" xml:space="preserve"><value>Symbolic links skipped {0}</value></data>
+  <data name="TransferRemoteSkippedUnsupported" xml:space="preserve"><value>Unsupported items skipped {0}</value></data>
+  <data name="TransferProgressAccessible" xml:space="preserve"><value>{0} transfer progress</value></data>
+  <data name="TransferCancelFile" xml:space="preserve"><value>Cancel {0}</value></data>
+  <data name="TransferRemoveFile" xml:space="preserve"><value>Delete {0}</value></data>
+  <data name="TransferPauseFile" xml:space="preserve"><value>Pause {0}</value></data>
+  <data name="TransferBytes" xml:space="preserve"><value>{0} / {1}</value></data>
+  <data name="TransferProgressRate" xml:space="preserve"><value>{0} / {1}    {2}</value></data>
+  <data name="TransferQueued" xml:space="preserve"><value>Queued</value></data>
+  <data name="TransferConnecting" xml:space="preserve"><value>Connecting</value></data>
+  <data name="TransferTransferring" xml:space="preserve"><value>Transferring</value></data>
+  <data name="TransferSucceeded" xml:space="preserve"><value>Done</value></data>
+  <data name="TransferSkipped" xml:space="preserve"><value>Skipped</value></data>
+  <data name="TransferCanceled" xml:space="preserve"><value>Canceled</value></data>
+  <data name="TransferFailed" xml:space="preserve"><value>Failed</value></data>
+  <data name="TransferNeedsReview" xml:space="preserve"><value>Needs review</value></data>
+  <data name="TransferFailureSourceMissing" xml:space="preserve"><value>Source file not found</value></data>
+  <data name="TransferFailureSourceNotFile" xml:space="preserve"><value>Source is not a regular file</value></data>
+  <data name="TransferFailureSourceMetadataUnavailable" xml:space="preserve"><value>Source details unavailable</value></data>
+  <data name="TransferFailureSourceChanged" xml:space="preserve"><value>Source changed</value></data>
+  <data name="TransferFailureDestinationMissing" xml:space="preserve"><value>Destination folder not found</value></data>
+  <data name="TransferFailureDestinationNotDirectory" xml:space="preserve"><value>Destination is not a folder</value></data>
+  <data name="TransferFailureParentDirectoryUnavailable" xml:space="preserve"><value>Parent folder is unavailable</value></data>
+  <data name="TransferFailureConflict" xml:space="preserve"><value>A file with the same name exists</value></data>
+  <data name="TransferFailureStagingVerification" xml:space="preserve"><value>Temporary file check failed</value></data>
+  <data name="TransferFailurePublishUnconfirmed" xml:space="preserve"><value>Publish result unconfirmed</value></data>
+  <data name="TransferFailurePublishVerification" xml:space="preserve"><value>Published file check failed</value></data>
+  <data name="TransferFailureCleanup" xml:space="preserve"><value>Temporary file cleanup failed</value></data>
+  <data name="TransferFailureConnection" xml:space="preserve"><value>Connection failed</value></data>
+  <data name="TransferFailurePermissionDenied" xml:space="preserve"><value>Permission denied</value></data>
+  <data name="TransferFailureDisconnected" xml:space="preserve"><value>Connection lost</value></data>
+  <data name="TransferFailureUnsupported" xml:space="preserve"><value>Not supported</value></data>
+  <data name="TransferFailureIo" xml:space="preserve"><value>File access failed</value></data>
+  <data name="TransferFailureStorageRelease" xml:space="preserve"><value>Connection release failed</value></data>
+  <data name="TransferFailureUnknown" xml:space="preserve"><value>Unknown error</value></data>
+  <data name="SftpFileOpen" xml:space="preserve"><value>Open</value></data>
+  <data name="SftpFileDownloadTo" xml:space="preserve"><value>Download to…</value></data>
+  <data name="SftpFileSendToOther" xml:space="preserve"><value>Send to other pane</value></data>
+  <data name="SftpFileCopyPath" xml:space="preserve"><value>Copy path</value></data>
+  <data name="SftpFileNewFolder" xml:space="preserve"><value>New folder</value></data>
+  <data name="SftpFileFolderName" xml:space="preserve"><value>Folder name</value></data>
+  <data name="SftpFileCreate" xml:space="preserve"><value>Create</value></data>
+  <data name="SftpFileRefresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="SftpFileCopyToFolder" xml:space="preserve"><value>Copy to folder…</value></data>
+  <data name="SftpFileUploadMenu" xml:space="preserve"><value>Upload files…</value></data>
+  <data name="SftpFileClipboardFailed" xml:space="preserve"><value>The path could not be copied</value></data>
+  <data name="SftpFilePermissionApply" xml:space="preserve"><value>Apply</value></data>
+  <data name="SftpFilePermissionInvalid" xml:space="preserve"><value>Enter a four-digit octal value from 0000 to 7777</value></data>
+  <data name="SshTerminalPasteUnsafe" xml:space="preserve"><value>Cannot paste empty text, oversized text or terminal control characters</value></data>
+  <data name="SshTerminalPastePreview" xml:space="preserve"><value>Paste into terminal</value></data>
+  <data name="SshTerminalPasteBehavior" xml:space="preserve"><value>The remote terminal will interpret newlines and tabs as keystrokes. Complete command lines may run immediately.</value></data>
+  <data name="SshTerminalPasteSend" xml:space="preserve"><value>Send to terminal</value></data>
+  <data name="SshTerminalPasteStale" xml:space="preserve"><value>The terminal changed. Paste again to review your input.</value></data>
+  <data name="SettingsSshPromptTheme" xml:space="preserve"><value>SSH prompt theme</value></data>
+  <data name="SettingsSshPromptNative" xml:space="preserve"><value>Remote default</value></data>
+  <data name="SettingsSshPromptSimple" xml:space="preserve"><value>Simple</value></data>
+  <data name="SettingsSshPromptPowerlineFontHint" xml:space="preserve"><value>Choose a terminal font with Powerline glyphs or select Simple.</value></data>
+  <data name="SettingsSshPromptDownload" xml:space="preserve"><value>Official theme name</value></data>
+  <data name="SettingsSshPromptDownloadPlaceholder" xml:space="preserve"><value>For example tokyo</value></data>
+  <data name="SettingsSshPromptDownloadAction" xml:space="preserve"><value>Download</value></data>
+  <data name="SettingsSshPromptDownloaded" xml:space="preserve"><value>Downloaded {0}</value></data>
+  <data name="SettingsSshPromptNotFound" xml:space="preserve"><value>Theme not found</value></data>
+  <data name="SettingsSshPromptInvalid" xml:space="preserve"><value>Invalid theme {0}</value></data>
+  <data name="SettingsSshPromptDownloadFailed" xml:space="preserve"><value>Download failed</value></data>
+  <data name="SshPromptUnavailable" xml:space="preserve"><value>Using the remote default prompt. {0}</value></data>
+  <data name="SshTerminalCopy" xml:space="preserve"><value>Copy</value></data>
+  <data name="SftpChooseEditor" xml:space="preserve"><value>Choose application</value></data>
+  <data name="SftpProgramEditor" xml:space="preserve"><value>Application editor</value></data>
+  <data name="SftpSystemEditor" xml:space="preserve"><value>System default editor</value></data>
+  <data name="SftpConfigureEditor" xml:space="preserve"><value>Configure editor</value></data>
+  <data name="SftpEditorUnsavedTitle" xml:space="preserve"><value>Save changes?</value></data>
+  <data name="SftpEditorDiscard" xml:space="preserve"><value>Discard</value></data>
+  <data name="SftpEditorSaved" xml:space="preserve"><value>Saved</value></data>
+  <data name="SftpEditorEncodingInvalid" xml:space="preserve"><value>The file uses an unsupported text encoding</value></data>
+  <data name="SftpEditorSaveFailed" xml:space="preserve"><value>Save failed</value></data>
+  <data name="SftpEditorDisconnected" xml:space="preserve"><value>Disconnected. Saving retains a local copy</value></data>
+  <data name="SftpDeleteProgress" xml:space="preserve"><value>Deleting {0}/{1}   {3} deleted
+{2}</value></data>
+  <data name="SftpDeleteCanceling" xml:space="preserve"><value>Canceling deletion</value></data>
+  <data name="SftpDeleteTreeImpact" xml:space="preserve"><value>Selected folders and all their contents will be permanently deleted.</value></data>
+  <data name="SftpEditFailed" xml:space="preserve"><value>File editing stopped</value></data>
+  <data name="SftpEditConflict" xml:space="preserve"><value>The remote file changed. Your copy was not uploaded.</value></data>
+  <data name="SftpEditOwnershipConflict" xml:space="preserve"><value>The original file ownership could not be preserved. Your local copy was retained.</value></data>
+  <data name="SftpEditLimit" xml:space="preserve"><value>Only text files up to 16 MiB can be edited.</value></data>
+  <data name="SftpEditSaved" xml:space="preserve"><value>Uploaded {0}</value></data>
+  <data name="SshTerminalPaste" xml:space="preserve"><value>Paste</value></data>
+  <data name="SshTranslateSelection" xml:space="preserve"><value>Translate Selection</value></data>
+  <data name="AssistantTranslationReview" xml:space="preserve"><value>Review redacted selection</value></data>
+  <data name="AssistantTranslationSend" xml:space="preserve"><value>Send for translation</value></data>
+  <data name="SettingsTranslation" xml:space="preserve"><value>Translation</value></data>
+  <data name="SettingsTranslatePublicDescriptions" xml:space="preserve"><value>Automatically translate public completion descriptions</value></data>
+  <data name="SettingsTranslationProvider" xml:space="preserve"><value>Translation provider</value></data>
+  <data name="SettingsTranslationCurrentAi" xml:space="preserve"><value>Current AI configuration</value></data>
+  <data name="TranslationRateLimited" xml:space="preserve"><value>{0} translation quota reached</value></data>
+  <data name="TranslationAuthentication" xml:space="preserve"><value>{0} translation authentication failed</value></data>
+  <data name="TranslationUnavailable" xml:space="preserve"><value>{0} translation unavailable</value></data>
+  <data name="TransferPaused" xml:space="preserve"><value>Paused</value></data>
+  <data name="TransferResume" xml:space="preserve"><value>Resume</value></data>
+  <data name="TransferRestart" xml:space="preserve"><value>Restart from beginning</value></data>
+  <data name="TransferFailureCheckpointMismatch" xml:space="preserve"><value>The source or checkpoint changed</value></data>
+  <data name="TransferVerify" xml:space="preserve"><value>Verify result</value></data>
+  <data name="TransferFailureCheckpointStore" xml:space="preserve"><value>Transfer checkpoints could not be read or saved</value></data>
+  <data name="SessionDisconnectAction" xml:space="preserve"><value>Disconnect</value></data>
+  <data name="AiSshInlineCompletion" xml:space="preserve"><value>SSH AI inline completion</value></data>
+  <data name="AiSshInlineCompletionUnavailable" xml:space="preserve"><value>AI completion unavailable</value></data>
+  <data name="AiSshInlineCompletionRateLimited" xml:space="preserve"><value>AI completion rate limit reached</value></data>
+  <data name="AiSshInlineCompletionAuthentication" xml:space="preserve"><value>AI completion authentication failed</value></data>
+  <data name="SshSuggestTitle" xml:space="preserve"><value>Command suggestions</value></data>
+  <data name="SshSuggestSelect" xml:space="preserve"><value>Select</value></data>
+  <data name="SshSuggestComplete" xml:space="preserve"><value>Complete</value></data>
+  <data name="AiInlineQuote" xml:space="preserve"><value>{0} lines quoted</value></data>
+  <data name="AiInlineFollow" xml:space="preserve"><value>Ask a follow-up</value></data>
+  <data name="AiInlineLogs" xml:space="preserve"><value>Related logs</value></data>
+  <data name="AiInlineDiagnose" xml:space="preserve"><value>Generate diagnostic command</value></data>
+  <data name="AiInlineTime" xml:space="preserve"><value>Find time window</value></data>
+  <data name="AiSshInlineTaskGenerate" xml:space="preserve"><value>Generate command</value></data>
+  <data name="AiSshInlineTaskPlaceholder" xml:space="preserve"><value>Describe what you want to do</value></data>
+  <data name="AiSshInlineTaskSubmit" xml:space="preserve"><value>Generate</value></data>
+  <data name="AiSshInlineTaskPlanning" xml:space="preserve"><value>Planning the next step</value></data>
+  <data name="AiSshInlineTaskAnalyzing" xml:space="preserve"><value>Analyzing command output</value></data>
+  <data name="AiSshInlineTaskAnalysisFailed" xml:space="preserve"><value>The command finished, but AI analysis failed</value></data>
+  <data name="AiSshInlineTaskWaiting" xml:space="preserve"><value>Press Enter to run</value></data>
+  <data name="AiSshInlineTaskObserving" xml:space="preserve"><value>Waiting for the command to finish</value></data>
+  <data name="AiSshInlineTaskPaused" xml:space="preserve"><value>Task paused</value></data>
+  <data name="AiSshInlineTaskCompleted" xml:space="preserve"><value>Task completed</value></data>
+  <data name="AiSshInlineTaskStopped" xml:space="preserve"><value>Task stopped</value></data>
+  <data name="AiSshInlineTaskUnavailable" xml:space="preserve"><value>The terminal cannot start an inline task now</value></data>
+  <data name="AiSshInlineTaskInvalidResponse" xml:space="preserve"><value>The AI response was not a valid task step</value></data>
+  <data name="AiSshInlineTaskUnknownResult" xml:space="preserve"><value>The command result could not be confirmed</value></data>
+  <data name="AiSshInlineTaskContinue" xml:space="preserve"><value>Continue</value></data>
+  <data name="AiSshInlineTaskStop" xml:space="preserve"><value>Stop</value></data>
+  <data name="AiSshInlineTaskExitCode" xml:space="preserve"><value>Exit code {0}</value></data>
+  <data name="AiSshInlineTaskStep" xml:space="preserve"><value>Step {0}</value></data>
+  <data name="RdpResizeFailed" xml:space="preserve"><value>Could not adjust the remote desktop resolution</value></data>
+  <data name="LocalEchoAuto" xml:space="preserve"><value>Auto</value></data>
+  <data name="LocalEchoOff" xml:space="preserve"><value>Off</value></data>
+  <data name="LocalEchoOn" xml:space="preserve"><value>On</value></data>
+  <data name="ReconnectTargetChanged" xml:space="preserve"><value>The connection target changed. Reconnect from the host list.</value></data>
+  <data name="RemoteConfigurationError" xml:space="preserve"><value>Check the {0} connection settings.</value></data>
+  <data name="RemoteConnectionFailed" xml:space="preserve"><value>Could not reach the {0} server at {1}.</value></data>
+  <data name="RemoteConnectionTimeout" xml:space="preserve"><value>The {0} connection to {1} timed out.</value></data>
+  <data name="RemoteProtocolError" xml:space="preserve"><value>{1} returned an invalid {0} response.</value></data>
+  <data name="SerialBaudRate" xml:space="preserve"><value>Baud rate</value></data>
+  <data name="SerialBreak" xml:space="preserve"><value>Send break</value></data>
+  <data name="SerialDataBits" xml:space="preserve"><value>Data bits</value></data>
+  <data name="SerialDtrPulse" xml:space="preserve"><value>Pulse DTR</value></data>
+  <data name="SerialDtrToggle" xml:space="preserve"><value>Toggle DTR</value></data>
+  <data name="SerialFlowControl" xml:space="preserve"><value>Flow control</value></data>
+  <data name="SerialOptionsInvalid" xml:space="preserve"><value>Enter valid serial settings.</value></data>
+  <data name="SerialParity" xml:space="preserve"><value>Parity</value></data>
+  <data name="SerialPort" xml:space="preserve"><value>Serial port</value></data>
+  <data name="SerialPortPlaceholder" xml:space="preserve"><value>COM3 or /dev/ttyUSB0</value></data>
+  <data name="SerialPortUnavailable" xml:space="preserve"><value>Serial port {0} is unavailable. Check the device, port settings and whether the port is in use.</value></data>
+  <data name="SerialRtsPulse" xml:space="preserve"><value>Pulse RTS</value></data>
+  <data name="SerialRtsToggle" xml:space="preserve"><value>Toggle RTS</value></data>
+  <data name="SerialSignalFailed" xml:space="preserve"><value>The serial signal could not be changed.</value></data>
+  <data name="SerialSignals" xml:space="preserve"><value>Serial signals</value></data>
+  <data name="SerialStopBits" xml:space="preserve"><value>Stop bits</value></data>
+  <data name="SerialImplicitCr" xml:space="preserve"><value>Convert LF to CRLF</value></data>
+  <data name="SerialImplicitLf" xml:space="preserve"><value>Convert CR to CRLF</value></data>
+  <data name="SerialPortsAvailable" xml:space="preserve"><value>Detected ports</value></data>
+  <data name="SerialPortsEmpty" xml:space="preserve"><value>No serial ports detected</value></data>
+  <data name="SerialPortsReadFailed" xml:space="preserve"><value>Could not list serial ports</value></data>
+  <data name="SerialPortsSelect" xml:space="preserve"><value>Search or select a port</value></data>
+  <data name="SerialRefreshPorts" xml:space="preserve"><value>Refresh ports</value></data>
+  <data name="SerialTxDelayPerByte" xml:space="preserve"><value>Byte delay (ms)</value></data>
+  <data name="SerialTxDelayPerLine" xml:space="preserve"><value>Line delay (ms)</value></data>
+  <data name="SessionProtocolUnavailable" xml:space="preserve"><value>This connection protocol is not available.</value></data>
+  <data name="TelnetEnterMode" xml:space="preserve"><value>Enter key</value></data>
+  <data name="TelnetRequestBinary" xml:space="preserve"><value>Request binary mode</value></data>
+  <data name="TelnetTerminalType" xml:space="preserve"><value>Terminal type</value></data>
+  <data name="TelnetTerminalTypeInvalid" xml:space="preserve"><value>Use up to {0} printable ASCII characters for the terminal type.</value></data>
+  <data name="TerminalEnterMode" xml:space="preserve"><value>Enter key</value></data>
+  <data name="TerminalLocalEcho" xml:space="preserve"><value>Local echo</value></data>
+  <data name="VncAcceptAndRememberCertificate" xml:space="preserve"><value>Trust this certificate</value></data>
+  <data name="VncAcceptCertificateOnce" xml:space="preserve"><value>Accept for this connection</value></data>
+  <data name="VncCertificateChangedTitle" xml:space="preserve"><value>The VNC certificate has changed</value></data>
+  <data name="VncCertificatePinMismatch" xml:space="preserve"><value>The certificate fingerprint does not match the saved value. Accept it only after verifying the server.</value></data>
+  <data name="VncCertificateTitle" xml:space="preserve"><value>VNC server certificate</value></data>
+  <data name="VncCertificateRejected" xml:space="preserve"><value>The VNC server certificate was rejected.</value></data>
+  <data name="VncCertificateUnavailable" xml:space="preserve"><value>Could not verify the VNC server certificate.</value></data>
+  <data name="VncClipboardFailed" xml:space="preserve"><value>Could not sync the VNC clipboard.</value></data>
+  <data name="VncClipboardTooLarge" xml:space="preserve"><value>Clipboard text is too large to send.</value></data>
+  <data name="VncCompressionInvalid" xml:space="preserve"><value>Enter a compression level from 0 to 9.</value></data>
+  <data name="VncCompressionLevel" xml:space="preserve"><value>Compression level</value></data>
+  <data name="VncCredentialReferenceMissing" xml:space="preserve"><value>The stored VNC password is missing. Enter it again or save it once.</value></data>
+  <data name="VncCredentialStoreUnavailable" xml:space="preserve"><value>The system credential store is unavailable.</value></data>
+  <data name="VncCredentialTitle" xml:space="preserve"><value>VNC credentials for {0} {1}</value></data>
+  <data name="VncEncoding" xml:space="preserve"><value>Encoding</value></data>
+  <data name="VncEncodingAuto" xml:space="preserve"><value>Auto</value></data>
+  <data name="VncRejectCertificate" xml:space="preserve"><value>Reject</value></data>
+  <data name="VncSecurity" xml:space="preserve"><value>Security</value></data>
+  <data name="VncSecurityAuto" xml:space="preserve"><value>Auto</value></data>
+  <data name="VncSendCtrlAltDelete" xml:space="preserve"><value>Send Ctrl+Alt+Del</value></data>
+  <data name="VncShared" xml:space="preserve"><value>Allow shared session</value></data>
+  <data name="VncTextClipboard" xml:space="preserve"><value>Text clipboard</value></data>
+  <data name="InspectorTitle" xml:space="preserve"><value>Selected host</value></data>
+  <data name="HostConnectionInfo" xml:space="preserve"><value>Connection</value></data>
+  <data name="HostActivity" xml:space="preserve"><value>Recent activity</value></data>
+  <data name="HostReady" xml:space="preserve"><value>Available</value></data>
+  <data name="HostState" xml:space="preserve"><value>Status</value></data>
+  <data name="CopyHostAddress" xml:space="preserve"><value>Copy address</value></data>
+  <data name="HostConnectionSummary" xml:space="preserve"><value>{0} connected    {1} pinned</value></data>
+  <data name="ImportAction" xml:space="preserve"><value>Import</value></data>
+  <data name="NoHostActivity" xml:space="preserve"><value>No recent connections</value></data>
+  <data name="HostLastConnection" xml:space="preserve"><value>Last connection</value></data>
+  <data name="HostCopyUnavailable" xml:space="preserve"><value>Clipboard unavailable</value></data>
+  <data name="WorkspaceReady" xml:space="preserve"><value>Workspace ready</value></data>
+  <data name="ToggleTheme" xml:space="preserve"><value>Toggle theme</value></data>
+  <data name="RdpShortcutFailed" xml:space="preserve"><value>Unable to send shortcut</value></data>
+  <data name="FileKindColumn" xml:space="preserve"><value>Type</value></data>
+  <data name="LogCategory" xml:space="preserve"><value>Category</value></data>
+  <data name="LogResult" xml:space="preserve"><value>Result</value></data>
+  <data name="LogFiles" xml:space="preserve"><value>Files</value></data>
+  <data name="LogSecurity" xml:space="preserve"><value>Security</value></data>
+  <data name="LogSystem" xml:space="preserve"><value>System</value></data>
+  <data name="LogDetail" xml:space="preserve"><value>Event details</value></data>
+  <data name="LogRaw" xml:space="preserve"><value>Raw record</value></data>
+  <data name="LogRelated" xml:space="preserve"><value>Same host</value></data>
+  <data name="LogCopy" xml:space="preserve"><value>Copy record</value></data>
+  <data name="LogOpen" xml:space="preserve"><value>Open session</value></data>
+  <data name="LogExport" xml:space="preserve"><value>Export</value></data>
+  <data name="LogExportError" xml:space="preserve"><value>Could not export log</value></data>
+  <data name="LogCount" xml:space="preserve"><value>{0} records</value></data>
+  <data name="SettingsFollowTheme" xml:space="preserve"><value>Follow system theme</value></data>
+  <data name="SettingsAccent" xml:space="preserve"><value>Accent</value></data>
+  <data name="SettingsCobalt" xml:space="preserve"><value>Cobalt</value></data>
+  <data name="SettingsCorner" xml:space="preserve"><value>Corner radius</value></data>
+  <data name="SettingsSmall" xml:space="preserve"><value>Small</value></data>
+  <data name="SettingsMedium" xml:space="preserve"><value>Medium</value></data>
+  <data name="SettingsLarge" xml:space="preserve"><value>Large</value></data>
+  <data name="SettingsDensity" xml:space="preserve"><value>Density</value></data>
+  <data name="SettingsStandard" xml:space="preserve"><value>Standard</value></data>
+  <data name="SettingsCompact" xml:space="preserve"><value>Compact</value></data>
+  <data name="SettingsDefaultProtocol" xml:space="preserve"><value>Default protocol</value></data>
+  <data name="SettingsTerminal" xml:space="preserve"><value>Terminal</value></data>
+  <data name="SettingsFiles" xml:space="preserve"><value>Files and transfers</value></data>
+  <data name="SettingsSharedFolders" xml:space="preserve"><value>Shared folders</value></data>
+  <data name="SettingsShareRdpDrives" xml:space="preserve"><value>Share drives over RDP</value></data>
+  <data name="SettingsWindowsDriveSharing" xml:space="preserve"><value>Windows shares all ready drives automatically when enabled</value></data>
+  <data name="SettingsAddSharedFolder" xml:space="preserve"><value>Add folder</value></data>
+  <data name="SettingsRemoveSharedFolder" xml:space="preserve"><value>Remove</value></data>
+  <data name="SettingsSharedFolderRequired" xml:space="preserve"><value>Add at least one shared folder</value></data>
+  <data name="SettingsSharedFolderUnavailable" xml:space="preserve"><value>Choose an accessible local folder</value></data>
+  <data name="SettingsInitialDirectory" xml:space="preserve"><value>Initial local directory</value></data>
+  <data name="SettingsAbsolutePath" xml:space="preserve"><value>Absolute path</value></data>
+  <data name="SettingsKeys" xml:space="preserve"><value>Shortcuts</value></data>
+  <data name="SettingsCurrent" xml:space="preserve"><value>Current settings</value></data>
+  <data name="SettingsSource" xml:space="preserve"><value>Source</value></data>
+  <data name="SettingsChanges" xml:space="preserve"><value>Changes</value></data>
+  <data name="SettingsSave" xml:space="preserve"><value>Save settings</value></data>
+  <data name="SettingsRevert" xml:space="preserve"><value>Revert changes</value></data>
+  <data name="DockerResourceEmpty" xml:space="preserve"><value>No resources</value></data>
+  <data name="DockerVolumes" xml:space="preserve"><value>Volumes</value></data>
+  <data name="DockerNetworks" xml:space="preserve"><value>Networks</value></data>
+  <data name="DockerCpu" xml:space="preserve"><value>CPU usage</value></data>
+  <data name="DockerMemory" xml:space="preserve"><value>Memory</value></data>
+  <data name="DockerLimit" xml:space="preserve"><value>Limit</value></data>
+  <data name="WorkspaceTools" xml:space="preserve"><value>Tool windows</value></data>
+  <data name="WorkspaceCommon" xml:space="preserve"><value>Common tools</value></data>
+  <data name="DockerOpen" xml:space="preserve"><value>Open container window</value></data>
+  <data name="DockerConnect" xml:space="preserve"><value>Connect to an SSH host</value></data>
+  <data name="RemoteDesktopTool" xml:space="preserve"><value>RDP desktop</value></data>
+</root>

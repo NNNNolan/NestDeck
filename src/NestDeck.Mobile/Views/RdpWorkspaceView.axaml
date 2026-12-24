@@ -1,0 +1,299 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:vm="using:NestDeck.Mobile.ViewModels"
+             x:Class="NestDeck.Mobile.Views.RdpWorkspaceView"
+             x:DataType="vm:RdpWorkspaceViewModel"
+             Focusable="True"
+             Background="#000000"
+             ClipToBounds="True">
+  <Grid>
+    <Grid x:Name="Viewport" Background="#000000" ClipToBounds="True"
+          PointerMoved="OnViewportPointerMoved"
+          PointerPressed="OnViewportPointerPressed"
+          PointerReleased="OnViewportPointerReleased"
+          PointerCaptureLost="OnViewportPointerCaptureLost"
+          PointerWheelChanged="OnViewportPointerWheelChanged">
+      <Image x:Name="FrameImage"
+             Stretch="Fill"
+             HorizontalAlignment="Stretch"
+             VerticalAlignment="Stretch"
+             RenderTransformOrigin="0,0" />
+
+      <TextBlock Text="正在连接" Foreground="#F2F2F2" FontSize="14"
+                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                 IsVisible="{Binding IsBusy}" />
+    </Grid>
+
+    <StackPanel x:Name="IslandOverlay"
+                VerticalAlignment="Top"
+                HorizontalAlignment="Center"
+                Margin="12,8,12,0"
+                Spacing="8">
+      <StackPanel Orientation="Horizontal"
+                  Spacing="6"
+                  HorizontalAlignment="Center"
+                  IsVisible="{Binding !IsIslandExpanded}">
+        <arc:Button Classes="rdp-tool"
+                    Focusable="False"
+                    MinHeight="30"
+                    Height="30"
+                    CornerRadius="15"
+                    Padding="12,0"
+                    Background="#0F1013"
+                    BorderBrush="#2D3139"
+                    Click="OnExpandIslandClick">
+          <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+            <Border Width="7" Height="7" CornerRadius="3.5"
+                    Background="{DynamicResource Success}"
+                    IsVisible="{Binding IsConnected}"
+                    VerticalAlignment="Center" />
+            <Border Width="7" Height="7" CornerRadius="3.5"
+                    Background="{DynamicResource Warning}"
+                    IsVisible="{Binding !IsConnected}"
+                    VerticalAlignment="Center" />
+            <TextBlock Text="{Binding HostName}" FontSize="12" FontWeight="SemiBold"
+                       MaxWidth="140" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                       VerticalAlignment="Center" />
+            <TextBlock Text="{Binding ArmedModifier}" Classes="mono" FontSize="11"
+                       Foreground="#6BA3FF" IsVisible="{Binding HasArmedModifier}"
+                       VerticalAlignment="Center" />
+            <Border Width="20" Height="3" CornerRadius="1.5"
+                    Background="#5E6470" VerticalAlignment="Center" />
+          </StackPanel>
+        </arc:Button>
+
+        <arc:Button Classes="rdp-tool"
+                    Focusable="False"
+                    Width="30"
+                    Height="30"
+                    MinWidth="30"
+                    MinHeight="30"
+                    CornerRadius="15"
+                    Padding="0"
+                    HorizontalContentAlignment="Center"
+                    Background="#0F1013"
+                    BorderBrush="#2D3139"
+                    Click="OnQuickKeyboardClick">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Keyboard}" Size="14" />
+        </arc:Button>
+      </StackPanel>
+
+      <Border IsVisible="{Binding IsIslandExpanded}"
+              MaxWidth="640"
+              Background="#121418"
+              BorderBrush="#2D3139"
+              BorderThickness="1"
+              CornerRadius="22"
+              Padding="8,7"
+              PointerPressed="OnIslandActivity">
+        <StackPanel Spacing="7">
+          <arc:ScrollArea Orientation="Horizontal" FadeLength="10" Height="38">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <arc:Button Classes="rdp-tool" Focusable="False" Width="36" Height="36" MinHeight="36"
+                          CornerRadius="18" Padding="0" HorizontalContentAlignment="Center"
+                          Click="OnBackClick">
+                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowLeft}" Size="17" />
+              </arc:Button>
+
+              <StackPanel Orientation="Horizontal" Spacing="6" Margin="4,0"
+                          VerticalAlignment="Center">
+                <Border Width="7" Height="7" CornerRadius="3.5"
+                        Background="{DynamicResource Success}"
+                        IsVisible="{Binding IsConnected}"
+                        VerticalAlignment="Center" />
+                <Border Width="7" Height="7" CornerRadius="3.5"
+                        Background="{DynamicResource Warning}"
+                        IsVisible="{Binding !IsConnected}"
+                        VerticalAlignment="Center" />
+                <TextBlock Text="{Binding HostName}" Foreground="#F2F2F2"
+                           FontSize="13" FontWeight="SemiBold" MaxWidth="120"
+                           TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                           VerticalAlignment="Center" />
+                <TextBlock Text="{Binding ResolutionText}" Classes="mono"
+                           Foreground="#A0A6B2" FontSize="11"
+                           TextWrapping="NoWrap" VerticalAlignment="Center" />
+              </StackPanel>
+
+              <arc:Button Classes="rdp-tool" Focusable="False" Classes.active="{Binding IsKeyboardOpen}"
+                          CornerRadius="14" Padding="10,0"
+                          Click="OnToggleKeyboardClick">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Keyboard}" Size="14" />
+                  <TextBlock Text="键盘" FontSize="12" FontWeight="SemiBold" />
+                </StackPanel>
+              </arc:Button>
+
+              <arc:Button Classes="rdp-tool" Focusable="False" Classes.active="{Binding IsComboMenuOpen}"
+                          CornerRadius="14" Padding="10,0"
+                          Click="OnComboMenuClick">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Zap}" Size="14" />
+                  <TextBlock Text="组合键" FontSize="12" FontWeight="SemiBold" />
+                </StackPanel>
+              </arc:Button>
+
+              <arc:Button Classes="rdp-tool" Focusable="False" Classes.active="{Binding IsKeyRowOpen}"
+                          CornerRadius="14" Padding="10,0"
+                          Click="OnToggleKeyRowClick">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Key}" Size="14" />
+                  <TextBlock Text="按键" FontSize="12" FontWeight="SemiBold" />
+                </StackPanel>
+              </arc:Button>
+
+              <arc:Button Classes="rdp-tool" Focusable="False" Classes.active="{Binding IsMouseMode}"
+                          CornerRadius="14" Padding="10,0"
+                          Click="OnToggleModeClick">
+                <TextBlock Text="{Binding ModeLabel}" FontSize="12" FontWeight="SemiBold" />
+              </arc:Button>
+
+              <arc:Button Classes="rdp-tool" Focusable="False" Classes.active="{Binding IsZoomMenuOpen}"
+                          CornerRadius="14" Padding="10,0"
+                          Click="OnToggleZoomMenuClick">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Search}" Size="14" />
+                  <TextBlock Text="{Binding ZoomLabel}" FontSize="12" FontWeight="SemiBold" />
+                </StackPanel>
+              </arc:Button>
+
+              <arc:Button Classes="rdp-tool" Focusable="False" CornerRadius="14" Padding="10,0"
+                          Click="OnClipboardClick">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Copy}" Size="14" />
+                  <TextBlock Text="剪贴板" FontSize="12" FontWeight="SemiBold" />
+                </StackPanel>
+              </arc:Button>
+
+              <arc:Button Classes="rdp-tool" Focusable="False" Width="36" Height="36" MinHeight="36"
+                          CornerRadius="18" Padding="0" HorizontalContentAlignment="Center"
+                          Click="OnToggleOrientationClick">
+                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.RefreshCw}" Size="15" />
+              </arc:Button>
+
+              <arc:Button Classes="rdp-tool" Focusable="False" Width="36" Height="36" MinHeight="36"
+                          CornerRadius="18" Padding="0" HorizontalContentAlignment="Center"
+                          Click="OnCollapseIslandClick">
+                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowUp}" Size="15" />
+              </arc:Button>
+
+              <arc:Button Classes="rdp-tool" Focusable="False" Width="36" Height="36" MinHeight="36"
+                          CornerRadius="18" Padding="0" HorizontalContentAlignment="Center"
+                          Background="#3B1D1D" BorderBrush="#6E3030"
+                          Click="OnCloseClick">
+                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.X}" Size="16" />
+              </arc:Button>
+            </StackPanel>
+          </arc:ScrollArea>
+
+          <arc:ScrollArea Orientation="Horizontal" FadeLength="10" Height="38"
+                          IsVisible="{Binding IsComboMenuOpen}">
+            <ItemsControl ItemsSource="{Binding ComboOptions}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" Spacing="6" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <arc:Button Classes="rdp-tool" Focusable="False" Content="{Binding}"
+                              CornerRadius="12" Padding="11,0"
+                              Click="OnComboClick" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </arc:ScrollArea>
+
+          <arc:ScrollArea Orientation="Horizontal" FadeLength="10" Height="38"
+                          IsVisible="{Binding IsZoomMenuOpen}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <arc:Button Classes="rdp-tool" Focusable="False" Classes.active="{Binding IsZoom10}"
+                          Content="1.0x" Tag="1.0" CornerRadius="12"
+                          Padding="11,0" Click="OnZoomPresetClick" />
+              <arc:Button Classes="rdp-tool" Focusable="False" Classes.active="{Binding IsZoom15}"
+                          Content="1.5x" Tag="1.5" CornerRadius="12"
+                          Padding="11,0" Click="OnZoomPresetClick" />
+              <arc:Button Classes="rdp-tool" Focusable="False" Classes.active="{Binding IsZoom20}"
+                          Content="2.0x" Tag="2.0" CornerRadius="12"
+                          Padding="11,0" Click="OnZoomPresetClick" />
+              <arc:Button Classes="rdp-tool" Focusable="False" Classes.active="{Binding IsZoom25}"
+                          Content="2.5x" Tag="2.5" CornerRadius="12"
+                          Padding="11,0" Click="OnZoomPresetClick" />
+              <arc:Button Classes="rdp-tool" Focusable="False" Classes.active="{Binding IsZoom30}"
+                          Content="3.0x" Tag="3.0" CornerRadius="12"
+                          Padding="11,0" Click="OnZoomPresetClick" />
+            </StackPanel>
+          </arc:ScrollArea>
+
+          <arc:ScrollArea Orientation="Horizontal" FadeLength="10" Height="38"
+                          IsVisible="{Binding IsKeyRowOpen}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <arc:Button Classes="rdp-tool" Focusable="False" Classes.active="{Binding IsCtrlArmed}"
+                          Content="CTRL" Tag="CTRL" CornerRadius="12"
+                          Padding="10,0" Click="OnKeyClick" />
+              <arc:Button Classes="rdp-tool" Focusable="False" Classes.active="{Binding IsAltArmed}"
+                          Content="ALT" Tag="ALT" CornerRadius="12"
+                          Padding="10,0" Click="OnKeyClick" />
+              <arc:Button Classes="rdp-tool" Focusable="False" Classes.active="{Binding IsWinArmed}"
+                          Content="WIN" Tag="WIN" CornerRadius="12"
+                          Padding="10,0" Click="OnKeyClick" />
+              <arc:Button Classes="rdp-tool" Focusable="False" Content="ESC" Tag="ESC"
+                          CornerRadius="12" Padding="10,0" Click="OnKeyClick" />
+              <arc:Button Classes="rdp-tool" Focusable="False" Content="TAB" Tag="TAB"
+                          CornerRadius="12" Padding="10,0" Click="OnKeyClick" />
+              <arc:Button Classes="rdp-tool" Focusable="False" Content="ENTER" Tag="ENTER"
+                          CornerRadius="12" Padding="10,0" Click="OnKeyClick" />
+              <arc:Button Classes="rdp-tool" Focusable="False" Content="BKSP" Tag="BACKSPACE"
+                          CornerRadius="12" Padding="10,0" Click="OnKeyClick" />
+              <arc:Button Classes="rdp-tool" Focusable="False" Content="DEL" Tag="DELETE"
+                          CornerRadius="12" Padding="10,0" Click="OnKeyClick" />
+              <arc:Button Classes="rdp-tool" Focusable="False" Width="38" CornerRadius="12" Padding="0"
+                          HorizontalContentAlignment="Center" Tag="UP"
+                          Click="OnKeyClick">
+                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowUp}" Size="15" />
+              </arc:Button>
+              <arc:Button Classes="rdp-tool" Focusable="False" Width="38" CornerRadius="12" Padding="0"
+                          HorizontalContentAlignment="Center" Tag="DOWN"
+                          Click="OnKeyClick">
+                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowDown}" Size="15" />
+              </arc:Button>
+              <arc:Button Classes="rdp-tool" Focusable="False" Width="38" CornerRadius="12" Padding="0"
+                          HorizontalContentAlignment="Center" Tag="LEFT"
+                          Click="OnKeyClick">
+                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowLeft}" Size="15" />
+              </arc:Button>
+              <arc:Button Classes="rdp-tool" Focusable="False" Width="38" CornerRadius="12" Padding="0"
+                          HorizontalContentAlignment="Center" Tag="RIGHT"
+                          Click="OnKeyClick">
+                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowRight}" Size="15" />
+              </arc:Button>
+            </StackPanel>
+          </arc:ScrollArea>
+
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6"
+                IsVisible="{Binding IsKeyboardOpen}">
+            <arc:Input Grid.Column="0" x:Name="KeyboardInput"
+                       Text="{Binding KeyboardText, Mode=TwoWay}"
+                       IsLabelVisible="False" Placeholder="输入文本"
+                       MinHeight="38" />
+            <arc:Button Grid.Column="1" Classes="rdp-tool" Focusable="False" Content="发送"
+                        CornerRadius="12" Padding="12,0" Click="OnKeyboardSendClick" />
+            <arc:Button Grid.Column="2" Classes="rdp-tool" Focusable="False" Width="38"
+                        CornerRadius="12" Padding="0" HorizontalContentAlignment="Center"
+                        Click="OnCloseKeyboardClick">
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.X}" Size="15" />
+            </arc:Button>
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="error"
+              HorizontalAlignment="Center"
+              MaxWidth="480"
+              Background="#391D1B"
+              IsVisible="{Binding HasError}">
+        <TextBlock Text="{Binding ErrorText}" Classes="body danger" />
+      </Border>
+    </StackPanel>
+  </Grid>
+</UserControl>

@@ -1,0 +1,333 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:tk="using:TKCode.Terminal.Avalonia"
+             xmlns:vm="using:NestDeck.Mobile.ViewModels"
+             x:Class="NestDeck.Mobile.Views.SshWorkspaceView"
+             x:DataType="vm:SshWorkspaceViewModel"
+             Background="{DynamicResource Canvas}">
+  <Grid RowDefinitions="Auto,Auto,*,Auto">
+    <Border Grid.Row="0"
+            Background="{DynamicResource Surface}"
+            BorderBrush="{DynamicResource Line}"
+            BorderThickness="0,0,0,1"
+            Padding="6,6,8,6">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+        <arc:Button Grid.Column="0" Classes="icon" Click="OnBackClick">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowLeft}" Size="20" />
+        </arc:Button>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="7" Margin="2,0,8,0"
+                    VerticalAlignment="Center">
+          <Border Width="8" Height="8" CornerRadius="4" Background="{DynamicResource Success}"
+                  VerticalAlignment="Center" />
+          <StackPanel Spacing="0">
+            <TextBlock Text="{Binding HostName}" FontSize="15" FontWeight="Bold"
+                       TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+            <TextBlock Classes="caption" TextWrapping="NoWrap">
+              <Run Text="SSH " />
+              <Run Text="{Binding StatusText}" />
+            </TextBlock>
+          </StackPanel>
+        </StackPanel>
+        <arc:Button Grid.Column="2" Classes="chip"
+                    Margin="0,0,4,0" Padding="9,0" Click="OnOpenAiClick">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Sparkles}" Size="15" />
+            <TextBlock Text="AI" FontSize="12.5" FontWeight="SemiBold" />
+          </StackPanel>
+        </arc:Button>
+        <arc:Button Grid.Column="3" Classes="icon" Click="OnCloseSessionClick">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.X}" Size="19" />
+        </arc:Button>
+      </Grid>
+    </Border>
+
+    <Border Grid.Row="1" Margin="12,8,12,8">
+      <arc:SegmentedControl x:Name="SurfaceSwitch"
+                            SelectedIndex="{Binding SurfaceIndex, Mode=OneWay}"
+                            SelectionChanged="OnSurfaceSelectionChanged">
+        <arc:SegmentedItem Content="终端" />
+        <arc:SegmentedItem Content="文件" />
+      </arc:SegmentedControl>
+    </Border>
+
+    <Grid Grid.Row="2">
+      <Border IsVisible="{Binding IsTerminalSurface}"
+              Background="{DynamicResource TerminalSurface}"
+              BorderBrush="{DynamicResource Line}"
+              BorderThickness="0,1,0,0"
+              ClipToBounds="True">
+        <Grid RowDefinitions="*,Auto">
+          <tk:TerminalView Grid.Row="0"
+                           x:Name="Terminal"
+                           Snapshot="{Binding TerminalSnapshot}"
+                           FontFamily="{DynamicResource TerminalFontFamily}"
+                           FontSize="{Binding TerminalFontSize}"
+                           OpacityMask="White"
+                           CursorBlink="Never"
+                           TextBlink="False"
+                           MinimumContrastRatio="4.5"
+                           UnfocusedCursorStyle="Hollow"
+                           Padding="10"
+                           TextEntered="OnTerminalTextEntered"
+                           KeyPressed="OnTerminalKeyPressed"
+                           PointerWheelChanged="OnTerminalPointerWheelChanged"
+                           SizeChanged="OnTerminalSizeChanged" />
+
+          <Border Grid.Row="0" Classes="error" Margin="10" VerticalAlignment="Top"
+                  IsVisible="{Binding HasError}">
+            <TextBlock Text="{Binding ErrorText}" Classes="body danger" />
+          </Border>
+
+          <Border Grid.Row="0"
+                  Background="{DynamicResource Surface}"
+                  BorderBrush="{DynamicResource Line}"
+                  BorderThickness="1"
+                  CornerRadius="14"
+                  Padding="5"
+                  Margin="10,8,10,0"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Top"
+                  IsVisible="{Binding HasTerminalSelection}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <arc:Button Classes="chip" Content="复制" Focusable="False"
+                          Padding="12,0" Click="OnCopySelectionClick" />
+              <arc:Button Classes="chip" Content="粘贴" Focusable="False"
+                          Padding="12,0" Click="OnPasteSelectionClick" />
+              <arc:Button Classes="chip" Content="取消" Focusable="False"
+                          Padding="12,0" Click="OnClearSelectionClick" />
+            </StackPanel>
+          </Border>
+
+          <arc:ScrollArea Grid.Row="1" x:Name="CompletionBar" Orientation="Horizontal" Height="42"
+                          IsVisible="{Binding HasCompletion}">
+            <ItemsControl ItemsSource="{Binding Completions}" Margin="8,2">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <arc:Button Classes="secondary" Content="{Binding}" Tag="{Binding}"
+                              Focusable="False" Click="OnApplyCompletionClick" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </arc:ScrollArea>
+        </Grid>
+      </Border>
+
+      <Grid IsVisible="{Binding IsFileSurface}" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
+        <Border Grid.Row="0" Margin="12,0,12,8">
+          <arc:SegmentedControl SelectedIndex="{Binding FileSourceIndex, Mode=TwoWay}">
+            <arc:SegmentedItem Content="远程" />
+            <arc:SegmentedItem Content="本机" />
+          </arc:SegmentedControl>
+        </Border>
+
+        <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6" Margin="12,0,12,8">
+          <arc:Button Grid.Column="0" Classes="icon" Click="OnFileUpClick">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowUp}" Size="17" />
+          </arc:Button>
+          <Border Grid.Column="1" Background="{DynamicResource Surface}"
+                  BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                  CornerRadius="10" Padding="10,0" MinHeight="42">
+            <TextBlock Text="{Binding CurrentPath}" Classes="mono"
+                       FontSize="11.5" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+          </Border>
+          <arc:Button Grid.Column="2" Classes="icon" Click="OnFileRefreshClick">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.RefreshCw}" Size="17" />
+          </arc:Button>
+        </Grid>
+
+        <StackPanel Grid.Row="2" Margin="12,0,12,8" Spacing="6">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <arc:Input Grid.Column="0" Text="{Binding NewFolderName, Mode=TwoWay}"
+                       IsLabelVisible="False" Placeholder="新文件夹名称" MinHeight="38" />
+            <arc:Button Grid.Column="1" Classes="secondary" Content="新建目录"
+                        MinHeight="38" Padding="10,0" Click="OnCreateFolderClick" />
+          </Grid>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <arc:Button Classes="secondary" MinHeight="36" Padding="10,0" Click="OnUploadClick">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Upload}" Size="15" />
+                <TextBlock Text="上传" FontSize="12.5" FontWeight="SemiBold" />
+              </StackPanel>
+            </arc:Button>
+            <arc:Button Classes="secondary" MinHeight="36" Padding="10,0"
+                        IsEnabled="{Binding HasSelectedFile}" Click="OnDownloadClick">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Download}" Size="15" />
+                <TextBlock Text="下载" FontSize="12.5" FontWeight="SemiBold" />
+              </StackPanel>
+            </arc:Button>
+            <arc:Button Classes="secondary" MinHeight="36" Padding="10,0"
+                        IsEnabled="{Binding HasSelectedFile}" Click="OnDeleteFileClick">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Trash2}" Size="15" />
+                <TextBlock Text="删除" FontSize="12.5" FontWeight="SemiBold" />
+              </StackPanel>
+            </arc:Button>
+          </StackPanel>
+          <Border Classes="error" IsVisible="{Binding HasFileError}">
+            <TextBlock Text="{Binding FileErrorText}" Classes="body danger" />
+          </Border>
+        </StackPanel>
+
+        <arc:ScrollArea Grid.Row="4" FadeLength="18">
+          <StackPanel Margin="12,0,12,74" Spacing="8">
+            <Border Classes="group-card" Padding="0" IsVisible="{Binding !IsEmptyFiles}">
+              <ItemsControl ItemsSource="{Binding Files}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:FileListItem">
+                    <arc:Button Classes="row" MinHeight="58" Click="OnFileItemClick">
+                      <Grid ColumnDefinitions="Auto,*,Auto">
+                        <Border Grid.Column="0" Classes="tile" Classes.accent="{Binding IsDirectory}"
+                                Width="38" Height="38">
+                          <Panel>
+                            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Folder}" Size="17"
+                                          IsVisible="{Binding IsDirectory}"
+                                          Foreground="{DynamicResource Accent}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.FileText}" Size="17"
+                                          IsVisible="{Binding !IsDirectory}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                          </Panel>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center" Spacing="2">
+                          <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"
+                                     TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                          <TextBlock Text="{Binding Detail}" Classes="caption"
+                                     TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                        </StackPanel>
+                        <arc:ArcGlyph Grid.Column="2" Data="{x:Static arc:ArcIcons.ChevronRight}"
+                                      Size="16" Foreground="{DynamicResource Subdued}"
+                                      VerticalAlignment="Center" />
+                      </Grid>
+                    </arc:Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </Border>
+            <TextBlock Text="正在读取" Classes="caption" HorizontalAlignment="Center"
+                       IsVisible="{Binding IsLoadingFiles}" />
+            <StackPanel IsVisible="{Binding IsEmptyFiles}" HorizontalAlignment="Center"
+                        Spacing="8" Margin="0,42,0,0">
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.FolderOpen}" Size="30"
+                            Foreground="{DynamicResource Subdued}" HorizontalAlignment="Center" />
+              <TextBlock Text="当前目录为空" FontSize="14" FontWeight="SemiBold" />
+            </StackPanel>
+          </StackPanel>
+        </arc:ScrollArea>
+
+        <Border Grid.Row="5" Classes="card" Margin="12,4,12,10" Padding="10,8"
+                IsVisible="{Binding HasActiveTransfer}">
+          <StackPanel Spacing="5">
+            <arc:Progress Value="{Binding ActiveTransfer.Progress}" IsValueVisible="False" />
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" Spacing="1">
+                <TextBlock Text="{Binding ActiveTransfer.Name}" FontSize="12.5" FontWeight="SemiBold"
+                           TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                <TextBlock Text="{Binding ActiveTransfer.Summary}" Classes="caption"
+                           TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+              </StackPanel>
+              <arc:Button Grid.Column="1" Classes="text"
+                          Content="{Binding TransferButtonLabel}"
+                          Click="OnToggleTransferListClick" />
+            </Grid>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </Grid>
+
+    <Border Grid.Row="3" Background="{DynamicResource Surface}"
+            BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0"
+            Padding="10,7,10,8"
+            IsVisible="{Binding ShowKeyboardToolbar}">
+      <StackPanel Spacing="6" IsVisible="{Binding IsTerminalSurface}">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+          <arc:Input Grid.Column="0" x:Name="DraftInput" Text="{Binding CommandDraft, Mode=TwoWay}"
+                     IsLabelVisible="False" Placeholder="命令草稿" MinHeight="38" />
+          <arc:Button Grid.Column="1" Classes="secondary" Content="Tab"
+                      MinHeight="38" Padding="9,0"
+                      Focusable="False" IsEnabled="{Binding HasCompletion}"
+                      Click="OnApplyCompletionClick" />
+          <arc:Button Grid.Column="2" Classes="primary" Content="发送"
+                      MinHeight="38" Padding="11,0" IsEnabled="{Binding CanSend}" Focusable="False"
+                      Click="OnSendCommandDraftClick" />
+        </Grid>
+        <arc:ScrollArea Orientation="Horizontal" FadeLength="12" Height="44">
+          <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,1">
+            <arc:Button Classes="key" Focusable="False" Content="ESC" Tag="ESC" Click="OnKeyClick" />
+            <arc:Button Classes="key" Focusable="False" Content="TAB" Tag="TAB" Click="OnKeyClick" />
+            <arc:Button Classes="key" Focusable="False" Content="CTRL" Tag="CTRL"
+                        Classes.active="{Binding IsCtrlArmed}" Click="OnKeyClick" />
+            <arc:Button Classes="key" Focusable="False" Content="ALT" Tag="ALT"
+                        Classes.active="{Binding IsAltArmed}" Click="OnKeyClick" />
+            <arc:Button Classes="key" Focusable="False" Content="^C" Tag="^C" Click="OnKeyClick" />
+            <arc:Button Classes="key" Focusable="False" Content="^D" Tag="^D" Click="OnKeyClick" />
+            <arc:Button Classes="key" Focusable="False" Tag="LEFT" Click="OnKeyClick">
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowLeft}" Size="15" />
+            </arc:Button>
+            <arc:Button Classes="key" Focusable="False" Tag="UP" Click="OnKeyClick">
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowUp}" Size="15" />
+            </arc:Button>
+            <arc:Button Classes="key" Focusable="False" Tag="DOWN" Click="OnKeyClick">
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowDown}" Size="15" />
+            </arc:Button>
+            <arc:Button Classes="key" Focusable="False" Tag="RIGHT" Click="OnKeyClick">
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowRight}" Size="15" />
+            </arc:Button>
+          </StackPanel>
+        </arc:ScrollArea>
+      </StackPanel>
+    </Border>
+
+    <Grid Grid.RowSpan="4" IsVisible="{Binding IsTransferListOpen}">
+      <Border Background="{DynamicResource Scrim}" PointerPressed="OnTransferScrimPressed" />
+      <Border Classes="sheet" VerticalAlignment="Bottom" MaxHeight="560">
+        <Grid RowDefinitions="Auto,Auto,*">
+          <StackPanel Grid.Row="0" Spacing="8">
+            <Border Classes="grabber" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0" Text="传输列表" Classes="sheet-title" />
+              <arc:Button Grid.Column="1" Classes="icon" Click="OnCloseTransferListClick">
+                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.X}" Size="18" />
+              </arc:Button>
+            </Grid>
+          </StackPanel>
+          <arc:ScrollArea Grid.Row="2" MaxHeight="430" Margin="0,10,0,0" FadeLength="14">
+            <StackPanel Spacing="8">
+              <ItemsControl ItemsSource="{Binding Transfers}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Spacing="8" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:TransferItem">
+                    <Border Classes="card" Padding="10">
+                      <StackPanel Spacing="5">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                          <arc:ArcGlyph Grid.Column="0" Data="{x:Static arc:ArcIcons.Upload}" Size="16"
+                                        IsVisible="{Binding IsUpload}" Margin="0,0,8,0" />
+                          <arc:ArcGlyph Grid.Column="0" Data="{x:Static arc:ArcIcons.Download}" Size="16"
+                                        IsVisible="{Binding !IsUpload}" Margin="0,0,8,0" />
+                          <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="13" FontWeight="SemiBold"
+                                     TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                          <TextBlock Grid.Column="2" Text="{Binding Status}" Classes="caption" />
+                        </Grid>
+                        <arc:Progress Value="{Binding Progress}" IsValueVisible="False" />
+                        <TextBlock Text="{Binding Summary}" Classes="caption" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </arc:ScrollArea>
+        </Grid>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

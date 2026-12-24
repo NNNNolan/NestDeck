@@ -1,0 +1,264 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:vm="using:NestDeck.Mobile.ViewModels"
+             x:Class="NestDeck.Mobile.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel"
+             Background="{DynamicResource Canvas}">
+  <Grid>
+    <Grid RowDefinitions="Auto,*" IsVisible="{Binding !IsAppearanceOpen}">
+      <StackPanel Grid.Row="0" Margin="14,16,14,10" Spacing="2">
+        <TextBlock Text="设置" Classes="page-title" />
+        <TextBlock Text="{Binding VersionText}" Classes="caption" />
+      </StackPanel>
+
+      <arc:ScrollArea Grid.Row="1" FadeLength="18">
+        <StackPanel Margin="14,0,14,20" Spacing="8">
+          <TextBlock Text="外观" Classes="section" Margin="2,0,0,0" />
+          <Border Classes="group-card" Padding="0">
+            <StackPanel>
+              <arc:Button Classes="row" Click="OnOpenAppearanceClick">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                  <arc:ArcGlyph Grid.Column="0" Data="{x:Static arc:ArcIcons.Sun}" Size="18"
+                                Foreground="{DynamicResource Muted}" Margin="0,0,10,0" />
+                  <TextBlock Grid.Column="1" Text="主题" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2" Text="{Binding ThemeLabel}" Classes="caption" VerticalAlignment="Center" />
+                  <arc:ArcGlyph Grid.Column="3" Data="{x:Static arc:ArcIcons.ChevronRight}" Size="16"
+                                Foreground="{DynamicResource Subdued}" Margin="6,0,0,0" VerticalAlignment="Center" />
+                </Grid>
+              </arc:Button>
+              <Border Classes="divider" Margin="14,0" />
+              <arc:Button Classes="row" Click="OnOpenAppearanceClick">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <arc:ArcGlyph Grid.Column="0" Data="{x:Static arc:ArcIcons.Sparkles}" Size="18"
+                                Foreground="{DynamicResource Muted}" Margin="0,0,10,0" />
+                  <TextBlock Grid.Column="1" Text="强调色" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2" Text="{Binding AccentLabel}" Classes="caption" VerticalAlignment="Center" />
+                </Grid>
+              </arc:Button>
+              <Border Classes="divider" Margin="14,0" />
+              <arc:Button Classes="row" Click="OnOpenAppearanceClick">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                  <arc:ArcGlyph Grid.Column="0" Data="{x:Static arc:ArcIcons.FileText}" Size="18"
+                                Foreground="{DynamicResource Muted}" Margin="0,0,10,0" />
+                  <TextBlock Grid.Column="1" Text="字体大小" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2" Text="{Binding FontSizeLabel}" Classes="caption" VerticalAlignment="Center" />
+                  <arc:ArcGlyph Grid.Column="3" Data="{x:Static arc:ArcIcons.ChevronRight}" Size="16"
+                                Foreground="{DynamicResource Subdued}" Margin="6,0,0,0" VerticalAlignment="Center" />
+                </Grid>
+              </arc:Button>
+            </StackPanel>
+          </Border>
+
+          <TextBlock Text="终端与触控" Classes="section" Margin="2,6,0,0" />
+          <Border Classes="group-card" Padding="0">
+            <StackPanel>
+              <Grid ColumnDefinitions="Auto,*,Auto" Margin="14,8">
+                <arc:ArcGlyph Grid.Column="0" Data="{x:Static arc:ArcIcons.Sun}" Size="18"
+                              Foreground="{DynamicResource Muted}" Margin="0,0,10,0" />
+                <TextBlock Grid.Column="1" Text="终端常亮" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <arc:Switch Grid.Column="2" IsChecked="{Binding KeepAwake, Mode=TwoWay}" VerticalAlignment="Center" />
+              </Grid>
+              <Border Classes="divider" Margin="14,0" />
+              <Grid ColumnDefinitions="Auto,*,Auto" Margin="14,8">
+                <arc:ArcGlyph Grid.Column="0" Data="{x:Static arc:ArcIcons.Activity}" Size="18"
+                              Foreground="{DynamicResource Muted}" Margin="0,0,10,0" />
+                <TextBlock Grid.Column="1" Text="触觉反馈" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <arc:Switch Grid.Column="2" IsChecked="{Binding Haptics, Mode=TwoWay}" VerticalAlignment="Center" />
+              </Grid>
+              <Border Classes="divider" Margin="14,0" />
+              <Grid ColumnDefinitions="Auto,*,Auto" Margin="14,8">
+                <arc:ArcGlyph Grid.Column="0" Data="{x:Static arc:ArcIcons.Activity}" Size="18"
+                              Foreground="{DynamicResource Muted}" Margin="0,0,10,0" />
+                <TextBlock Grid.Column="1" Text="后台连接保活" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <arc:Switch Grid.Column="2" IsChecked="{Binding BackgroundKeepAlive, Mode=TwoWay}" VerticalAlignment="Center" />
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <TextBlock Text="安全" Classes="section" Margin="2,6,0,0" />
+          <Border Classes="group-card" Padding="0">
+            <StackPanel>
+              <Grid ColumnDefinitions="Auto,*,Auto" Margin="14,8">
+                <arc:ArcGlyph Grid.Column="0" Data="{x:Static arc:ArcIcons.Eye}" Size="18"
+                              Foreground="{DynamicResource Muted}" Margin="0,0,10,0" />
+                <TextBlock Grid.Column="1" Text="生物识别锁定" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <arc:Switch Grid.Column="2" IsChecked="{Binding BiometricLock, Mode=TwoWay}" VerticalAlignment="Center" />
+              </Grid>
+              <Border Classes="divider" Margin="14,0" />
+              <Grid ColumnDefinitions="Auto,*,Auto" Margin="14,10">
+                <arc:ArcGlyph Grid.Column="0" Data="{x:Static arc:ArcIcons.ShieldCheck}" Size="18"
+                              Foreground="{DynamicResource Muted}" Margin="0,0,10,0" />
+                <TextBlock Grid.Column="1" Text="主机密钥" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Text="连接时校验" Classes="caption" VerticalAlignment="Center" />
+              </Grid>
+              <Border Classes="divider" Margin="14,0" />
+              <Grid ColumnDefinitions="Auto,*,Auto" Margin="14,10">
+                <arc:ArcGlyph Grid.Column="0" Data="{x:Static arc:ArcIcons.Key}" Size="18"
+                              Foreground="{DynamicResource Muted}" Margin="0,0,10,0" />
+                <TextBlock Grid.Column="1" Text="已保存凭据" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Text="系统安全存储" Classes="caption" VerticalAlignment="Center" />
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <TextBlock Text="关于" Classes="section" Margin="2,6,0,0" />
+          <Border Classes="group-card" Padding="0">
+            <StackPanel>
+              <arc:Button Classes="row" Click="OnCheckUpdatesClick">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                  <arc:ArcGlyph Grid.Column="0" Data="{x:Static arc:ArcIcons.RefreshCw}" Size="18"
+                                Foreground="{DynamicResource Muted}" Margin="0,0,10,0" />
+                  <TextBlock Grid.Column="1" Text="检查更新" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2" Text="{Binding UpdateStatus}" Classes="caption" VerticalAlignment="Center" />
+                  <arc:ArcGlyph Grid.Column="3" Data="{x:Static arc:ArcIcons.ChevronRight}" Size="16"
+                                Foreground="{DynamicResource Subdued}" Margin="6,0,0,0" VerticalAlignment="Center" />
+                </Grid>
+              </arc:Button>
+              <Border Classes="divider" Margin="14,0" />
+              <Grid ColumnDefinitions="Auto,*,Auto" Margin="14,10">
+                <arc:ArcGlyph Grid.Column="0" Data="{x:Static arc:ArcIcons.Info}" Size="18"
+                              Foreground="{DynamicResource Muted}" Margin="0,0,10,0" />
+                <TextBlock Grid.Column="1" Text="关于 NestDeck" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Text="{Binding Version}" Classes="caption" VerticalAlignment="Center" />
+              </Grid>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </arc:ScrollArea>
+    </Grid>
+
+    <Grid RowDefinitions="Auto,*" IsVisible="{Binding IsAppearanceOpen}">
+      <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="8,8,8,6">
+        <arc:Button Grid.Column="0" Classes="icon" HorizontalAlignment="Left"
+                    Click="OnCloseAppearanceClick">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowLeft}" Size="20" />
+        </arc:Button>
+        <TextBlock Grid.Column="1" Text="外观" FontSize="19" FontWeight="Bold"
+                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <Border Grid.Column="2" Width="42" />
+      </Grid>
+
+      <arc:ScrollArea Grid.Row="1" FadeLength="18">
+        <StackPanel Margin="14,4,14,24" Spacing="8">
+          <TextBlock Text="主题" Classes="section" Margin="2,0,0,0" />
+          <Border Classes="card" Padding="14,8">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <arc:ArcGlyph Grid.Column="0" Data="{x:Static arc:ArcIcons.Sun}" Size="18"
+                              Foreground="{DynamicResource Muted}" Margin="0,0,10,0" />
+                <TextBlock Grid.Column="1" Text="跟随系统" FontSize="14" FontWeight="SemiBold"
+                           VerticalAlignment="Center" />
+                <arc:Switch Grid.Column="2" IsChecked="{Binding IsFollowSystem, Mode=TwoWay}"
+                            VerticalAlignment="Center" />
+              </Grid>
+
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                <arc:Button Grid.Column="0" Classes="theme-preview"
+                            Classes.selected="{Binding IsLightTheme}"
+                            Click="OnSelectLightThemeClick">
+                  <StackPanel Spacing="8">
+                    <Border Background="#FFFFFF" BorderBrush="#E9E9E9" BorderThickness="1"
+                            CornerRadius="8" Height="72" Padding="8">
+                      <StackPanel Spacing="5">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                          <Border Width="10" Height="5" CornerRadius="2" Background="#D9D9DE" />
+                          <Border Width="42" Height="5" CornerRadius="2" Background="#0B0B0B" />
+                        </StackPanel>
+                        <Border Height="12" CornerRadius="4" Background="#F4F4F5"
+                                BorderBrush="#E9E9E9" BorderThickness="1" />
+                        <Border Width="38" Height="5" CornerRadius="2" Background="#0562EF"
+                                HorizontalAlignment="Left" />
+                      </StackPanel>
+                    </Border>
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5">
+                        <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Sun}" Size="14"
+                                      Foreground="{DynamicResource Ink}" />
+                        <TextBlock Text="浅色" FontSize="13" FontWeight="SemiBold" />
+                      </StackPanel>
+                      <arc:ArcGlyph Grid.Column="2" Data="{x:Static arc:ArcIcons.CircleCheck}" Size="18"
+                                    Foreground="{DynamicResource Accent}"
+                                    IsVisible="{Binding IsLightTheme}" />
+                    </Grid>
+                  </StackPanel>
+                </arc:Button>
+
+                <arc:Button Grid.Column="1" Classes="theme-preview"
+                            Classes.selected="{Binding IsDarkTheme}"
+                            Click="OnSelectDarkThemeClick">
+                  <StackPanel Spacing="8">
+                    <Border Background="#111111" BorderBrush="#2B2B2B" BorderThickness="1"
+                            CornerRadius="8" Height="72" Padding="8">
+                      <StackPanel Spacing="5">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                          <Border Width="10" Height="5" CornerRadius="2" Background="#3A3A3D" />
+                          <Border Width="42" Height="5" CornerRadius="2" Background="#F2F2F2" />
+                        </StackPanel>
+                        <Border Height="12" CornerRadius="4" Background="#202020"
+                                BorderBrush="#2B2B2B" BorderThickness="1" />
+                        <Border Width="38" Height="5" CornerRadius="2" Background="#6BA3FF"
+                                HorizontalAlignment="Left" />
+                      </StackPanel>
+                    </Border>
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5">
+                        <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Moon}" Size="14"
+                                      Foreground="{DynamicResource Ink}" />
+                        <TextBlock Text="深色" FontSize="13" FontWeight="SemiBold" />
+                      </StackPanel>
+                      <arc:ArcGlyph Grid.Column="2" Data="{x:Static arc:ArcIcons.CircleCheck}" Size="18"
+                                    Foreground="{DynamicResource Accent}"
+                                    IsVisible="{Binding IsDarkTheme}" />
+                    </Grid>
+                  </StackPanel>
+                </arc:Button>
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <TextBlock Text="强调色" Classes="section" Margin="2,6,0,0" />
+          <Border Classes="card" Padding="0">
+            <Grid ColumnDefinitions="Auto,*,Auto" Margin="14,12">
+              <arc:ArcGlyph Grid.Column="0" Data="{x:Static arc:ArcIcons.Sparkles}" Size="18"
+                            Foreground="{DynamicResource Muted}" Margin="0,0,10,0" />
+              <TextBlock Grid.Column="1" Text="品牌强调色" FontSize="14" FontWeight="SemiBold" />
+              <TextBlock Grid.Column="2" Text="{Binding AccentLabel}" Classes="caption" VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+
+          <TextBlock Text="终端" Classes="section" Margin="2,6,0,0" />
+          <Border Classes="group-card" Padding="0">
+            <StackPanel>
+              <Grid ColumnDefinitions="Auto,*,Auto" Margin="14,8">
+                <arc:ArcGlyph Grid.Column="0" Data="{x:Static arc:ArcIcons.FileText}" Size="18"
+                              Foreground="{DynamicResource Muted}" Margin="0,0,10,0" />
+                <TextBlock Grid.Column="1" Text="终端字号" FontSize="14" FontWeight="SemiBold"
+                           VerticalAlignment="Center" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <arc:Button Classes="key" Content="A-" MinWidth="38" Padding="6,0"
+                              Click="OnDecreaseFontClick" />
+                  <TextBlock Text="{Binding FontSizeLabel}" FontSize="13" FontWeight="SemiBold"
+                             Width="30" TextAlignment="Center" VerticalAlignment="Center" />
+                  <arc:Button Classes="key" Content="A+" MinWidth="38" Padding="6,0"
+                              Click="OnIncreaseFontClick" />
+                </StackPanel>
+              </Grid>
+              <Border Classes="divider" Margin="14,0" />
+              <Grid ColumnDefinitions="Auto,*,Auto" Margin="14,8">
+                <arc:ArcGlyph Grid.Column="0" Data="{x:Static arc:ArcIcons.Keyboard}" Size="18"
+                              Foreground="{DynamicResource Muted}" Margin="0,0,10,0" />
+                <TextBlock Grid.Column="1" Text="键盘工具栏" FontSize="14" FontWeight="SemiBold"
+                           VerticalAlignment="Center" />
+                <arc:Switch Grid.Column="2" IsChecked="{Binding ShowKeyboardToolbar, Mode=TwoWay}"
+                            VerticalAlignment="Center" />
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <TextBlock Text="更改会自动保存" Classes="caption" HorizontalAlignment="Center" Margin="0,8,0,0" />
+        </StackPanel>
+      </arc:ScrollArea>
+    </Grid>
+  </Grid>
+</UserControl>

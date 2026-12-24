@@ -1,0 +1,42 @@
+<Solution>
+  <Project Path="src/NestDeck/NestDeck.csproj" />
+  <Folder Name="/Shared/">
+    <Project Path="src/NestDeck.AI/NestDeck.AI.csproj" />
+    <Project Path="src/NestDeck.Core/NestDeck.Core.csproj" />
+    <Project Path="src/NestDeck.Data/NestDeck.Data.csproj" />
+    <Project Path="src/NestDeck.Importers/NestDeck.Importers.csproj" />
+    <Project Path="src/NestDeck.Rdp/NestDeck.Rdp.csproj" />
+    <Project Path="src/NestDeck.Security/NestDeck.Security.csproj" />
+    <Project Path="src/NestDeck.Services/NestDeck.Services.csproj" />
+    <Project Path="src/NestDeck.Sftp/NestDeck.Sftp.csproj" />
+    <Project Path="src/NestDeck.Ssh/NestDeck.Ssh.csproj" />
+    <Project Path="src/NestDeck.Terminal/NestDeck.Terminal.csproj" />
+    <Project Path="src/NestDeck.Transfers/NestDeck.Transfers.csproj" />
+    <Project Path="src/NestDeck.Vnc/NestDeck.Vnc.csproj" />
+  </Folder>
+  <Folder Name="/Protocols/">
+    <Project Path="src/Protocols/NestDeck.Protocols.Rdp/NestDeck.Protocols.Rdp.csproj" />
+    <Project Path="src/Protocols/NestDeck.Protocols.Ssh/NestDeck.Protocols.Ssh.csproj" />
+    <Project Path="src/Protocols/NestDeck.Protocols.Vnc/NestDeck.Protocols.Vnc.csproj" />
+  </Folder>
+  <Folder Name="/Mobile/">
+    <Project Path="src/NestDeck.Android/NestDeck.Android.csproj" />
+    <Project Path="src/NestDeck.iOS/NestDeck.iOS.csproj" />
+    <Project Path="src/NestDeck.Mobile/NestDeck.Mobile.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="tests/NestDeck.AI.Tests/NestDeck.AI.Tests.csproj" />
+    <Project Path="tests/NestDeck.Core.Tests/NestDeck.Core.Tests.csproj" />
+    <Project Path="tests/NestDeck.Data.Tests/NestDeck.Data.Tests.csproj" />
+    <Project Path="tests/NestDeck.Importers.Tests/NestDeck.Importers.Tests.csproj" />
+    <Project Path="tests/NestDeck.IntegrationTests/NestDeck.IntegrationTests.csproj" />
+    <Project Path="tests/NestDeck.Mobile.Tests/NestDeck.Mobile.Tests.csproj" />
+    <Project Path="tests/NestDeck.Rdp.Tests/NestDeck.Rdp.Tests.csproj" />
+    <Project Path="tests/NestDeck.Security.Tests/NestDeck.Security.Tests.csproj" />
+    <Project Path="tests/NestDeck.Services.Tests/NestDeck.Services.Tests.csproj" />
+    <Project Path="tests/NestDeck.Sftp.Tests/NestDeck.Sftp.Tests.csproj" />
+    <Project Path="tests/NestDeck.Ssh.Tests/NestDeck.Ssh.Tests.csproj" />
+    <Project Path="tests/NestDeck.Transfers.Tests/NestDeck.Transfers.Tests.csproj" />
+    <Project Path="tests/NestDeck.UI.Tests/NestDeck.UI.Tests.csproj" />
+  </Folder>
+</Solution>

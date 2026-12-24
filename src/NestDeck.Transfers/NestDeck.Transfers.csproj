@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\NestDeck.Core\NestDeck.Core.csproj" />
+    <ProjectReference Include="..\NestDeck.Data\NestDeck.Data.csproj" />
+  </ItemGroup>
+</Project>

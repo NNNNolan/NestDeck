@@ -1,4 +1,4 @@
-name: Desktop and Mobile Release
+name: NestDeck Desktop and Mobile Release
 
 on:
   push:
@@ -69,7 +69,7 @@ jobs:
         run: ./scripts/write-licenses.ps1
       - name: Export the application icon for desktop packages
         if: runner.os != 'Windows'
-        run: python3 scripts/export-icon.py src/Remote.UI/Assets/Remote.ico artifacts/package-assets/Remote.png
+        run: python3 scripts/export-icon.py src/NestDeck/Assets/NestDeck.ico artifacts/package-assets/NestDeck.png
       - name: Install pinned Inno Setup compiler
         if: runner.os == 'Windows'
         id: inno
@@ -95,26 +95,26 @@ jobs:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           RELEASE_RID: ${{ matrix.rid }}
           ISCC_PATH: ${{ steps.inno.outputs.compiler }}
-        run: ./scripts/package-windows.ps1 -Version $env:RELEASE_VERSION -RuntimeIdentifier $env:RELEASE_RID -BinaryPath "artifacts/release/Remote-$env:RELEASE_RID.exe" -OutputDirectory artifacts/release -IsccPath $env:ISCC_PATH
+        run: ./scripts/package-windows.ps1 -Version $env:RELEASE_VERSION -RuntimeIdentifier $env:RELEASE_RID -BinaryPath "artifacts/release/NestDeck-$env:RELEASE_RID.exe" -OutputDirectory artifacts/release -IsccPath $env:ISCC_PATH
       - name: Build Linux installation and portable packages
         if: runner.os == 'Linux'
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           RELEASE_RID: ${{ matrix.rid }}
-        run: xvfb-run -a bash build/linux-packages/build.sh "$RELEASE_VERSION" "$RELEASE_RID" "artifacts/release/Remote-$RELEASE_RID" artifacts/release
+        run: xvfb-run -a bash build/linux-packages/build.sh "$RELEASE_VERSION" "$RELEASE_RID" "artifacts/release/NestDeck-$RELEASE_RID" artifacts/release
       - name: Build macOS application bundle and disk image
         if: runner.os == 'macOS'
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           RELEASE_RID: ${{ matrix.rid }}
-        run: bash scripts/package-macos.sh "$RELEASE_VERSION" "$RELEASE_RID" "artifacts/release/Remote-$RELEASE_RID" artifacts/release
+        run: bash scripts/package-macos.sh "$RELEASE_VERSION" "$RELEASE_RID" "artifacts/release/NestDeck-$RELEASE_RID" artifacts/release
       - uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.rid }}
           path: |
-            artifacts/release/Remote-${{ needs.prepare.outputs.version }}-*
-            artifacts/release/remote-${{ needs.prepare.outputs.version }}-*.rpm
-            artifacts/release/remote_${{ needs.prepare.outputs.version }}_*.deb
+            artifacts/release/NestDeck-${{ needs.prepare.outputs.version }}-*
+            artifacts/release/nestdeck-${{ needs.prepare.outputs.version }}-*.rpm
+            artifacts/release/nestdeck_${{ needs.prepare.outputs.version }}_*.deb
           if-no-files-found: error
 
   mobile:
@@ -133,7 +133,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-      PACKAGE: artifacts/release/Remote-${{ needs.prepare.outputs.version }}-${{ matrix.package }}
+      PACKAGE: artifacts/release/NestDeck-${{ needs.prepare.outputs.version }}-${{ matrix.package }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -151,7 +151,7 @@ jobs:
       - name: Install Android SDK dependencies
         if: matrix.platform == 'android'
         run: |
-          dotnet build src/Remote.Android/Remote.Android.csproj -t:InstallAndroidDependencies -f net11.0-android \
+          dotnet build src/NestDeck.Android/NestDeck.Android.csproj -t:InstallAndroidDependencies -f net11.0-android \
             -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME" -p:AcceptAndroidSdkLicenses=true
       - name: Publish Android APK
         if: matrix.platform == 'android'
@@ -165,7 +165,7 @@ jobs:
           signing=()
           if [[ -n "$ANDROID_KEYSTORE_BASE64$ANDROID_KEY_ALIAS$ANDROID_KEY_PASSWORD$ANDROID_STORE_PASSWORD" ]]; then
             : "${ANDROID_KEYSTORE_BASE64:?}" "${ANDROID_KEY_ALIAS:?}" "${ANDROID_KEY_PASSWORD:?}" "${ANDROID_STORE_PASSWORD:?}"
-            keystore="$RUNNER_TEMP/remote.keystore"
+            keystore="$RUNNER_TEMP/nestdeck.keystore"
             trap 'rm -f "$keystore"' EXIT
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
             signing=(-p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$keystore" -p:AndroidSigningKeyAlias="$ANDROID_KEY_ALIAS"
@@ -173,8 +173,8 @@ jobs:
           else
             echo '::warning::No Android signing key configured. The build uses the runner debug key. Updates across builds require a stable signing key.'
           fi
-          dotnet publish src/Remote.Android/Remote.Android.csproj -c Release -f net11.0-android \
-            -p:AndroidPackageFormats=apk -p:ApplicationDisplayVersion="$RELEASE_VERSION" \
+          dotnet publish src/NestDeck.Android/NestDeck.Android.csproj -c Release -f net11.0-android \
+            -p:AndroidPackageFormats=apk -p:Version="$RELEASE_VERSION" -p:ApplicationDisplayVersion="$RELEASE_VERSION" \
             -p:ApplicationVersion="$GITHUB_RUN_NUMBER" "${signing[@]}" -o artifacts/android
           cp artifacts/android/*-Signed.apk "$PACKAGE"
           unzip -tq "$PACKAGE"
@@ -182,7 +182,7 @@ jobs:
         if: matrix.platform == 'ios'
         shell: bash
         run: |
-          project=src/Remote.iOS/Remote.iOS.csproj
+          project=src/NestDeck.iOS/NestDeck.iOS.csproj
           xcode=$(dotnet msbuild "$project" -nologo -getProperty:RecommendedXcodeVersion)
           developer_dir="/Applications/Xcode_$xcode.app/Contents/Developer"
           if [[ ! -d "$developer_dir" ]]; then
@@ -191,7 +191,7 @@ jobs:
           fi
           sudo xcode-select --switch "$developer_dir"
           xcodebuild -version
-          dotnet publish "$project" -c Release -f net11.0-ios -r ios-arm64 \
+          dotnet publish "$project" -c Release -f net11.0-ios -r ios-arm64 -p:Version="$RELEASE_VERSION" \
             -p:ApplicationDisplayVersion="${RELEASE_VERSION%%-*}" -p:ApplicationVersion="$GITHUB_RUN_NUMBER" \
             -p:EnableCodeSigning=false -p:CodesignRequireProvisioningProfile=false \
             -p:BuildIpa=true -p:IpaPackagePath="$PWD/$PACKAGE"
@@ -236,7 +236,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: release-windows-online
-          path: artifacts/release/Remote-${{ needs.prepare.outputs.version }}-online-setup.exe
+          path: artifacts/release/NestDeck-${{ needs.prepare.outputs.version }}-online-setup.exe
           if-no-files-found: error
 
   release:
@@ -271,12 +271,12 @@ jobs:
           }
           if ($existing -and -not $existing.draft) { throw 'This release has already been published. Further changes require a new tag.' }
           if ($existing) {
-            gh release edit $env:RELEASE_TAG --title "Remote $env:RELEASE_VERSION" --notes-file dist/release-notes.md "--prerelease=$env:RELEASE_PRERELEASE"
+            gh release edit $env:RELEASE_TAG --title "NestDeck $env:RELEASE_VERSION" --notes-file dist/release-notes.md "--prerelease=$env:RELEASE_PRERELEASE"
             if ($LASTEXITCODE -ne 0) { throw 'Could not update the existing draft release.' }
             gh release upload $env:RELEASE_TAG @($assets.FullName) --clobber
             if ($LASTEXITCODE -ne 0) { throw 'Could not upload the complete assets to the draft release.' }
           } else {
-            $arguments = @('release', 'create', $env:RELEASE_TAG, '--verify-tag', '--draft', '--title', "Remote $env:RELEASE_VERSION", '--notes-file', 'dist/release-notes.md')
+            $arguments = @('release', 'create', $env:RELEASE_TAG, '--verify-tag', '--draft', '--title', "NestDeck $env:RELEASE_VERSION", '--notes-file', 'dist/release-notes.md')
             if ($env:RELEASE_PRERELEASE -eq 'true') { $arguments += '--prerelease' }
             $arguments += $assets.FullName
             gh @arguments

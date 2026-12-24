@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\NestDeck.Core\NestDeck.Core.csproj" />
+    <ProjectReference Include="..\NestDeck.Security\NestDeck.Security.csproj" />
+    <ProjectReference Include="..\Protocols\NestDeck.Protocols.Ssh\NestDeck.Protocols.Ssh.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="Assets/OhMyPosh/LICENSE.txt"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Assets/OhMyPosh/*.omp.json"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="Never" />
+    <EmbeddedResource Include="Assets/OhMyPosh/*.omp.json"
+                      LogicalName="NestDeck.Ssh.Assets.OhMyPosh.%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: bash build/linux-packages/build.sh <version> <linux RID> <AOT binary> <output directory>
-# Requires artifacts/package-assets/Remote.png and <output directory>/LICENSES.txt.
+# Requires artifacts/package-assets/NestDeck.png and <output directory>/LICENSES.txt.
 set -euo pipefail
 
 if [[ $# -ne 4 ]]; then
@@ -47,64 +47,68 @@ fi
 mkdir -p -- "$4"
 output=$(realpath -- "$4")
 licenses="$output/LICENSES.txt"
-icon="$repo_root/artifacts/package-assets/Remote.png"
+icon="$repo_root/artifacts/package-assets/NestDeck.png"
 if [[ ! -s $licenses || ! -s $icon ]]; then
-  echo 'Generate LICENSES.txt and artifacts/package-assets/Remote.png before packaging.' >&2
+  echo 'Generate LICENSES.txt and artifacts/package-assets/NestDeck.png before packaging.' >&2
   exit 1
 fi
 if [[ $(file --brief --mime-type -- "$icon") != image/png ]]; then
   echo "The shared application icon is not a PNG: $icon" >&2
   exit 1
 fi
-desktop-file-validate "$script_dir/remote.desktop"
+desktop-file-validate "$script_dir/nestdeck.desktop"
 
 work=$(mktemp -d "$repo_root/artifacts/linux-package-$rid.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
-program="Remote-$rid"
+# Keep the package identity so dpkg and rpm recognize upgrades of existing installations.
+package=remote
+program="NestDeck-$rid"
 root="$work/root"
-install -Dm755 -- "$binary" "$root/opt/remote/$program"
+install -Dm755 -- "$binary" "$root/opt/nestdeck/$program"
 mkdir -p "$root/usr/bin"
-ln -s "/opt/remote/$program" "$root/usr/bin/remote"
-install -Dm644 -- "$script_dir/remote.desktop" "$root/usr/share/applications/remote.desktop"
-install -Dm644 -- "$icon" "$root/usr/share/icons/hicolor/256x256/apps/remote.png"
-install -Dm644 -- "$licenses" "$root/usr/share/doc/remote/LICENSES.txt"
+ln -s "/opt/nestdeck/$program" "$root/usr/bin/nestdeck"
+ln -s nestdeck "$root/usr/bin/remote"
+install -Dm644 -- "$script_dir/nestdeck.desktop" "$root/usr/share/applications/nestdeck.desktop"
+install -Dm644 -- "$icon" "$root/usr/share/icons/hicolor/256x256/apps/nestdeck.png"
+install -Dm644 -- "$licenses" "$root/usr/share/doc/$package/LICENSES.txt"
 
 # Package managers reserve '-' as a version/revision separator; '~' sorts before a stable release.
 package_version=${version//-/\~}
-deb="$output/remote_${version}_${deb_arch}.deb"
-rpm="$output/remote-$version-1.$arch.rpm"
-archive="$output/Remote-$version-$rid.tar.gz"
-appimage="$output/Remote-$version-$arch.AppImage"
+deb="$output/nestdeck_${version}_${deb_arch}.deb"
+rpm="$output/nestdeck-$version-1.$arch.rpm"
+portable_name="NestDeck-$version-$rid"
+archive="$output/$portable_name.tar.gz"
+appimage="$output/NestDeck-$version-$arch.AppImage"
 
 cp -a -- "$root" "$work/deb"
 mkdir "$work/deb/DEBIAN"
 cat > "$work/deb/DEBIAN/control" <<CONTROL
-Package: remote
+Package: $package
 Version: $package_version
 Architecture: $deb_arch
-Maintainer: Remote contributors <maintainers@remote.invalid>
+Maintainer: NestDeck contributors <maintainers@remote.invalid>
 Section: net
 Priority: optional
 Depends: libc6, libgcc-s1, libstdc++6, zlib1g, libfontconfig1, libx11-6, libice6, libsm6, libsecret-tools, libicu76 | libicu74 | libicu72 | libicu70, libssl3t64 | libssl3
 Description: Native AOT SSH SFTP and RDP client
- Remote runs without a system-wide .NET installation.
+ NestDeck runs without a system-wide .NET installation.
 CONTROL
 dpkg-deb --root-owner-group --build "$work/deb" "$deb"
 
-cat > "$work/remote.spec" <<SPEC
+cat > "$work/nestdeck.spec" <<SPEC
 %global debug_package %{nil}
 %global __os_install_post %{nil}
 %global _build_id_links none
-Name: remote
+Name: $package
 Version: $package_version
 Release: 1
 Summary: Native AOT SSH SFTP and RDP client
-License: LicenseRef-Remote
+License: LicenseRef-NestDeck
 BuildArch: $arch
 Requires: libX11.so.6()(64bit), libICE.so.6()(64bit), libSM.so.6()(64bit), libfontconfig.so.1()(64bit), libz.so.1()(64bit), libstdc++.so.6()(64bit), libicu, openssl-libs, /usr/bin/secret-tool
 
 %description
-Remote runs without a system-wide .NET installation. The desktop requires
+NestDeck runs without a system-wide .NET installation. The desktop requires
 X11, Fontconfig, ICU and OpenSSL. Saving credentials requires secret-tool.
 Distributed license notices are included in LICENSES.txt.
 
@@ -114,45 +118,45 @@ cp -a "$root/." "%{buildroot}/"
 
 %files
 %defattr(-,root,root,-)
-/opt/remote
+/opt/nestdeck
+/usr/bin/nestdeck
 /usr/bin/remote
-/usr/share/applications/remote.desktop
-/usr/share/icons/hicolor/256x256/apps/remote.png
-%license /usr/share/doc/remote/LICENSES.txt
+/usr/share/applications/nestdeck.desktop
+/usr/share/icons/hicolor/256x256/apps/nestdeck.png
+%license /usr/share/doc/$package/LICENSES.txt
 SPEC
-rpmbuild -bb --target "$arch" --define "_topdir $work/rpm" "$work/remote.spec"
-built_rpm="$work/rpm/RPMS/$arch/remote-$package_version-1.$arch.rpm"
+rpmbuild -bb --target "$arch" --define "_topdir $work/rpm" "$work/nestdeck.spec"
+built_rpm="$work/rpm/RPMS/$arch/$package-$package_version-1.$arch.rpm"
 if [[ ! -s $built_rpm ]]; then
   echo "rpmbuild did not produce the expected package: $built_rpm" >&2
   exit 1
 fi
 cp -- "$built_rpm" "$rpm"
 
-portable_name="Remote-$version-$rid"
 portable="$work/portable/$portable_name"
 mkdir -p "$portable"
 install -m755 -- "$binary" "$portable/$program"
-ln -s "$program" "$portable/remote"
-install -m644 -- "$script_dir/remote.desktop" "$portable/remote.desktop"
-install -m644 -- "$icon" "$portable/remote.png"
+ln -s "$program" "$portable/nestdeck"
+install -m644 -- "$script_dir/nestdeck.desktop" "$portable/nestdeck.desktop"
+install -m644 -- "$icon" "$portable/nestdeck.png"
 install -m644 -- "$licenses" "$portable/LICENSES.txt"
 tar -czf "$archive" -C "$work/portable" "$portable_name"
 
 appdir="$work/AppDir"
-mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" "$appdir/usr/share/doc/remote"
+mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" "$appdir/usr/share/doc/nestdeck"
 install -m755 -- "$binary" "$appdir/usr/bin/$program"
-ln -s "$program" "$appdir/usr/bin/remote"
-install -m644 -- "$script_dir/remote.desktop" "$appdir/remote.desktop"
-cp -- "$appdir/remote.desktop" "$appdir/usr/share/applications/remote.desktop"
-install -m644 -- "$icon" "$appdir/remote.png"
-ln -s remote.png "$appdir/.DirIcon"
-install -m644 -- "$licenses" "$appdir/usr/share/doc/remote/LICENSES.txt"
+ln -s "$program" "$appdir/usr/bin/nestdeck"
+install -m644 -- "$script_dir/nestdeck.desktop" "$appdir/nestdeck.desktop"
+cp -- "$appdir/nestdeck.desktop" "$appdir/usr/share/applications/nestdeck.desktop"
+install -m644 -- "$icon" "$appdir/nestdeck.png"
+ln -s nestdeck.png "$appdir/.DirIcon"
+install -m644 -- "$licenses" "$appdir/usr/share/doc/nestdeck/LICENSES.txt"
 cat > "$appdir/AppRun" <<'APP_RUN'
 #!/bin/sh
 set -eu
 app_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 export PATH="$app_dir/usr/bin:$PATH"
-exec "$app_dir/usr/bin/remote" "$@"
+exec "$app_dir/usr/bin/nestdeck" "$@"
 APP_RUN
 chmod 755 "$appdir/AppRun"
 
@@ -194,14 +198,14 @@ smoke() {
 
 mkdir -p "$work/verify/deb" "$work/verify/rpm" "$work/verify/tar" "$work/verify/appimage"
 dpkg-deb --extract "$deb" "$work/verify/deb"
-verify_binary "$work/verify/deb/opt/remote/$program"
-smoke "$work/verify/deb/opt/remote/$program" deb
+verify_binary "$work/verify/deb/opt/nestdeck/$program"
+smoke "$work/verify/deb/opt/nestdeck/$program" deb
 rpm2cpio "$rpm" | (cd "$work/verify/rpm" && cpio --extract --make-directories --quiet --no-absolute-filenames)
-verify_binary "$work/verify/rpm/opt/remote/$program"
-smoke "$work/verify/rpm/opt/remote/$program" rpm
+verify_binary "$work/verify/rpm/opt/nestdeck/$program"
+smoke "$work/verify/rpm/opt/nestdeck/$program" rpm
 tar -xzf "$archive" -C "$work/verify/tar"
 verify_binary "$work/verify/tar/$portable_name/$program"
-smoke "$work/verify/tar/$portable_name/remote" tar
+smoke "$work/verify/tar/$portable_name/nestdeck" tar
 (cd "$work/verify/appimage" && env -u APPIMAGE_EXTRACT_AND_RUN "$appimage" --appimage-extract >/dev/null)
 verify_binary "$work/verify/appimage/squashfs-root/usr/bin/$program"
 echo 'Smoke testing the AppImage package entry'

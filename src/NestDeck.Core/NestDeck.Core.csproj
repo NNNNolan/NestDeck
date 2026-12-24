@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="NestDeck.Importers" />
+    <InternalsVisibleTo Include="NestDeck.Services" />
+  </ItemGroup>
+</Project>

@@ -66,8 +66,8 @@ if ($PSCmdlet.ParameterSetName -eq 'Offline') {
         $stream.Dispose()
     }
 
-    $binaryName = "Remote-$RuntimeIdentifier.exe"
-    $assetName = "Remote-$Version-$RuntimeIdentifier"
+    $binaryName = "NestDeck-$RuntimeIdentifier.exe"
+    $assetName = "NestDeck-$Version-$RuntimeIdentifier"
     $zipPath = Join-Path $OutputDirectory "$assetName.zip"
     $zipStream = [IO.File]::Open($zipPath, [IO.FileMode]::Create, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
     try {
@@ -91,14 +91,14 @@ if ($PSCmdlet.ParameterSetName -eq 'Offline') {
     $PackageDirectory = (Resolve-Path -LiteralPath $PackageDirectory).Path
     $compilerArguments += @('/DOnlineInstaller', "/DGitHubRepo=$GitHubRepo")
     foreach ($rid in 'win-x64', 'win-arm64') {
-        $zipName = "Remote-$Version-$rid.zip"
+        $zipName = "NestDeck-$Version-$rid.zip"
         $zipPath = Join-Path $PackageDirectory $zipName
         if (-not (Test-Path -LiteralPath $zipPath -PathType Leaf)) { throw "Missing same-version portable package $zipPath" }
         $zip = [IO.Compression.ZipFile]::OpenRead($zipPath)
         try {
-            $expectedEntries = @("Remote-$rid.exe", 'LICENSES.txt')
+            $expectedEntries = @("NestDeck-$rid.exe", 'LICENSES.txt')
             if ($zip.Entries.Count -ne 2 -or @($zip.Entries | Where-Object FullName -NotIn $expectedEntries).Count -ne 0) {
-                throw "Portable package $zipName must contain only Remote-$rid.exe and LICENSES.txt."
+                throw "Portable package $zipName must contain only NestDeck-$rid.exe and LICENSES.txt."
             }
             foreach ($entryName in $expectedEntries) {
                 if ($null -eq $zip.GetEntry($entryName)) { throw "Portable package $zipName is missing $entryName." }
@@ -111,10 +111,10 @@ if ($PSCmdlet.ParameterSetName -eq 'Offline') {
         $size = (Get-Item -LiteralPath $zipPath).Length
         $compilerArguments += @("/D$($architecture)Hash=$hash", "/D$($architecture)Size=$size")
     }
-    $installerName = "Remote-$Version-online-setup"
+    $installerName = "NestDeck-$Version-online-setup"
 }
 
-$compilerArguments += @("/F$installerName", (Join-Path $PSScriptRoot '../build/windows/Remote.iss'))
+$compilerArguments += @("/F$installerName", (Join-Path $PSScriptRoot '../build/windows/NestDeck.iss'))
 & $IsccPath @compilerArguments
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed for $installerName." }
 $installerPath = Join-Path $OutputDirectory "$installerName.exe"

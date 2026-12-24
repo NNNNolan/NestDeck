@@ -1,0 +1,58 @@
+<linker>
+  <!-- Code-created reflection bindings are not covered by compiled XAML bindings. -->
+  <assembly fullname="NestDeck">
+    <type fullname="NestDeck.Resources.LocalizedText">
+      <property name="Value" />
+    </type>
+    <type fullname="NestDeck.ViewModels.Ai.AiConversationSummaryViewModel">
+      <property name="IsCurrent" />
+      <property name="CurrentLabel" />
+      <property name="Title" />
+      <property name="ArchivedLabel" />
+      <property name="IsReadOnly" />
+      <property name="LastActivityLocalText" />
+      <property name="DeleteLabel" />
+    </type>
+    <type fullname="NestDeck.Models.Sessions.DockerContainerRow">
+      <property name="StateText" />
+    </type>
+    <type fullname="NestDeck.ViewModels.Sftp.SftpPaneViewModel">
+      <property name="SelectedItems" />
+    </type>
+    <type fullname="NestDeck.ViewModels.Sftp.SftpBrowserViewModel">
+      <property name="Notice" />
+      <property name="HasNotice" />
+    </type>
+    <type fullname="NestDeck.ViewModels.Sessions.SshConnectionInteractionViewModel">
+      <property name="HasOpenDialog" />
+    </type>
+    <type fullname="NestDeck.ViewModels.Sftp.PermissionEditorViewModel">
+      <property name="IsInputEnabled" />
+      <property name="OwnerRead" />
+      <property name="OwnerWrite" />
+      <property name="OwnerExecute" />
+      <property name="OwnerSetUid" />
+      <property name="GroupRead" />
+      <property name="GroupWrite" />
+      <property name="GroupExecute" />
+      <property name="GroupSetGid" />
+      <property name="OtherRead" />
+      <property name="OtherWrite" />
+      <property name="OtherExecute" />
+      <property name="OtherStickyBit" />
+      <property name="OctalText" />
+      <property name="IsOctalReadOnly" />
+      <property name="ErrorMessage" />
+      <property name="HasError" />
+    </type>
+  </assembly>
+  <assembly fullname="TKCode.Arc">
+    <type fullname="TKCode.Arc.TableRow">
+      <property name="Item" />
+    </type>
+    <type fullname="TKCode.Arc.TreeViewItem">
+      <property name="Header" />
+      <property name="Value" />
+    </type>
+  </assembly>
+</linker>

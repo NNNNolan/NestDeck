@@ -1,0 +1,504 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:vm="using:NestDeck.Mobile.ViewModels"
+             x:Class="NestDeck.Mobile.Views.HostsView"
+             x:DataType="vm:HostsViewModel"
+             Background="{DynamicResource Canvas}">
+  <Grid>
+    <Grid RowDefinitions="Auto,Auto,Auto,*">
+      <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto" Margin="14,12,14,8">
+        <Border Grid.Column="0" Width="42" Height="42" CornerRadius="12"
+                Background="{DynamicResource Ink}" Margin="0,0,10,0">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Terminal}" Size="19"
+                        Foreground="{DynamicResource Surface}"
+                        HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="主机" Classes="page-title" />
+            <TextBlock Text="{Binding HostCountText}" Classes="caption"
+                       VerticalAlignment="Bottom" Margin="0,0,0,4" />
+          </StackPanel>
+        </StackPanel>
+        <arc:Button Grid.Column="2" Classes="secondary"
+                    Margin="0,0,8,0"
+                    Padding="11,0"
+                    Click="OnQuickConnectClick">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Zap}" Size="15" />
+            <TextBlock Text="快速连接" FontSize="13" FontWeight="SemiBold" />
+          </StackPanel>
+        </arc:Button>
+        <arc:Button Grid.Column="3" Classes="primary"
+                    Width="44" Height="44" MinHeight="44" Padding="0"
+                    HorizontalContentAlignment="Center"
+                    Click="OnAddHostClick">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Plus}" Size="20"
+                        Foreground="{DynamicResource Surface}" />
+        </arc:Button>
+      </Grid>
+
+      <Border Grid.Row="1" Margin="14,0,14,10">
+        <arc:SearchField Text="{Binding SearchText, Mode=TwoWay}"
+                         Placeholder="搜索主机或 user@host"
+                         IsLabelVisible="False"
+                         ClearText="清除搜索" />
+      </Border>
+
+      <arc:ScrollArea Grid.Row="2"
+                      Orientation="Horizontal"
+                      FadeLength="16"
+                      Margin="0,0,0,10">
+        <ItemsControl ItemsSource="{Binding Groups}" Margin="14,0">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Orientation="Horizontal" Spacing="8" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:HostGroupItem">
+              <arc:Button Classes="chip"
+                          Classes.active="{Binding IsSelected}"
+                          Click="OnGroupClick">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <TextBlock Text="{Binding Label}" FontSize="13" FontWeight="SemiBold" />
+                  <TextBlock Text="{Binding Count}" FontSize="12" Foreground="{DynamicResource Subdued}" />
+                </StackPanel>
+              </arc:Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </arc:ScrollArea>
+
+      <arc:ScrollArea Grid.Row="3" FadeLength="18">
+        <StackPanel Margin="14,0,14,16" Spacing="8">
+          <Border Classes="error" IsVisible="{Binding HasError}">
+            <TextBlock Text="{Binding ErrorText}" Classes="body danger" />
+          </Border>
+
+          <StackPanel IsVisible="{Binding HasPinnedHosts}" Spacing="8" Margin="0,0,0,4">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Pin}" Size="13"
+                            Foreground="{DynamicResource Subdued}" VerticalAlignment="Center" />
+              <TextBlock Text="置顶" Classes="section" />
+            </StackPanel>
+            <ItemsControl ItemsSource="{Binding PinnedHosts}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Spacing="8" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:HostCardItem">
+                  <Border Classes="card" Padding="12">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <Border Grid.Column="0" Classes="tile" Classes.accent="{Binding IsRdp}">
+                        <Panel>
+                          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Terminal}" Size="18"
+                                        IsVisible="{Binding IsSsh}"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
+                          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Monitor}" Size="18"
+                                        IsVisible="{Binding IsRdp}"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Panel>
+                      </Border>
+
+                      <StackPanel Grid.Column="1" Margin="10,0,8,0" Spacing="3"
+                                  Background="Transparent"
+                                  PointerPressed="OnHostCardPressed">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <TextBlock Text="{Binding Name}" Classes="item-title"
+                                     MaxWidth="170" TextTrimming="CharacterEllipsis"
+                                     TextWrapping="NoWrap" />
+                          <Border Classes="tag" Padding="6,2" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding ProtocolLabel}" FontSize="10.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Muted}" />
+                          </Border>
+                          <Border Width="7" Height="7" CornerRadius="4"
+                                  Background="{DynamicResource Success}"
+                                  IsVisible="{Binding IsActive}" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding Endpoint}" Classes="mono caption"
+                                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                        <ItemsControl ItemsSource="{Binding Tags}" IsVisible="{Binding HasTags}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <WrapPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                              <Border Classes="tag" Margin="0,2,6,0" Padding="7,2">
+                                <TextBlock Text="{Binding .}" FontSize="11" Foreground="{DynamicResource Muted}" />
+                              </Border>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+
+                      <arc:Button Grid.Column="2" Classes="secondary"
+                                  Content="{Binding ActionLabel}"
+                                  VerticalAlignment="Center"
+                                  Padding="13,0"
+                                  MinWidth="58"
+                                  Click="OnHostConnectClick" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <StackPanel IsVisible="{Binding HasOtherHosts}" Spacing="8">
+            <TextBlock Text="其他主机" Classes="section" />
+            <ItemsControl ItemsSource="{Binding OtherHosts}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Spacing="8" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:HostCardItem">
+                  <Border Classes="card" Padding="12">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <Border Grid.Column="0" Classes="tile">
+                        <Panel>
+                          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Terminal}" Size="18"
+                                        IsVisible="{Binding IsSsh}"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
+                          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Monitor}" Size="18"
+                                        IsVisible="{Binding IsRdp}"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Panel>
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="10,0,8,0" Spacing="3"
+                                  Background="Transparent"
+                                  PointerPressed="OnHostCardPressed">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <TextBlock Text="{Binding Name}" Classes="item-title"
+                                     MaxWidth="170" TextTrimming="CharacterEllipsis"
+                                     TextWrapping="NoWrap" />
+                          <Border Classes="tag" Padding="6,2" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding ProtocolLabel}" FontSize="10.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Muted}" />
+                          </Border>
+                        </StackPanel>
+                        <TextBlock Text="{Binding Endpoint}" Classes="mono caption"
+                                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                        <ItemsControl ItemsSource="{Binding Tags}" IsVisible="{Binding HasTags}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <WrapPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                              <Border Classes="tag" Margin="0,2,6,0" Padding="7,2">
+                                <TextBlock Text="{Binding .}" FontSize="11" Foreground="{DynamicResource Muted}" />
+                              </Border>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                      <arc:Button Grid.Column="2" Classes="secondary"
+                                  Content="{Binding ActionLabel}"
+                                  VerticalAlignment="Center"
+                                  Padding="13,0"
+                                  MinWidth="58"
+                                  Click="OnHostConnectClick" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <StackPanel IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" Spacing="8" Margin="0,44,0,0">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Server}" Size="34"
+                          Foreground="{DynamicResource Subdued}" HorizontalAlignment="Center" />
+            <TextBlock Text="还没有主机" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            <TextBlock Text="新建主机后可快速发起 SSH 或 RDP 连接" Classes="caption"
+                       HorizontalAlignment="Center" TextAlignment="Center" />
+          </StackPanel>
+        </StackPanel>
+      </arc:ScrollArea>
+    </Grid>
+
+    <Grid IsVisible="{Binding IsDetailOpen}">
+      <Border Background="{DynamicResource Scrim}" PointerPressed="OnDetailScrimPressed" />
+      <Border Classes="sheet" VerticalAlignment="Bottom" MaxHeight="780">
+        <StackPanel Spacing="12">
+          <Border Classes="grabber" />
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <Border Grid.Column="0" Classes="tile" Width="48" Height="48">
+              <Panel>
+                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Terminal}" Size="20"
+                              IsVisible="{Binding DetailIsSsh}"
+                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Monitor}" Size="20"
+                              IsVisible="{Binding DetailIsRdp}"
+                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Panel>
+            </Border>
+            <StackPanel Grid.Column="1" Margin="10,0,8,0">
+              <TextBlock Text="{Binding DetailName}" Classes="sheet-title" />
+              <TextBlock Text="{Binding DetailEndpoint}" Classes="mono caption" />
+            </StackPanel>
+            <arc:Button Grid.Column="2" Classes="icon" HorizontalAlignment="Right"
+                        Click="OnDetailCloseClick">
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.X}" Size="20" />
+            </arc:Button>
+          </Grid>
+
+          <arc:ScrollArea MaxHeight="540" FadeLength="14">
+            <StackPanel Spacing="10">
+              <arc:Button Classes="primary" HorizontalAlignment="Stretch"
+                          IsVisible="{Binding DetailIsSsh}"
+                          Click="OnDetailTerminalClick">
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                  <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Terminal}" Size="18" />
+                  <TextBlock Text="打开终端" FontSize="14" FontWeight="SemiBold" />
+                </StackPanel>
+              </arc:Button>
+              <arc:Button Classes="primary" HorizontalAlignment="Stretch"
+                          IsVisible="{Binding DetailIsRdp}"
+                          Click="OnDetailRdpClick">
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                  <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Monitor}" Size="18" />
+                  <TextBlock Text="连接远程桌面" FontSize="14" FontWeight="SemiBold" />
+                </StackPanel>
+              </arc:Button>
+
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                <arc:Button Grid.Column="0" Classes="secondary" HorizontalAlignment="Stretch"
+                            IsVisible="{Binding DetailIsSsh}" Click="OnDetailFilesClick">
+                  <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                    <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Folder}" Size="17" />
+                    <TextBlock Text="文件" FontSize="13" FontWeight="SemiBold" />
+                  </StackPanel>
+                </arc:Button>
+                <arc:Button Grid.Column="1" Classes="secondary" HorizontalAlignment="Stretch"
+                            Click="OnDetailEditClick">
+                  <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                    <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Pencil}" Size="17" />
+                    <TextBlock Text="编辑" FontSize="13" FontWeight="SemiBold" />
+                  </StackPanel>
+                </arc:Button>
+              </Grid>
+
+              <Border Classes="group-card" Padding="0">
+                <StackPanel>
+                  <Grid ColumnDefinitions="80,*" Margin="12,9">
+                    <TextBlock Text="地址" Classes="caption" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding DetailAddress}" Classes="mono body"
+                               TextAlignment="Right" />
+                  </Grid>
+                  <Border Classes="divider" Margin="12,0" />
+                  <Grid ColumnDefinitions="80,*" Margin="12,9">
+                    <TextBlock Text="端口" Classes="caption" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding DetailPort}" Classes="mono body" TextAlignment="Right" />
+                  </Grid>
+                  <Border Classes="divider" Margin="12,0" />
+                  <Grid ColumnDefinitions="80,*" Margin="12,9">
+                    <TextBlock Text="用户" Classes="caption" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding DetailUsername}" Classes="mono body" TextAlignment="Right" />
+                  </Grid>
+                  <Border Classes="divider" Margin="12,0" />
+                  <Grid ColumnDefinitions="80,*" Margin="12,9" IsVisible="{Binding HasDetailDomain}">
+                    <TextBlock Text="域" Classes="caption" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding DetailDomain}" Classes="mono body" TextAlignment="Right" />
+                  </Grid>
+                  <Border Classes="divider" Margin="12,0" IsVisible="{Binding HasDetailDomain}" />
+                  <Grid ColumnDefinitions="80,*" Margin="12,9">
+                    <TextBlock Text="认证" Classes="caption" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding DetailAuth}" Classes="body" TextAlignment="Right" />
+                  </Grid>
+                  <Border Classes="divider" Margin="12,0" />
+                  <Grid ColumnDefinitions="80,*" Margin="12,9">
+                    <TextBlock Text="分组" Classes="caption" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding DetailGroup}" Classes="body" TextAlignment="Right" />
+                  </Grid>
+                  <Border Classes="divider" Margin="12,0" />
+                  <Grid ColumnDefinitions="80,*" Margin="12,9">
+                    <TextBlock Text="标签" Classes="caption" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding DetailTags}" Classes="body" TextAlignment="Right" />
+                  </Grid>
+                </StackPanel>
+              </Border>
+
+              <arc:Button Classes="text" HorizontalAlignment="Left"
+                          Foreground="{DynamicResource Danger}"
+                          Click="OnDetailDeleteClick">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Trash2}" Size="15"
+                                Foreground="{DynamicResource Danger}" />
+                  <TextBlock Text="删除主机" Foreground="{DynamicResource Danger}"
+                             FontSize="13" FontWeight="SemiBold" />
+                </StackPanel>
+              </arc:Button>
+            </StackPanel>
+          </arc:ScrollArea>
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <Grid IsVisible="{Binding IsEditorOpen}">
+      <Border Background="{DynamicResource Scrim}" PointerPressed="OnEditorScrimPressed" />
+      <Border Classes="sheet" VerticalAlignment="Stretch" Margin="0,48,0,0"
+              CornerRadius="20,20,0,0">
+        <Grid RowDefinitions="Auto,Auto,*,Auto">
+          <Border Grid.Row="0" Classes="grabber" />
+          <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="0,8,0,8">
+            <arc:Button Grid.Column="0" Classes="icon" HorizontalAlignment="Left"
+                        Click="OnEditorCloseClick">
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.X}" Size="20" />
+            </arc:Button>
+            <TextBlock Grid.Column="1" Text="{Binding EditorTitle}" Classes="sheet-title"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Border Grid.Column="2" Width="42" />
+          </Grid>
+          <arc:ScrollArea Grid.Row="2" FadeLength="18">
+            <StackPanel Margin="4,0,4,16" Spacing="9">
+              <TextBlock Text="协议" Classes="label" />
+              <arc:SegmentedControl SelectedIndex="{Binding EditorProtocolIndex, Mode=TwoWay}">
+                <arc:SegmentedItem Content="SSH" />
+                <arc:SegmentedItem Content="RDP" />
+              </arc:SegmentedControl>
+
+              <TextBlock Text="名称" Classes="label" />
+              <arc:Input Text="{Binding EditorName, Mode=TwoWay}" IsLabelVisible="False" />
+
+              <TextBlock Text="地址" Classes="label" />
+              <arc:Input Text="{Binding EditorAddress, Mode=TwoWay}" IsLabelVisible="False" />
+
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                <StackPanel Grid.Column="0" Spacing="6">
+                  <TextBlock Text="端口" Classes="label" />
+                  <arc:Input Text="{Binding EditorPort, Mode=TwoWay}" IsLabelVisible="False" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="6">
+                  <TextBlock Text="用户名" Classes="label" />
+                  <arc:Input Text="{Binding EditorUsername, Mode=TwoWay}" IsLabelVisible="False" />
+                </StackPanel>
+              </Grid>
+
+              <StackPanel Spacing="6" IsVisible="{Binding EditorIsSsh}">
+                <TextBlock Text="认证方式" Classes="label" />
+                <arc:SegmentedControl SelectedIndex="{Binding EditorAuthIndex, Mode=TwoWay}">
+                  <arc:SegmentedItem Content="密码" />
+                  <arc:SegmentedItem Content="私钥" />
+                </arc:SegmentedControl>
+              </StackPanel>
+
+              <StackPanel Spacing="6" IsVisible="{Binding EditorUsesPrivateKey}">
+                <TextBlock Text="私钥文件" Classes="label" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <arc:Input Grid.Column="0" Text="{Binding EditorPrivateKeyPath, Mode=TwoWay}"
+                             IsLabelVisible="False" Placeholder="选择私钥文件" />
+                  <arc:Button Grid.Column="1" Classes="secondary" Content="选择"
+                              Click="OnBrowsePrivateKeyClick" />
+                </Grid>
+              </StackPanel>
+
+              <arc:PasswordField Label="密码"
+                                 Text="{Binding EditorSecret, Mode=TwoWay}"
+                                 IsVisible="{Binding EditorShowsPassword}"
+                                 ShowPasswordText="显示密码"
+                                 HidePasswordText="隐藏密码" />
+
+              <arc:PasswordField Label="私钥口令"
+                                 Text="{Binding EditorSecret, Mode=TwoWay}"
+                                 IsVisible="{Binding EditorUsesPrivateKey}"
+                                 ShowPasswordText="显示口令"
+                                 HidePasswordText="隐藏口令" />
+
+              <StackPanel Spacing="6" IsVisible="{Binding EditorIsRdp}">
+                <TextBlock Text="域" Classes="label" />
+                <arc:Input Text="{Binding EditorDomain, Mode=TwoWay}" IsLabelVisible="False" />
+              </StackPanel>
+
+              <TextBlock Text="分组" Classes="label" />
+              <arc:Input Text="{Binding EditorGroup, Mode=TwoWay}" IsLabelVisible="False" />
+
+              <TextBlock Text="标签" Classes="label" />
+              <arc:Input Text="{Binding EditorTags, Mode=TwoWay}"
+                         IsLabelVisible="False"
+                         Placeholder="多个标签用逗号分隔" />
+
+              <Border Classes="error" IsVisible="{Binding HasEditorError}">
+                <TextBlock Text="{Binding EditorError}" Classes="body danger" />
+              </Border>
+            </StackPanel>
+          </arc:ScrollArea>
+          <Border Grid.Row="3" Padding="0,10,0,0">
+            <arc:Button Classes="primary" Content="保存主机"
+                        HorizontalAlignment="Stretch"
+                        Click="OnSaveEditorClick" />
+          </Border>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <Grid IsVisible="{Binding IsQuickConnectOpen}">
+      <Border Background="{DynamicResource Scrim}" PointerPressed="OnQuickScrimPressed" />
+      <Border Classes="sheet" VerticalAlignment="Bottom">
+        <StackPanel Spacing="10">
+          <Border Classes="grabber" />
+          <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,6,0,2">
+            <arc:Button Grid.Column="0" Classes="icon" HorizontalAlignment="Left"
+                        Click="OnQuickCloseClick">
+              <arc:ArcGlyph Data="{x:Static arc:ArcIcons.X}" Size="20" />
+            </arc:Button>
+            <TextBlock Grid.Column="1" Text="快速连接" Classes="sheet-title"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Border Grid.Column="2" Width="42" />
+          </Grid>
+
+          <TextBlock Text="协议" Classes="label" />
+          <arc:SegmentedControl SelectedIndex="{Binding QuickProtocolIndex, Mode=TwoWay}">
+            <arc:SegmentedItem Content="SSH" />
+            <arc:SegmentedItem Content="RDP" />
+          </arc:SegmentedControl>
+
+          <TextBlock Text="地址" Classes="label" />
+          <arc:Input Text="{Binding QuickAddress, Mode=TwoWay}" IsLabelVisible="False" />
+
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+            <StackPanel Grid.Column="0" Spacing="6">
+              <TextBlock Text="端口" Classes="label" />
+              <arc:Input Text="{Binding QuickPort, Mode=TwoWay}" IsLabelVisible="False" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="6">
+              <TextBlock Text="用户名" Classes="label" />
+              <arc:Input Text="{Binding QuickUsername, Mode=TwoWay}" IsLabelVisible="False" />
+            </StackPanel>
+          </Grid>
+
+          <StackPanel Spacing="6" IsVisible="{Binding QuickIsRdp}">
+            <TextBlock Text="域" Classes="label" />
+            <arc:Input Text="{Binding QuickDomain, Mode=TwoWay}" IsLabelVisible="False" />
+          </StackPanel>
+
+          <arc:PasswordField Label="密码"
+                             Text="{Binding QuickPassword, Mode=TwoWay}"
+                             ShowPasswordText="显示密码"
+                             HidePasswordText="隐藏密码" />
+
+          <Border Classes="error" IsVisible="{Binding HasQuickError}">
+            <TextBlock Text="{Binding QuickError}" Classes="body danger" />
+          </Border>
+
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+            <arc:Button Grid.Column="0" Classes="secondary" Content="保存为主机"
+                        HorizontalAlignment="Stretch"
+                        Click="OnQuickSaveClick" />
+            <arc:Button Grid.Column="1" Classes="primary" Content="连接"
+                        HorizontalAlignment="Stretch"
+                        Click="OnQuickConnectNowClick" />
+          </Grid>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

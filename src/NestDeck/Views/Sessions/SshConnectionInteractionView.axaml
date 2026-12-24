@@ -1,0 +1,111 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:res="using:NestDeck.Resources"
+             xmlns:vm="using:NestDeck.ViewModels.Sessions"
+             x:Class="NestDeck.Views.Sessions.SshConnectionInteractionView"
+             x:DataType="vm:SshConnectionInteractionViewModel">
+  <Grid IsVisible="{Binding HasOpenDialog}">
+    <arc:Dialog x:Name="CredentialDialog"
+                Title="{Binding CredentialTitle}"
+                IsOpen="{Binding IsCredentialDialogOpen, Mode=TwoWay}"
+                CloseButtonName="{res:Loc Key=Cancel}">
+      <StackPanel Spacing="12">
+        <TextBlock Text="{Binding CredentialDescription}"
+                   Foreground="{DynamicResource Muted}"
+                   TextWrapping="Wrap" />
+        <arc:PasswordField Label="{Binding CredentialLabel}"
+                           Text="{Binding CredentialValue, Mode=TwoWay}"
+                           ErrorMessage="{Binding CredentialError}"
+                           ShowPasswordText="{res:Loc Key=ShowCredentialVisibility}"
+                           HidePasswordText="{res:Loc Key=HideCredentialVisibility}" />
+        <StackPanel Orientation="Horizontal"
+                    Spacing="8"
+                    HorizontalAlignment="Right">
+          <arc:Button Variant="Secondary"
+                      Content="{res:Loc Key=Cancel}"
+                      Command="{Binding CancelCredentialCommand}" />
+          <arc:Button Content="{res:Loc Key=Continue}"
+                      Command="{Binding ConfirmCredentialCommand}" />
+        </StackPanel>
+      </StackPanel>
+    </arc:Dialog>
+
+    <arc:Dialog x:Name="HostKeyDialog"
+                Title="{Binding HostKeyTitle}"
+                IsOpen="{Binding IsHostKeyDialogOpen, Mode=TwoWay}"
+                CloseButtonName="{res:Loc Key=RejectHostKey}">
+      <StackPanel Spacing="12">
+        <TextBlock Text="{Binding HostKeyDescription}"
+                   Foreground="{DynamicResource Muted}"
+                   TextWrapping="Wrap" />
+
+        <Border Background="{DynamicResource Panel}"
+                BorderBrush="{DynamicResource Hairline}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="12">
+          <Grid RowDefinitions="Auto,Auto,Auto,Auto"
+                ColumnDefinitions="Auto,*"
+                RowSpacing="8"
+                ColumnSpacing="14">
+            <TextBlock Text="{res:Loc Key=HostKeyEndpoint}"
+                       Foreground="{DynamicResource Muted}" />
+            <TextBlock Grid.Column="1"
+                       Text="{Binding HostKeyEndpoint}"
+                       FontFamily="Cascadia Mono,Consolas,monospace"
+                       Foreground="{DynamicResource Ink}"
+                       TextWrapping="Wrap" />
+
+            <TextBlock Grid.Row="1"
+                       Text="{res:Loc Key=HostKeyAlgorithm}"
+                       Foreground="{DynamicResource Muted}" />
+            <TextBlock Grid.Row="1"
+                       Grid.Column="1"
+                       Text="{Binding HostKeyAlgorithm}"
+                       FontFamily="Cascadia Mono,Consolas,monospace"
+                       Foreground="{DynamicResource Ink}"
+                       TextWrapping="Wrap" />
+
+            <TextBlock Grid.Row="2"
+                       Text="{res:Loc Key=HostKeyFingerprint}"
+                       Foreground="{DynamicResource Muted}" />
+            <TextBlock Grid.Row="2"
+                       Grid.Column="1"
+                       Text="{Binding HostKeyFingerprint}"
+                       FontFamily="Cascadia Mono,Consolas,monospace"
+                       Foreground="{DynamicResource Ink}"
+                       TextWrapping="Wrap" />
+
+            <StackPanel Grid.Row="3"
+                        IsVisible="{Binding HasPreviousHostKey}">
+              <TextBlock Text="{res:Loc Key=PreviousHostKeyFingerprint}"
+                         Foreground="{DynamicResource Muted}" />
+            </StackPanel>
+            <TextBlock Grid.Row="3"
+                       Grid.Column="1"
+                       IsVisible="{Binding HasPreviousHostKey}"
+                       Text="{Binding PreviousHostKeyFingerprint}"
+                       FontFamily="Cascadia Mono,Consolas,monospace"
+                       Foreground="{DynamicResource Amber}"
+                       TextWrapping="Wrap" />
+          </Grid>
+        </Border>
+
+        <StackPanel Orientation="Horizontal"
+                    Spacing="8"
+                    HorizontalAlignment="Right">
+          <arc:Button Variant="Secondary"
+                      Content="{res:Loc Key=RejectHostKey}"
+                      Command="{Binding RejectHostKeyCommand}" />
+          <arc:Button Variant="Secondary"
+                      Content="{res:Loc Key=TrustHostKeyOnce}"
+                      IsVisible="{Binding CanTrustHostKeyOnce}"
+                      Command="{Binding TrustHostKeyOnceCommand}" />
+          <arc:Button Content="{Binding HostKeyActionLabel}"
+                      Command="{Binding ConfirmHostKeyCommand}" />
+        </StackPanel>
+      </StackPanel>
+    </arc:Dialog>
+  </Grid>
+</UserControl>

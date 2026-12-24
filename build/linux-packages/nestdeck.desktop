@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=NestDeck
+Comment=SSH SFTP and RDP client
+Exec=nestdeck
+Icon=nestdeck
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=SSH;SFTP;RDP;

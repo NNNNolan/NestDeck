@@ -31,7 +31,7 @@ if ($parents.Length -gt 1) {
 }
 
 $notes = [System.Collections.Generic.List[string]]::new()
-$notes.Add("# Remote $version")
+$notes.Add("# NestDeck $version")
 $notes.Add('')
 $curatedNotes = "changelogs/release-notes-$version.md"
 if (Test-Path -LiteralPath $curatedNotes) {
@@ -72,16 +72,16 @@ $notes.Add('桌面安装包与便携包均包含 Native AOT 单文件主程序�
 $notes.Add('')
 $notes.Add('| 平台 | 安装包 | 便携包 |')
 $notes.Add('| --- | --- | --- |')
-$notes.Add("| Windows | Remote-$version-online-setup.exe 或分架构的 -setup.exe | Remote-$version-win-{x64,arm64}.zip |")
-$notes.Add("| Linux | remote-$version-1.{x86_64,aarch64}.rpm 或 remote_${version}_{amd64,arm64}.deb | Remote-$version-{x86_64,aarch64}.AppImage 和 Remote-$version-linux-{x64,arm64}.tar.gz |")
-$notes.Add("| macOS | Remote-$version-osx-{x64,arm64}.dmg | Remote-$version-osx-{x64,arm64}.tar.gz |")
-$notes.Add("| Android | Remote-$version-android.apk | — |")
-$notes.Add("| iOS | Remote-$version-ios-arm64-unsigned.ipa | — |")
+$notes.Add("| Windows | NestDeck-$version-online-setup.exe 或 NestDeck-$version-win-{x64,arm64}-setup.exe | NestDeck-$version-win-{x64,arm64}.zip |")
+$notes.Add("| Linux | nestdeck-$version-1.{x86_64,aarch64}.rpm 或 nestdeck_${version}_{amd64,arm64}.deb | NestDeck-$version-{x86_64,aarch64}.AppImage 和 NestDeck-$version-linux-{x64,arm64}.tar.gz |")
+$notes.Add("| macOS | NestDeck-$version-osx-{x64,arm64}.dmg | NestDeck-$version-osx-{x64,arm64}.tar.gz |")
+$notes.Add("| Android | NestDeck-$version-android.apk | — |")
+$notes.Add("| iOS | NestDeck-$version-ios-arm64-unsigned.ipa | — |")
 $notes.Add('')
 $notes.Add('iOS 真机包未签名，安装前需自行签名。')
 $notes.Add('')
-$notes.Add('Windows 在线安装器会选择本机架构，下载同版本便携包并校验 SHA256；离线安装器无需联网。卸载保留用户数据。')
-$notes.Add('Linux AppImage 添加执行权限后运行，tar.gz 解压后进入目录执行 ./remote。macOS 将 Remote.app 拖入 Applications，当前使用 ad hoc 签名，未进行 Apple 公证。')
+$notes.Add('Windows 在线安装器会选择本机架构，下载同版本便携包并校验 SHA256。离线安装器无需联网。卸载保留用户数据。')
+$notes.Add('Linux AppImage 添加执行权限后运行，tar.gz 解压后进入目录执行 ./nestdeck。macOS 将 NestDeck.app 拖入 Applications，当前使用 ad hoc 签名，未进行 Apple 公证。')
 $notes.Add('')
 $notes.Add('SHA256SUMS.txt 包含全部下载文件的校验和。')
 if ($previousTag -and $env:GITHUB_REPOSITORY) {
@@ -96,4 +96,4 @@ if ($env:GITHUB_OUTPUT) {
     Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "version=$version" -Encoding utf8
     Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "prerelease=$($version.Contains('-').ToString().ToLowerInvariant())" -Encoding utf8
 }
-Write-Output "Prepared Remote $version release notes at $notesPath"
+Write-Output "Prepared NestDeck $version release notes at $notesPath"

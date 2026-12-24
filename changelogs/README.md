@@ -4,7 +4,7 @@
 
 推送 `master` 历史中的 `vMAJOR.MINOR.PATCH` 标签会触发发布，例如 `v1.2.3`。预发布标签支持 `v1.2.3-beta.1`。
 
-工作流从标签去掉 `v` 得到应用版本。六个平台的 Native AOT 单文件全部通过编译和 smoke 验证，并生成全部 17 个安装与便携包后，才发布 Release。Release 正文包含实际更新日志、各平台包名和安装说明，附件包含校验和与许可证。
+工作流从标签去掉 `v` 得到应用版本。六个桌面目标的 Native AOT 单文件全部通过编译和 smoke 验证，并生成 17 个桌面安装与便携包、Android APK 和 iOS IPA 共 19 个包后，才发布 NestDeck Release。Release 正文包含实际更新日志、各平台包名和安装说明，附件包含校验和与许可证。
 
 需要人工整理某个版本的更新日志时，在打标签前提交 `changelogs/release-notes-<版本>.md`。正文直接用于该版本的 Release，例如 `release-notes-1.2.3.md`。
 

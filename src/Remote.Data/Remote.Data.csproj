@@ -1,6 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <ProjectReference Include="..\Remote.Core\Remote.Core.csproj" />
-    <PackageReference Include="Microsoft.Data.Sqlite" />
-  </ItemGroup>
-</Project>

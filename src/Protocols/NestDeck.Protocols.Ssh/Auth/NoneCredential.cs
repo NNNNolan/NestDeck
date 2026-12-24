@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: MIT
+// Copyright 2026 VelaShell Labs
+//
+// 规范依据:
+//   RFC 4252 §5.2  none
+//   RFC 4252 §7    publickey
+//   RFC 4252 §8    password
+//   RFC 4256       keyboard-interactive
+//   行为规格:      spec/04-authentication.md §2、§4、§5、§6
+
+using NestDeck.Protocols.Ssh.Protocol;
+
+namespace NestDeck.Protocols.Ssh.Auth;
+
+/// <summary>空认证：用来问出「这台机器接受哪些方法」。</summary>
+/// <remarks>
+/// 它几乎总会失败，但 <c>USERAUTH_FAILURE</c> 里带回服务端愿意接受的方法列表 ——
+/// 那是唯一能问到这份清单的途径（spec/04 §2.1）。
+/// <para>
+/// 〔注意〕它也**可能成功**（服务端配了无认证）。不能假设它一定失败。
+/// </para>
+/// <para>
+/// <c>internal</c>：认证器开头总会自己发一次 <c>none</c>，使用者没有理由把它放进凭据列表 ——
+/// 曾经是公开的，放进去也只会被跳过。
+/// </para>
+/// </remarks>
+internal sealed class NoneCredential : SshCredential
+{
+    /// <inheritdoc />
+    public override string MethodName => SshProtocolNames.AuthNone;
+
+    /// <inheritdoc />
+    public override string Label => "none（探测可用方法）";
+}

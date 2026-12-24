@@ -2,24 +2,23 @@
 
 ## 未发布
 
-记录日期 2026-12-12
-
 ### 发布与打包
 
 - 新增 Native AOT 单文件发布，原生库随可执行文件嵌入，启动时校验并释放到用户缓存，无需安装 .NET。
 - 配置 Windows、Linux、macOS 各 x64 和 ARM64 的原生构建与运行验证。
-- 统一产物命名为 `Remote-<RID>`，例如 `Remote-win-x64.exe`、`Remote-linux-arm64` 和 `Remote-osx-arm64`。
+- 产品更名为 NestDeck，桌面启动项目改为 `src/NestDeck/NestDeck.csproj`，协议库迁入 `src/Protocols`。
+- 桌面主程序统一命名为 `NestDeck-<RID>`，例如 `NestDeck-win-x64.exe`、`NestDeck-linux-arm64` 和 `NestDeck-osx-arm64`。
 - 新增 GitHub Actions 发布流程，仅接受 `master` 历史中的版本标签，去掉标签前缀 `v` 作为应用版本。
 - 所有平台打包与 smoke 验证成功后，发布带更新日志、SHA256 校验和和许可证的 Release。
 - 支持按版本维护人工更新日志；未提供时，从真实 Git 提交生成日志，并正确处理稳定版与预发布标签的顺序。
 - 支持恢复中断的草稿发布，完整上传产物后再公开 Release。
-- 参考 VelaShell 的发布形式，新增 Windows 在线安装器、x64/ARM64 离线安装器和 ZIP 便携包。
+- 新增 Windows 在线安装器、x64/ARM64 离线安装器和 ZIP 便携包。
 - Windows 在线安装器按系统架构下载同版本包并校验 SHA256，离线安装器内置 AOT 主程序；按用户安装，卸载保留用户数据。
-- 新增 Linux x64/ARM64 的 RPM、DEB、AppImage 和 tar.gz，提供应用图标、桌面入口及 `remote` 命令。
-- 新增 macOS Intel/Apple 芯片的 DMG 和 tar.gz，包含 `Remote.app`，使用 ad hoc 签名。
+- 新增 Linux x64/ARM64 的 RPM、DEB、AppImage 和 tar.gz，提供应用图标、桌面入口及 `nestdeck` 命令，保留 `remote` 兼容入口。
+- 新增 macOS Intel/Apple 芯片的 DMG 和 tar.gz，包含 `NestDeck.app`，使用 ad hoc 签名。
 - 修复 macOS 打包时 `lipo -verify_arch` 的参数顺序，避免将 AOT 文件路径误识别为架构名。
-- Release 附件统一采用版本化名称，如 `Remote-1.2.3-win-x64-setup.exe`，包内仍使用 `Remote-win-x64.exe`，不暴露 `Remote.UI` 工程名。
-- 发布前校验完整的 17 个安装与便携包，随每个包携带许可证，并对所有 Release 附件生成 SHA256 校验和。
+- 应用内更新和 Release 使用同一套附件名，如 `NestDeck-1.2.3-win-x64-setup.exe`。从 Remote 首次升级需要手动下载安装。
+- 发布前校验 17 个桌面安装与便携包、Android APK 和 iOS ARM64 IPA，生成许可证文件和 SHA256 校验和。
 
 ### AOT 兼容性修复
 

@@ -1,7 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <ProjectReference Include="..\Remote.Core\Remote.Core.csproj" />
-    <ProjectReference Include="..\Remote.Security\Remote.Security.csproj" />
-    <ProjectReference Include="..\Remote.Ssh\Remote.Ssh.csproj" />
-  </ItemGroup>
-</Project>

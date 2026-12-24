@@ -1,0 +1,27 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             x:Class="NestDeck.App">
+  <Application.Styles>
+    <Style Selector="ToolTip, arc|Tooltip">
+      <Setter Property="Background" Value="{DynamicResource OpaqueFallback}" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="9,5" />
+      <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
+      <Setter Property="FontSize" Value="{DynamicResource UiFontSize12}" />
+    </Style>
+    <Style Selector="arc|Dialog">
+      <Setter Property="BackdropBlur" Value="0" />
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="ScrimBrush" Value="{DynamicResource HostVeil}" />
+    </Style>
+    <Style Selector="arc|Button:primary, arc|Button:primary:pointerover, arc|Button:primary:pressed">
+      <Setter Property="Background" Value="{DynamicResource Ink}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Ink}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentInk}" />
+    </Style>
+  </Application.Styles>
+</Application>
