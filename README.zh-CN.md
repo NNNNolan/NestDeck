@@ -8,6 +8,40 @@ NestDeck 是一款跨平台的 SSH、SFTP、RDP 和 VNC 客户端，集成本地
 
 **首次升级桌面版时，请先退出 Remote，手动下载安装 NestDeck 并启动一次。** 旧版按原文件名查找安装包。NestDeck 会沿用原有的主机库、设置和凭据。Windows 安装到原目录或使用 Linux 系统包时，首次启动会迁移已启用的登录自启项。
 
+## 界面预览
+
+以下桌面端截图使用演示主机、模拟连接和示例文件。
+
+![NestDeck 主机库中的 SSH 和 RDP 主机分组](pages/assets/hosts-dark.png)
+
+<details>
+<summary>SSH 终端与实时监控</summary>
+
+![SSH 终端及主机资源与网络趋势](pages/assets/terminal-dark.png)
+
+</details>
+
+<details>
+<summary>RDP 远程桌面</summary>
+
+![NestDeck 的 RDP 会话显示模拟 Windows 桌面](pages/assets/rdp-dark.png)
+
+</details>
+
+<details>
+<summary>SFTP 文件浏览</summary>
+
+![SSH 终端下方的 SFTP 目录树和文件列表](pages/assets/files-dark.png)
+
+</details>
+
+<details>
+<summary>容器管理</summary>
+
+![容器运行状态、镜像与端口映射](pages/assets/containers-dark.png)
+
+</details>
+
 ## 桌面端
 
 Windows、Linux 和 macOS 版支持 x64 和 ARM64。安装包和便携包均可独立运行。

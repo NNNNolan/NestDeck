@@ -8,6 +8,40 @@ NestDeck is a cross-platform SSH, SFTP, RDP, and VNC client with local terminals
 
 **For your first desktop upgrade, quit Remote, download and install NestDeck manually, then open it once.** The old updater looks for packages under their previous names. NestDeck reuses your hosts, settings, and saved credentials. If Remote was set to launch at login, NestDeck migrates that setting on Linux system packages and on Windows installations in the original directory.
 
+## Screenshots
+
+These desktop screenshots use demo hosts, simulated connections, and sample files.
+
+![NestDeck host library with grouped SSH and RDP hosts](pages/assets/hosts-dark.png)
+
+<details>
+<summary>SSH terminal and live monitoring</summary>
+
+![SSH terminal with resource and network charts](pages/assets/terminal-dark.png)
+
+</details>
+
+<details>
+<summary>RDP remote desktop</summary>
+
+![NestDeck RDP session displaying a simulated Windows desktop](pages/assets/rdp-dark.png)
+
+</details>
+
+<details>
+<summary>SFTP file browser</summary>
+
+![SFTP directory tree and file list below an SSH terminal](pages/assets/files-dark.png)
+
+</details>
+
+<details>
+<summary>Container management</summary>
+
+![Container status, images, and port mappings](pages/assets/containers-dark.png)
+
+</details>
+
 ## Desktop
 
 The Windows, Linux, and macOS releases include self-contained installers and portable packages for x64 and ARM64.

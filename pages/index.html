@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NestDeck — 跨平台终端与远程桌面</title>
+  <meta name="description" content="NestDeck 是开源的跨平台终端和远程桌面客户端，集成 SSH、SFTP、RDP、VNC、容器管理和本地终端。">
+  <meta name="theme-color" content="#0e100f">
+  <link rel="icon" href="./assets/favicon.ico">
+  <link rel="preload" href="./assets/geist.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./site.css">
+  <script defer src="./particles.js"></script>
+  <script defer src="./site.js"></script>
+  <script defer src="./repository.js"></script>
+</head>
+<body id="top">
+  <header>
+    <div class="bar wrap">
+      <a href="#top" class="brand"><span class="mark" aria-hidden="true"></span>NestDeck</a>
+      <nav id="navigation" aria-label="导航" data-label="Navigation">
+        <a href="#preview" data-en="Preview">界面预览</a>
+        <a href="#features" data-en="Features">功能特性</a>
+        <a href="#download" data-en="Download">下载</a>
+        <button id="changes" aria-haspopup="dialog" data-en="Changelog">更新日志</button>
+      </nav>
+      <div class="utilities">
+        <label class="language"><i aria-hidden="true" class="icon">&#xf3ef;</i><span data-en="English">简体中文</span><i aria-hidden="true" class="icon">&#xf282;</i>
+          <select aria-label="切换语言" data-label="Choose language" id="language">
+            <option value="zh-CN">简体中文</option>
+            <option value="en">English</option>
+          </select>
+        </label>
+        <div class="github">
+          <a id="repository" href="https://github.com/NNNNolan/NestDeck" aria-label="GitHub"><i aria-hidden="true" class="icon">&#xf3ed;</i></a>
+          <span aria-hidden="true" class="star">★</span>
+        </div>
+        <button class="menu" aria-controls="navigation" aria-label="菜单" data-label="Menu" aria-expanded="false"><i aria-hidden="true" class="icon">&#xf479;</i><i aria-hidden="true" class="icon">&#xf659;</i></button>
+      </div>
+    </div>
+  </header>
+  <dialog id="changelog" aria-labelledby="notes-title">
+    <div class="notes-header">
+      <h2 id="notes-title" data-en="Changelog">更新日志</h2>
+      <select id="versions" hidden aria-label="选择版本" data-label="Version"></select>
+      <button id="notes-language" lang="en">English</button>
+      <button id="notes-close" aria-label="关闭" data-label="Close" autofocus><i aria-hidden="true" class="icon">&#xf659;</i></button>
+    </div>
+    <section class="notes-body" tabindex="0" aria-live="polite">
+      <article id="notes-text"></article>
+      <button class="button" id="retry" hidden data-en="Retry">重试</button>
+    </section>
+  </dialog>
+  <main>
+    <section class="hero">
+      <div class="wrap hero-inner">
+        <div class="headline">
+          <h1><span data-en="Local and remote.">本地与远程，</span><br><span data-en="One workspace.">尽在一个工作台。</span></h1>
+          <p data-en="Manage SSH, SFTP, RDP, and VNC sessions in NestDeck. Transfer files, monitor hosts, and manage containers alongside your terminal.">NestDeck 集成 SSH、SFTP、RDP 和 VNC，让你在同一个窗口里操作终端、传输文件、监控主机和管理容器。</p>
+          <div class="actions">
+            <a href="#download" class="button primary"><i aria-hidden="true" class="icon">&#xf30a;</i><span data-en="Get NestDeck">下载 NestDeck</span></a>
+            <a href="https://github.com/NNNNolan/NestDeck/blob/master/README.zh-CN.md" id="guide" class="button"><span data-en="Quick start">快速上手</span><i aria-hidden="true" class="icon">&#xf144;</i></a>
+          </div>
+          <div class="platforms">
+            <a href="#windows"><i aria-hidden="true" class="icon">&#xf65e;</i>Windows</a>
+            <a href="#macos"><i aria-hidden="true" class="icon">&#xf65b;</i>macOS</a>
+            <a href="#linux"><i aria-hidden="true" class="icon">&#xf904;</i>Linux</a>
+            <a href="#android"><i aria-hidden="true" class="icon">&#xf7d1;</i>Android</a>
+            <a href="#ios"><i aria-hidden="true" class="icon">&#xf4e7;</i>iOS</a>
+          </div>
+        </div>
+        <div class="art" aria-hidden="true"><canvas id="prompt"></canvas></div>
+      </div>
+    </section>
+    <section id="preview" class="section wrap">
+      <h2 data-en="Inside NestDeck">工作区一览</h2>
+      <div class="gallery">
+        <div class="gallery-bar">
+          <div id="views" role="group" aria-label="界面预览" data-label="Screenshots">
+            <button data-view="hosts" aria-pressed="true"><i aria-hidden="true" class="icon">&#xf411;</i><span data-en="Hosts">主机库</span></button>
+            <button data-view="terminal" aria-pressed="false"><i aria-hidden="true" class="icon">&#xf5c3;</i><span data-en="Terminal">SSH 终端</span></button>
+            <button data-view="rdp" aria-pressed="false"><i aria-hidden="true" class="icon">&#xf302;</i><span data-en="RDP">RDP 桌面</span></button>
+            <button data-view="files" aria-pressed="false"><i aria-hidden="true" class="icon">&#xf3d9;</i><span data-en="SFTP">文件传输</span></button>
+            <button data-view="containers" aria-pressed="false"><i aria-hidden="true" class="icon">&#xf1c7;</i><span data-en="Containers">容器管理</span></button>
+          </div>
+          <div class="image-tools">
+            <button id="theme" aria-label="浅色截图" data-label="Light screenshots" aria-pressed="false"><i aria-hidden="true" class="icon">&#xf5a2;</i><i aria-hidden="true" class="icon">&#xf496;</i></button>
+            <button id="expand" aria-label="放大截图" data-label="Enlarge screenshot"><i aria-hidden="true" class="icon">&#xf14d;</i></button>
+          </div>
+        </div>
+        <button class="screen" id="screen" aria-label="查看大图" data-label="View full size">
+          <img src="./assets/hosts-dark.png" alt="NestDeck 主机库" width="1332" height="816" id="shot">
+        </button>
+      </div>
+      <dialog id="viewer" aria-label="界面预览" data-label="Screenshots">
+        <div class="viewer-bar">
+          <button id="previous" aria-label="上一张" data-label="Previous screenshot"><i aria-hidden="true" class="icon">&#xf284;</i></button>
+          <strong id="view-name" aria-live="polite"></strong>
+          <button id="next" aria-label="下一张" data-label="Next screenshot"><i aria-hidden="true" class="icon">&#xf285;</i></button>
+          <button id="close" aria-label="关闭" data-label="Close" autofocus><i aria-hidden="true" class="icon">&#xf659;</i></button>
+        </div>
+        <img alt="" id="large-shot">
+      </dialog>
+    </section>
+    <section id="features" class="section">
+      <div class="wrap">
+        <h2 data-en="Tools for every session">连接之后，还能做什么？</h2>
+        <div class="features">
+          <article>
+            <i aria-hidden="true" class="icon">&#xf6c5;</i>
+            <h3 data-en="Split terminals">终端与分屏</h3>
+            <p data-en="Open independent local shells and SSH sessions. Reorder tabs or split the terminal to compare output.">在本地 Shell 和 SSH 会话之间切换。拖动标签排序，分屏对照不同主机的输出。</p>
+          </article>
+          <article>
+            <i aria-hidden="true" class="icon">&#xf2ee;</i>
+            <h3 data-en="Jump hosts and tunnels">跳板与隧道</h3>
+            <p data-en="Save jump hosts, proxies, and forwarding rules with an SSH host. Start named tunnels when you connect.">为 SSH 主机配置跳板、代理和端口转发。保存常用隧道，连接时自动启动。</p>
+          </article>
+          <article>
+            <i aria-hidden="true" class="icon">&#xf302;</i>
+            <h3 data-en="Remote desktops">远程桌面</h3>
+            <p data-en="Open RDP and VNC desktops in your workspace. Go full screen or switch between sessions.">在工作区打开 RDP 和 VNC 桌面。切换到全屏，或在多个会话间来回切换。</p>
+          </article>
+          <article>
+            <i aria-hidden="true" class="icon">&#xf3d8;</i>
+            <h3 data-en="SFTP transfers">SFTP 文件传输</h3>
+            <p data-en="Browse remote folders beside your terminal, upload configuration files, and track transfers in the queue.">在终端下方浏览远程目录，上传配置、下载日志，随时查看传输队列。</p>
+          </article>
+          <article>
+            <i aria-hidden="true" class="icon">&#xf685;</i>
+            <h3 data-en="Docker and Podman">Docker 与 Podman</h3>
+            <p data-en="NestDeck detects the container engine after connecting. See running containers, port mappings, and logs.">连接后自动识别容器引擎。在容器面板查看运行状态、端口映射和日志。</p>
+          </article>
+          <article>
+            <i aria-hidden="true" class="icon">&#xf1c9;</i>
+            <h3 data-en="AI assistant and MCP">AI 助手与 MCP</h3>
+            <p data-en="Ask the assistant in your session. Give local tools read-only access to anonymized hosts and session status via MCP.">在会话中向 AI 提问。通过只读 MCP 服务，让本机工具查询脱敏主机清单和会话状态。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+    <section class="section wrap" id="download">
+      <h2><span data-en="Download NestDeck">下载 NestDeck</span> <small id="version"></small></h2>
+      <p class="intro" data-en="Upgrading from Remote? Quit the old app and install NestDeck manually. Your hosts and settings carry over.">从 Remote 首次升级时，请退出旧版后手动安装 NestDeck，原有主机和设置会自动沿用。</p>
+      <div class="downloads">
+        <article id="windows">
+          <h3><i aria-hidden="true" class="icon">&#xf65e;</i>Windows</h3>
+          <span>x64 / ARM64</span>
+          <div class="packages"></div>
+        </article>
+        <article id="macos">
+          <h3><i aria-hidden="true" class="icon">&#xf65b;</i>macOS</h3>
+          <span data-en="Apple silicon or Intel">Apple 芯片或 Intel</span>
+          <div class="packages"></div>
+        </article>
+        <article id="linux">
+          <h3><i aria-hidden="true" class="icon">&#xf904;</i>Linux</h3>
+          <span>x64 / ARM64</span>
+          <div class="packages"></div>
+        </article>
+        <article id="android">
+          <h3><i aria-hidden="true" class="icon">&#xf7d1;</i>Android</h3>
+          <span data-en="APK">APK 安装包</span>
+          <div class="packages"></div>
+        </article>
+        <article id="ios">
+          <h3><i aria-hidden="true" class="icon">&#xf4e7;</i>iOS</h3>
+          <span data-en="ARM64 IPA, signing required">ARM64 IPA，需自行签名</span>
+          <div class="packages"></div>
+        </article>
+      </div>
+      <p class="availability" role="status" data-en="Checking GitHub for downloads…">正在获取可用安装包…</p>
+      <div class="links">
+        <a href="https://github.com/NNNNolan/NestDeck/archive/refs/heads/master.zip"><span data-en="Download source">下载源码</span> <span id="source-version"></span> <i class="icon" aria-hidden="true">&#xf30a;</i></a>
+        <a href="https://github.com/NNNNolan/NestDeck/releases" id="release-link">GitHub Releases <i class="icon" aria-hidden="true">&#xf144;</i></a>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap">
+      <a href="#top" class="brand"><span class="mark" aria-hidden="true"></span>NestDeck</a>
+      <a href="https://github.com/NNNNolan/NestDeck/blob/master/LICENSE">MIT License</a>
+      <a href="https://github.com/NNNNolan/NestDeck/issues" data-en="Feedback">问题反馈</a>
+      <a href="https://github.com/NNNNolan/NestDeck">GitHub <i aria-hidden="true" class="icon">&#xf144;</i></a>
+    </div>
+  </footer>
+</body>
+</html>

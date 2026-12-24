@@ -13,6 +13,7 @@ Remote is now NestDeck. For the first desktop upgrade, quit Remote, install Nest
 - Fixed an intermittent error when closing local terminals on macOS after the shell exited.
 - Manage Docker or Podman containers with automatic engine detection after SSH connects.
 - Query anonymized host information and session status through the read-only MCP server.
+- Explore desktop screenshots, downloads, and release notes on the new bilingual project page.
 
 ### 1.0.7
 
@@ -29,6 +30,7 @@ Remote 更名为 NestDeck。首次升级桌面版时，请先退出 Remote，手
 - 修复 macOS 本地 Shell 正常退出后偶发的终端关闭错误。
 - SSH 连接后自动识别 Docker 或 Podman，可在同一面板管理容器。
 - 新增只读 MCP 服务，可查询脱敏主机清单和会话状态。
+- 新增中英文项目主页，提供桌面端截图、各平台下载入口和历次更新说明。
 
 ### 1.0.7
 

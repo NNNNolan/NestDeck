@@ -25,6 +25,11 @@ Remote is now NestDeck. **For your first desktop upgrade, quit Remote, download 
 - In **Settings → MCP**, copy the JSON or TOML configuration to query the app version and anonymized host inventory over stdio.
 - Enable the loopback HTTP server to also read session status, cached SSH metrics, and container statistics.
 
+### Project page and screenshots
+
+- The new bilingual project page lets you switch between light and dark screenshots, find downloads by platform, and browse release notes by version.
+- Both READMEs now show the host library, SSH terminal, RDP desktop, SFTP file browser, and container panel.
+
 ## 简体中文
 
 ### 从 Remote 升级
@@ -51,3 +56,8 @@ Remote 更名为 NestDeck。**首次升级桌面版时，请退出 Remote，手�
 
 - 在桌面端的“设置”中打开 MCP，可复制 JSON 或 TOML 配置，通过 stdio 查询应用版本和脱敏主机清单。
 - 启用仅限本机访问的 HTTP 服务后，还可查询当前会话的连接状态，以及已采集的 SSH 监控指标和容器统计。
+
+### 项目主页与截图
+
+- 新增中英文项目主页，可切换深色和浅色界面截图，按平台查找安装包，按版本查看更新说明。
+- 中英文 README 补充了主机库、SSH 终端、RDP 远程桌面、SFTP 文件浏览器和容器面板的截图。
