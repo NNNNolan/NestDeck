@@ -38,6 +38,7 @@ public enum SshFixedAction
     ListDockerVolumes,
     ListDockerNetworks,
     DetectContainerEngine,
+    ProcSnapshot,
 }
 
 public sealed record SshCommandResult(int? ExitStatus, string StandardOutput, string StandardError, string? ExitSignal, bool Truncated)
@@ -83,6 +84,8 @@ public sealed partial class SshSession :
     public bool IsConnected => Volatile.Read(ref _disposed) == 0 && Connection.CloseReason is null;
 
     public bool CanRunFixedCommands => IsConnected;
+
+    public bool CanReadProcSnapshot => IsConnected;
 
     bool ISshDockerTerminalSession.CanOpenDockerTerminal => IsConnected;
 

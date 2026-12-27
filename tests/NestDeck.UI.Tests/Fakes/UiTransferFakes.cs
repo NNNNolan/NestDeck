@@ -343,6 +343,8 @@ internal sealed class RecordingTransferQueue :
         Notify(snapshot, change);
     }
 
+    public void Raise(TransferTaskChangedEventArgs args) => TaskChanged?.Invoke(this, args);
+
     public void Raise(
         TransferTaskSnapshot snapshot,
         TransferChangeKind change)

@@ -10,6 +10,39 @@ namespace NestDeck.Services.Tests.Sessions;
 public sealed class SshMonitorSamplerTests
 {
     [TestMethod]
+    public async Task CombinedSampleUsesThreeRequestsAndPreservesProcessTieBreaks()
+    {
+        var calls = 0;
+        var session = new FakeMonitorSshSessionConnection
+        {
+            CanReadProcSnapshot = true,
+            RunFixed = (action, _) =>
+            {
+                calls++;
+                return ValueTask.FromResult(Successful(action switch
+                {
+                    SshFixedAction.ProcSnapshot => string.Join('\u001e', "3.25 9.1\n", "0.1 0.2 0.3\n",
+                        CpuOutput("100 0 50 800 50 0 0 0 0 0", "100 0 50 800 50 0 0 0 0 0"),
+                        MemoryOutput(), NetworkOutput(1, 2, 3, 4)),
+                    SshFixedAction.ProcessList => "8 low 1 200\n6 other 2 3\n4 name with spaces 2 3\n3 large 2 4\n1 high 5 1\n",
+                    SshFixedAction.DiskUsage => DiskOutput(),
+                    _ => throw new AssertFailedException(action.ToString())
+                }));
+            }
+        };
+        var sample = await new SshMonitorSampler().SampleAsync(Guid.NewGuid(), 1, session, CancellationToken.None);
+        Assert.AreEqual(3, calls);
+        Assert.AreEqual(3.25, sample.Uptime.Value!.Duration.TotalSeconds);
+        Assert.AreEqual(0.1, sample.Load.Value!.OneMinute);
+        Assert.AreEqual(1, sample.Cpu.Value!.LogicalProcessorCount);
+        Assert.IsNotNull(sample.Memory.Value);
+        Assert.IsNotNull(sample.NetworkInterfaces.Value);
+        var processes = sample.Processes.Value!;
+        CollectionAssert.AreEqual(new[] { 1, 3, 4, 6 }, processes.Select(p => p.ProcessId).ToArray());
+        Assert.AreEqual("name with spaces", processes[2].Name);
+    }
+
+    [TestMethod]
     public async Task SampleAsync_ParsesLinuxMetricsAndComputesCounterDeltas()
     {
         var time = new ManualTimeProvider(
@@ -105,9 +138,11 @@ public sealed class SshMonitorSamplerTests
     {
         var session = new FakeMonitorSshSessionConnection
         {
+            CanReadProcSnapshot = true,
             RunFixed = (action, _) => ValueTask.FromResult(
                 action switch
                 {
+                    SshFixedAction.ProcSnapshot => new SshCommandResult(1, "", "permission denied", null, false),
                     SshFixedAction.Uptime => Successful("3.68 9.50\n"),
                     SshFixedAction.LoadAverage => Successful("0.00 0.00 0.00 3/228 324\n"),
                     SshFixedAction.CpuStatistics => Successful(

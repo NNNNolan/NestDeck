@@ -20,6 +20,7 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
     private readonly List<TransferTask> _tasks = [];
     private readonly Dictionary<Guid, TransferTask> _tasksById = [];
     private TaskCompletionSource? _idle;
+    private int _unfinishedCount;
     private int _disposed;
 
     public TransferQueue(
@@ -52,6 +53,14 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
     public bool CanUpload => _supportsLocalFileAccess(_localStorage);
 
     public event EventHandler<TransferTaskChangedEventArgs>? TaskChanged;
+
+    public TransferTaskSnapshot? GetTask(Guid id)
+    {
+        lock (_gate)
+        {
+            return _tasksById.GetValueOrDefault(id)?.Snapshot();
+        }
+    }
 
     public IReadOnlyList<TransferTaskSnapshot> GetTasks()
     {
@@ -126,7 +135,6 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             _tasks.Add(task);
             _tasksById.Add(task.Id, task);
-            _idle ??= CreateIdleSignal();
             if (!_work.Writer.TryWrite(task.Id))
             {
                 _tasks.Remove(task);
@@ -134,6 +142,7 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
                 throw new InvalidOperationException("The transfer queue stopped accepting work.");
             }
 
+            SetFinishedLocked(task, false);
             snapshot = task.Snapshot();
         }
 
@@ -442,8 +451,13 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
                 throw new InvalidOperationException("The transfer queue stopped accepting work.");
             }
 
-            _idle ??= CreateIdleSignal();
-            snapshots = tasks.Select(static task => task.Snapshot()).ToArray();
+            snapshots = new TransferTaskSnapshot[tasks.Count];
+            for (var i = 0; i < tasks.Count; i++)
+            {
+                var task = tasks[i];
+                SetFinishedLocked(task, false);
+                snapshots[i] = task.Snapshot();
+            }
         }
 
         foreach (var snapshot in snapshots)
@@ -567,7 +581,7 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
                 }
 
                 task.State = TransferState.Canceled;
-                task.IsFinished = true;
+                SetFinishedLocked(task, true);
                 DeleteJournal(task);
                 canceled.Add((task.Snapshot(), task.Cancellation));
             }
@@ -583,7 +597,7 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
                     IsBatchDescendant(descendant, task))
                 {
                     descendant.State = TransferState.Canceled;
-                    descendant.IsFinished = true;
+                    SetFinishedLocked(descendant, true);
                     DeleteJournal(descendant);
                     canceled.Add((descendant.Snapshot(), descendant.Cancellation));
                 }
@@ -662,7 +676,7 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
                     descendant.State = TransferState.Skipped;
                     descendant.FailureReason = null;
                     descendant.StagingPath = null;
-                    descendant.IsFinished = true;
+                    SetFinishedLocked(descendant, true);
                     snapshots.Add(descendant.Snapshot());
                 }
 
@@ -671,7 +685,6 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
             else
             {
                 ResetTaskForRetry(task, policy);
-                _idle ??= CreateIdleSignal();
 
                 if (!_work.Writer.TryWrite(task.Id))
                 {
@@ -680,7 +693,7 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
                     task.FailureReason = TransferFailureReason.Conflict;
                     task.BytesTransferred = previousBytesTransferred;
                     task.DestinationPath = previousDestinationPath;
-                    task.IsFinished = true;
+                    SetFinishedLocked(task, true);
                     throw new InvalidOperationException("The transfer queue stopped accepting work.");
                 }
 
@@ -722,7 +735,7 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
         return true;
     }
 
-    private static void ResetTaskForRetry(
+    private void ResetTaskForRetry(
         TransferTask task,
         TransferConflictPolicy policy)
     {
@@ -739,7 +752,7 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
                 task.DestinationPathStyle);
         }
 
-        task.IsFinished = false;
+        SetFinishedLocked(task, false);
     }
 
     public bool Remove(Guid transferId)
@@ -749,10 +762,7 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
         TaskCompletionSource? idle = null;
         lock (_gate)
         {
-            if (!_tasksById.TryGetValue(transferId, out var task) ||
-                !task.IsFinished ||
-                !IsTerminal(task.State) || task.Checkpoint is not null ||
-                task.State == TransferState.NeedsReview)
+            if (!_tasksById.TryGetValue(transferId, out var task) || !task.CanRemove)
             {
                 return false;
             }
@@ -772,35 +782,29 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
 
     public int ClearFinished()
     {
-        var removed = new List<TransferTaskSnapshot>();
-        var cancellations = new List<CancellationTokenSource>();
+        var removed = new List<TransferTask>();
         TaskCompletionSource? idle;
         lock (_gate)
         {
-            foreach (var task in _tasks
-                         .Where(static task =>
-                             task.IsFinished &&
-                             IsTerminal(task.State) && task.Checkpoint is null &&
-                             task.State != TransferState.NeedsReview)
-                         .ToArray())
+            _tasks.RemoveAll(task =>
             {
-                _tasks.Remove(task);
+                if (!task.CanRemove)
+                {
+                    return false;
+                }
+
                 _tasksById.Remove(task.Id);
-                removed.Add(task.Snapshot());
-                cancellations.Add(task.Cancellation);
-            }
+                removed.Add(task);
+                return true;
+            });
 
             idle = CompleteIdleLocked();
         }
 
-        foreach (var cancellation in cancellations)
+        foreach (var task in removed)
         {
-            cancellation.Dispose();
-        }
-
-        foreach (var snapshot in removed)
-        {
-            Notify(snapshot, TransferChangeKind.Removed);
+            task.Cancellation.Dispose();
+            Notify(task.Snapshot(), TransferChangeKind.Removed);
         }
 
         CompleteIdle(idle);
@@ -812,7 +816,7 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
         Task wait;
         lock (_gate)
         {
-            if (_tasks.All(static task => task.IsFinished))
+            if (_unfinishedCount == 0)
             {
                 return Task.CompletedTask;
             }
@@ -844,7 +848,7 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
                 if (task.State == TransferState.Queued)
                 {
                     task.State = TransferState.Canceled;
-                    task.IsFinished = true;
+                    SetFinishedLocked(task, true);
                     canceled.Add(task.Snapshot());
                 }
             }
@@ -1154,7 +1158,10 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
             {
                 await ValidateBatchSourceAsync(task, fileSourceStorage, cancellationToken).ConfigureAwait(false);
             }
-            SetState(task, TransferState.Transferring);
+            if (SetState(task, TransferState.Transferring) is not { } transferring)
+            {
+                return;
+            }
             var destinationFileName = FilePathRules.GetFileName(
                 destination.Path,
                 fileDestinationStorage.PathStyle);
@@ -1170,7 +1177,7 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
                 task.Checkpoint, checkpoint => SaveCheckpoint(task, checkpoint),
                 () => task.PauseRequested,
                 () => leases.Disconnected);
-            var result = await _copier.CopyResumableAsync(request, new QueueProgress(this, task), operation,
+            var result = await _copier.CopyResumableAsync(request, new QueueProgress(this, task, transferring), operation,
                 cancellationToken).ConfigureAwait(false);
             SetState(
                 task,
@@ -1641,23 +1648,6 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
             : fileName[..extensionIndex] + suffix + fileName[extensionIndex..];
     }
 
-    private void ReportProgress(TransferTask task, long bytesTransferred)
-    {
-        TransferTaskSnapshot snapshot;
-        lock (_gate)
-        {
-            if (task.State != TransferState.Transferring)
-            {
-                return;
-            }
-
-            task.BytesTransferred = bytesTransferred;
-            snapshot = task.Snapshot();
-        }
-
-        Notify(snapshot, TransferChangeKind.Updated);
-    }
-
     private void UpdateDestination(TransferTask task, string destinationPath)
     {
         TransferTaskSnapshot snapshot;
@@ -1731,7 +1721,7 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
             path.StartsWith(directory, StringComparison.Ordinal);
     }
 
-    private void SetState(
+    private TransferTaskSnapshot? SetState(
         TransferTask task,
         TransferState state,
         TransferFailureReason? failureReason = null,
@@ -1744,7 +1734,7 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
         {
             if (IsTerminal(task.State))
             {
-                return;
+                return null;
             }
 
             task.State = state;
@@ -1764,12 +1754,12 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
         }
 
         Notify(snapshot, TransferChangeKind.Updated);
+        return snapshot;
     }
 
     private void FinishTask(TransferTask task, bool releaseFailed)
     {
-        TransferTaskSnapshot snapshot;
-        TaskCompletionSource? idle = null;
+        JournalEntry? entry;
         lock (_gate)
         {
             if (task.IsFinished)
@@ -1782,17 +1772,31 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
                 task.FailureReason = TransferFailureReason.StorageReleaseFailed;
             }
 
-            try
+            entry = CaptureJournal(task);
+        }
+
+        // The worker owns this settled task until IsFinished allows retry, resume or removal.
+        var failed = false;
+        try
+        {
+            PersistTransfer(task.Id, entry);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            TraceFailure(task.Id, exception);
+            failed = true;
+        }
+
+        TransferTaskSnapshot snapshot;
+        TaskCompletionSource? idle;
+        lock (_gate)
+        {
+            if (failed)
             {
-                PersistTransfer(task);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                TraceFailure(task.Id, exception);
                 task.FailureReason = TransferFailureReason.CheckpointStoreFailed;
             }
 
-            task.IsFinished = true;
+            SetFinishedLocked(task, true);
             idle = CompleteIdleLocked();
             snapshot = task.Snapshot();
         }
@@ -1801,31 +1805,44 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
         CompleteIdle(idle);
     }
 
-    private void Notify(TransferTaskSnapshot snapshot, TransferChangeKind change)
+    private void Notify(TransferTaskSnapshot snapshot, TransferChangeKind change) =>
+        Notify(new TransferTaskChangedEventArgs(snapshot, change));
+
+    private void Notify(TransferTaskChangedEventArgs arguments)
     {
-        var handlers = TaskChanged?.GetInvocationList();
+        var handlers = TaskChanged;
         if (handlers is null)
         {
             return;
         }
 
-        var arguments = new TransferTaskChangedEventArgs(snapshot, change);
-        foreach (var handler in handlers)
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
             try
             {
-                ((EventHandler<TransferTaskChangedEventArgs>)handler)(this, arguments);
+                handler(this, arguments);
             }
             catch (Exception exception)
             {
-                TraceFailure(snapshot.Id, exception);
+                TraceFailure(arguments.Id, exception);
             }
         }
     }
 
+    private void SetFinishedLocked(TransferTask task, bool finished)
+    {
+        if (task.IsFinished == finished)
+        {
+            return;
+        }
+
+        task.IsFinished = finished;
+        _unfinishedCount += finished ? -1 : 1;
+    }
+
     private TaskCompletionSource? CompleteIdleLocked()
     {
-        if (_tasks.Any(static task => !task.IsFinished))
+        if (_unfinishedCount != 0)
         {
             return null;
         }
@@ -1939,10 +1956,33 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
         Paused,
     }
 
-    private sealed class QueueProgress(TransferQueue queue, TransferTask task)
+    private sealed class QueueProgress(TransferQueue queue, TransferTask task, TransferTaskSnapshot transferring)
         : IProgress<long>
     {
-        public void Report(long value) => queue.ReportProgress(task, value);
+        private long _lastNotification;
+
+        public void Report(long value)
+        {
+            bool hasCheckpoint;
+            lock (queue._gate)
+            {
+                if (task.State != TransferState.Transferring || task.BytesTransferred == value)
+                {
+                    return;
+                }
+
+                task.BytesTransferred = value;
+                if (_lastNotification != 0 && Stopwatch.GetElapsedTime(_lastNotification) < TimeSpan.FromMilliseconds(100))
+                {
+                    return;
+                }
+
+                _lastNotification = Stopwatch.GetTimestamp();
+                hasCheckpoint = task.Checkpoint is not null;
+            }
+
+            queue.Notify(new TransferTaskChangedEventArgs(transferring, value, hasCheckpoint));
+        }
     }
 
     private sealed class TransferTask(
@@ -2020,7 +2060,10 @@ public sealed partial class TransferQueue : ITransferQueue, IRemoteBatchTransfer
 
         public string? StagingPath { get; set; }
 
-        public bool IsFinished { get; set; }
+        // New tasks count as active only after the channel accepts them.
+        public bool IsFinished { get; set; } = true;
+
+        public bool CanRemove => IsFinished && IsTerminal(State) && Checkpoint is null && State != TransferState.NeedsReview;
 
         public bool IsRestored { get; init; }
 

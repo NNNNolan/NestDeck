@@ -71,17 +71,21 @@ internal static partial class SshTerminalColors
             return row;
         }
 
-        var text = string.Create(end, row.Cells, static (span, cells) =>
+        Span<char> text = end <= 1024 ? stackalloc char[end] : new char[end];
+        for (var index = 0; index < text.Length; index++)
         {
-            for (var index = 0; index < span.Length; index++)
-            {
-                var point = TCell.Codepoint(cells[index]);
-                span[index] = point is > 0 and <= char.MaxValue ? (char)point : ' ';
-            }
-        });
+            var point = TCell.Codepoint(row.Cells[index]);
+            text[index] = point is > 0 and <= char.MaxValue ? (char)point : ' ';
+        }
+
+        if (!Tokens().IsMatch(text))
+        {
+            return row;
+        }
+
         ulong[]? cells = null;
         List<ResolvedStyle>? styles = null;
-        for (var match = Tokens().Match(text); match.Success; match = match.NextMatch())
+        for (var match = Tokens().Match(text.ToString()); match.Success; match = match.NextMatch())
         {
             Paint(match.Groups["host"], 12);
             Paint(match.Groups["path"], 5);

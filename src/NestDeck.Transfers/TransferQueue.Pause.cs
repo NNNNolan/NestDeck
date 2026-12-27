@@ -31,7 +31,7 @@ public sealed partial class TransferQueue
                 if (task.State == TransferState.Queued)
                 {
                     task.State = TransferState.Paused;
-                    task.IsFinished = true;
+                    SetFinishedLocked(task, true);
                     try
                     {
                         PersistTransfer(task);
@@ -124,12 +124,12 @@ public sealed partial class TransferQueue
         task.State = TransferState.Queued;
         task.FailureReason = null;
         task.PauseRequested = false;
-        task.IsFinished = false;
-        _idle ??= CreateIdleSignal();
         if (!_work.Writer.TryWrite(task.Id))
         {
             throw new InvalidOperationException("The transfer queue stopped accepting work.");
         }
+
+        SetFinishedLocked(task, false);
     }
 
     private bool QueuePausedCancellation(TransferTask task)
@@ -192,19 +192,31 @@ public sealed partial class TransferQueue
 
     private void SaveCheckpoint(TransferTask task, TransferCheckpoint? checkpoint)
     {
+        JournalEntry? entry;
         lock (_gate)
         {
-            var previous = task.Checkpoint;
+            entry = CaptureJournal(task, checkpoint);
+            if (entry is null || task.Checkpoint is null || checkpoint is { Publishing: true })
+            {
+                PersistTransfer(task.Id, entry);
+                task.Checkpoint = checkpoint;
+                return;
+            }
+        }
+
+        // The copy worker stages independently of a concurrent cancel writing its own journal.
+        var file = Path.Combine(_journalDirectory!, task.Id.ToString("N") + ".json");
+        var temporary = file + ".copy.tmp";
+        WriteJournal(temporary, entry);
+        lock (_gate)
+        {
+            if (entry.CancelPending != task.CancelCheckpoint || entry.SkipPending != task.SkipCheckpoint)
+            {
+                WriteJournal(temporary, CaptureJournal(task, checkpoint)!);
+            }
+
+            File.Move(temporary, file, overwrite: true);
             task.Checkpoint = checkpoint;
-            try
-            {
-                PersistTransfer(task);
-            }
-            catch
-            {
-                task.Checkpoint = previous;
-                throw;
-            }
         }
     }
 

@@ -268,7 +268,7 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         {
             (transferQueue as IRecoverableTransferQueue)?.RestoreTransfers(TransferInteraction);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException)
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException)
         {
             ReportCloseError(Strings.Get("TransferFailureCheckpointStore"));
         }

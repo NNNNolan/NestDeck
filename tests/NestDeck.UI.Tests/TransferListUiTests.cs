@@ -14,6 +14,74 @@ namespace NestDeck.UI.Tests;
 public sealed class TransferListUiTests
 {
     [TestMethod]
+    public async Task ProgressUpdatesOnlyTheActiveRowWithoutAllocatingOrRevertingCompletion()
+    {
+        await UiTestRunner.RunAsync(() =>
+        {
+            var queue = new RecordingTransferQueue();
+            var start = RecordingTransferQueue.Snapshot(Guid.NewGuid(), TransferState.Transferring,
+                isFinished: false, totalBytes: 2000);
+            queue.Seed(start, TransferChangeKind.Added);
+            using var list = new TransferListViewModel(queue);
+            var item = list.Tasks.Single();
+            var changes = 0;
+            item.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(item.ProgressValue))
+                {
+                    changes++;
+                }
+            };
+            queue.Raise(new TransferTaskChangedEventArgs(start, 1, hasCheckpoint: true));
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var bytes = 2; bytes <= 1001; bytes++)
+            {
+                queue.Raise(new TransferTaskChangedEventArgs(start, bytes, hasCheckpoint: true));
+            }
+
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.AreEqual(0L, allocated);
+            Assert.AreEqual(1001, changes);
+            Assert.AreEqual(1001d, item.ProgressValue);
+            queue.Seed(start with { State = TransferState.Canceled, IsFinished = true }, TransferChangeKind.Updated);
+            queue.Raise(new TransferTaskChangedEventArgs(start, 1001, hasCheckpoint: true));
+            Assert.IsFalse(item.IsActive);
+            Assert.AreEqual(0d, item.ProgressValue);
+            return Task.CompletedTask;
+        });
+    }
+
+    [TestMethod]
+    public async Task BackgroundUpdatesKeepTheNewestStateAndQueueOrderAcrossGroups()
+    {
+        await UiTestRunner.RunAsync(async () =>
+        {
+            var queue = new RecordingTransferQueue();
+            var first = RecordingTransferQueue.Snapshot(Guid.NewGuid(), TransferState.Transferring, false);
+            var second = RecordingTransferQueue.Snapshot(Guid.NewGuid(), TransferState.Queued, false);
+            var third = RecordingTransferQueue.Snapshot(Guid.NewGuid(), TransferState.Queued, false);
+            queue.Seed(first, TransferChangeKind.Added);
+            queue.Seed(second, TransferChangeKind.Added);
+            queue.Seed(third, TransferChangeKind.Added);
+            using var list = new TransferListViewModel(queue);
+            var secondRow = list.Tasks[1];
+            await Task.Run(() =>
+            {
+                queue.Raise(new TransferTaskChangedEventArgs(second, 30, false));
+                queue.Seed(second with { State = TransferState.Succeeded, IsFinished = true, BytesTransferred = 100 },
+                    TransferChangeKind.Updated);
+                queue.Raise(new TransferTaskChangedEventArgs(second, 40, false));
+            });
+            await WaitUntilAsync(() => list.CanClearFinished, "The completion was lost.");
+            Assert.AreSame(secondRow, list.Tasks[2]);
+            Assert.AreEqual(100d, secondRow.ProgressValue);
+            queue.Seed(second, TransferChangeKind.Updated);
+            Assert.AreSame(secondRow, list.Tasks[1]);
+            Assert.IsFalse(list.CanClearFinished);
+        });
+    }
+
+    [TestMethod]
     public async Task BackgroundAdd_RaisesOneTaskAddedEvent()
     {
         await UiTestRunner.RunAsync(async () =>

@@ -14,6 +14,7 @@ public sealed partial class TerminalPaneViewModel : LocalizedObservableObject, I
     private const int ReadBufferSize = 32 * 1024;
 
     private readonly TerminalCore _terminal;
+    private readonly TerminalFrameScheduler _frames;
     private readonly InputEncoder _input = new();
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly object _writeDrainLock = new();
@@ -28,6 +29,7 @@ public sealed partial class TerminalPaneViewModel : LocalizedObservableObject, I
 
     public TerminalPaneViewModel()
     {
+        _frames = new TerminalFrameScheduler(PublishFrame);
         _terminal = TerminalCore.Create(
             new TerminalCoreOptions(_terminalSize),
             new PaneEffects(this));
@@ -373,11 +375,19 @@ public sealed partial class TerminalPaneViewModel : LocalizedObservableObject, I
         CancellationToken cancellationToken)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(ReadBufferSize);
+        var read = 0;
+        Action consume = () =>
+        {
+            if (version == Volatile.Read(ref _readVersion) && ReferenceEquals(session, _session))
+            {
+                WriteOutput(buffer.AsSpan(0, read));
+            }
+        };
         try
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                var read = await session
+                read = await session
                     .ReadAsync(buffer.AsMemory(0, ReadBufferSize), cancellationToken)
                     .ConfigureAwait(false);
                 if (read == 0)
@@ -386,15 +396,7 @@ public sealed partial class TerminalPaneViewModel : LocalizedObservableObject, I
                     return;
                 }
 
-                await Dispatcher.UIThread.InvokeAsync(() =>
-                {
-                    if (version == Volatile.Read(ref _readVersion) &&
-                        ReferenceEquals(session, _session) &&
-                        Volatile.Read(ref _disposed) == 0)
-                    {
-                        WriteOutput(buffer.AsSpan(0, read));
-                    }
-                }, DispatcherPriority.Background);
+                await Dispatcher.UIThread.InvokeAsync(consume, DispatcherPriority.Background);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -424,6 +426,7 @@ public sealed partial class TerminalPaneViewModel : LocalizedObservableObject, I
                 ReferenceEquals(session, _session) &&
                 Volatile.Read(ref _disposed) == 0)
             {
+                _frames.Flush();
                 Closed?.Invoke(this, exception);
             }
         }, DispatcherPriority.Background);
@@ -437,7 +440,7 @@ public sealed partial class TerminalPaneViewModel : LocalizedObservableObject, I
         }
 
         _terminal.Write(data);
-        PublishFrame(force: false);
+        _frames.Request();
     }
 
     private void PublishFrame(bool force)
@@ -478,6 +481,7 @@ public sealed partial class TerminalPaneViewModel : LocalizedObservableObject, I
 
     private void StopReads()
     {
+        _frames.Reset();
         var cancellation = _readCancellation;
         _readCancellation = null;
         Interlocked.Increment(ref _readVersion);

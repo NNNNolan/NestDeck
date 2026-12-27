@@ -110,9 +110,10 @@ public sealed class HostLibraryService : IDisposable
             filtered = filtered.Where(host => host.LastConnectedUtc.HasValue);
         }
 
-        if (!string.IsNullOrWhiteSpace(query.Tag))
+        var tag = query.Tag?.Trim();
+        if (!string.IsNullOrEmpty(tag))
         {
-            filtered = filtered.Where(host => host.Tags.Contains(query.Tag.Trim(), StringComparer.OrdinalIgnoreCase));
+            filtered = filtered.Where(host => host.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase));
         }
 
         var searchTerms = HostLibraryQuery.Terms(query.SearchText);

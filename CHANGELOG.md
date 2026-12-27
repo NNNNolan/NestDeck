@@ -4,6 +4,15 @@
 
 ## English
 
+### 1.0.9
+
+Improved desktop file transfers, terminal rendering, and SSH monitoring. [Full release notes](changelogs/release-notes-1.0.9.md#english)
+
+- A damaged transfer checkpoint no longer prevents startup or recovery of unrelated transfers.
+- Large transfer queues update individual rows and refresh only the affected destination folders.
+- Terminals combine screen updates during heavy output. Linux monitoring can collect a sample in three SSH requests instead of seven.
+- Host searches use less temporary memory when displaying pinned and other hosts.
+
 ### 1.0.8
 
 Remote is now NestDeck. For the first desktop upgrade, quit Remote, install NestDeck manually, and open it once. Your hosts, settings, and saved credentials carry over. [Full release notes](changelogs/release-notes-1.0.8.md#english)
@@ -20,6 +29,15 @@ Remote is now NestDeck. For the first desktop upgrade, quit Remote, install Nest
 Added Android and iOS clients and improved path completion, terminal scrolling, and AI command approval on desktop. [Full release notes](changelogs/release-notes-1.0.7.md#english)
 
 ## 简体中文
+
+### 1.0.9
+
+改进桌面端文件传输、终端渲染和 SSH 监控。[1.0.9 更新说明](changelogs/release-notes-1.0.9.md#简体中文)
+
+- 修复传输断点损坏可能导致启动失败、其他任务无法恢复的问题。
+- 大批量传输时按行更新进度，任务完成后仅刷新受影响的目标目录。
+- 终端持续输出时合并画面刷新。支持合并采样的 Linux 主机每轮 SSH 监控请求从 7 次减少到 3 次。
+- 减少搜索主机时展示置顶和其他主机所需的临时内存。
 
 ### 1.0.8
 

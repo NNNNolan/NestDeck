@@ -15,6 +15,45 @@ public sealed class TransferQueueTests
         new(2026, 12, 6, 2, 3, 4, TimeSpan.Zero);
 
     [TestMethod]
+    public async Task RestoreTransfers_ReportsBrokenJournalsAndKeepsIndependentTasks()
+    {
+        var journal = Directory.CreateTempSubdirectory();
+        try
+        {
+            var broken = Guid.NewGuid();
+            var valid = Guid.NewGuid();
+            var cycle = Guid.NewGuid();
+            void WriteEntry(Guid id, Guid parentId)
+            {
+                File.WriteAllText(Path.Combine(journal.FullName, $"{id:N}.json"), $$"""
+                    {
+                      "Version": 1, "Id": "{{id}}", "ParentId": "{{parentId}}", "EntryKind": 1,
+                      "SourceHost": { "Name": "host", "Address": "example.org", "Username": "user" },
+                      "SourcePath": "/source/item", "DestinationDirectory": "C:\\incoming", "FileName": "item"
+                    }
+                    """);
+            }
+
+            File.WriteAllText(Path.Combine(journal.FullName, $"{broken:N}.json"), "{");
+            File.WriteAllText(Path.Combine(journal.FullName, "invalid.json"), "{}");
+            WriteEntry(Guid.NewGuid(), broken);
+            WriteEntry(cycle, cycle);
+            WriteEntry(valid, Guid.NewGuid()); // The completed parent no longer has a journal.
+            var leases = new SourceLeaseFactory(CreateSourceStorage());
+            await using var queue = new TransferQueue(new FileCopier(), leases.OpenAsync,
+                CreateDestinationStorage(), _ => true, journal.FullName);
+            Assert.Throws<InvalidDataException>(() => queue.RestoreTransfers(new NoopInteraction()));
+            queue.RestoreTransfers(new NoopInteraction());
+            Assert.AreEqual(valid, queue.GetTasks().Single().Id);
+            Assert.AreEqual(5, journal.GetFiles().Length);
+        }
+        finally
+        {
+            journal.Delete(recursive: true);
+        }
+    }
+
+    [TestMethod]
     public async Task CancelPausedDownload_CleanupDisconnectSurvivesRestartWithoutResumingCopy()
     {
         var source = CreateSourceStorage();
@@ -121,6 +160,76 @@ public sealed class TransferQueueTests
                 Directory.Delete(journal, recursive: true);
             }
         }
+    }
+
+    [TestMethod]
+    public async Task CheckpointIsDurableBeforeTheNextBlockAndPauseCapturesTheTail()
+    {
+        const int limit = 8 * 1024 * 1024;
+        var contents = new byte[limit + 12];
+        var source = CreateSourceStorage();
+        source.TransferIdentity = "source";
+        source.AddFile("/source/item.bin", contents);
+        using var blocked = new BlockingReadStream(contents, limit + 7);
+        source.OpenReadStreamFactory = _ => blocked;
+        var destination = CreateDestinationStorage();
+        destination.TransferIdentity = "destination";
+        destination.AddDirectory(@"C:\incoming");
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            await using var queue = new TransferQueue(new FileCopier(), new SourceLeaseFactory(source).OpenAsync,
+                destination, _ => true, directory.FullName);
+            var id = queue.EnqueueDownload(CreateRequest(sourceSize: contents.Length)).Id;
+            await WaitForConditionAsync(() => queue.GetTask(id)?.BytesTransferred == limit + 7);
+            long SavedBytes()
+            {
+                using var entry = System.Text.Json.JsonDocument.Parse(File.ReadAllText(
+                    Path.Combine(directory.FullName, $"{id:N}.json")));
+                return entry.RootElement.GetProperty("Checkpoint").GetProperty("Bytes").GetInt64();
+            }
+
+            var saved = SavedBytes();
+            Assert.IsTrue(saved > 0 && saved <= limit + 7);
+            Assert.IsFalse(queue.WaitForIdleAsync().IsCompleted);
+            Assert.IsTrue(queue.Pause(id));
+            await WaitForIdleAsync(queue);
+            Assert.AreEqual(limit + 7L, SavedBytes());
+            Assert.AreEqual(TransferState.Paused, queue.GetTask(id)!.State);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task CopyCoalescesProgressWithoutAllocatingAfterWarmup()
+    {
+        var contents = new byte[256];
+        var source = CreateSourceStorage();
+        source.AddFile("/source/item.bin", contents);
+        using var stream = new AllocationProbeStream(contents);
+        source.OpenReadStreamFactory = _ => stream;
+        var destination = CreateDestinationStorage();
+        destination.AddDirectory(@"C:\incoming");
+        await using var queue = CreateQueue(destination, new SourceLeaseFactory(source));
+        queue.TaskChanged += (_, args) =>
+        {
+            if (args.IsProgress)
+            {
+                stream.LastNotification = args.ProgressBytes!.Value;
+            }
+        };
+
+        queue.EnqueueDownload(CreateRequest(sourceSize: contents.Length));
+        await WaitForIdleAsync(queue);
+        var result = queue.GetTasks().Single();
+        Assert.AreEqual(TransferState.Succeeded, result.State);
+        Assert.AreEqual(contents.Length, result.BytesTransferred);
+        Assert.IsTrue(stream.LastNotification > 0);
+        Assert.AreEqual(contents.Length - 1, stream.MeasuredBlocks);
+        Assert.AreEqual(0L, stream.AllocatedBytes);
     }
 
     [TestMethod]
@@ -2464,6 +2573,28 @@ public sealed class TransferQueueTests
         }
     }
 
+    // One byte per read keeps all writes inside the first MemoryStream backing buffer.
+    private sealed class AllocationProbeStream(byte[] contents) : MemoryStream(contents, writable: false)
+    {
+        private long _before;
+        public long LastNotification { get; set; }
+        public int MeasuredBlocks { get; private set; }
+        public long AllocatedBytes { get; private set; }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var now = GC.GetAllocatedBytesForCurrentThread();
+            if (Position > 1)
+            {
+                AllocatedBytes += now - _before;
+                MeasuredBlocks++;
+            }
+
+            _before = now;
+            return ValueTask.FromResult(Read(buffer.Span[..1]));
+        }
+    }
+
     private sealed class BlockingReadStream(byte[] contents, int firstChunkSize) : Stream
     {
         private readonly TaskCompletionSource _release =
@@ -2490,10 +2621,10 @@ public sealed class TransferQueueTests
             Memory<byte> buffer,
             CancellationToken cancellationToken = default)
         {
-            if (_position == 0)
+            if (_position < firstChunkSize && _position < contents.Length)
             {
-                var read = Math.Min(Math.Min(firstChunkSize, buffer.Length), contents.Length);
-                contents.AsMemory(0, read).CopyTo(buffer);
+                var read = Math.Min(Math.Min(firstChunkSize, contents.Length) - _position, buffer.Length);
+                contents.AsMemory(_position, read).CopyTo(buffer);
                 _position += read;
                 return read;
             }

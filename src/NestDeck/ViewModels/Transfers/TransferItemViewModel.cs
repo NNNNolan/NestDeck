@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -12,10 +13,14 @@ namespace NestDeck.ViewModels.Transfers;
 public sealed class TransferItemViewModel : LocalizedObservableObject
 {
     private const double MinimumRateSampleSeconds = 0.25;
+    private static readonly PropertyChangedEventArgs BytesChanged = new(nameof(ByteText));
+    private static readonly PropertyChangedEventArgs StatusChanged = new(nameof(StatusText));
+    private static readonly PropertyChangedEventArgs ProgressChanged = new(nameof(ProgressValue));
 
     private readonly TransferListViewModel _owner;
     private readonly Stopwatch _rateClock = new();
     private TransferTaskSnapshot _snapshot;
+    private long _bytesTransferred;
     private long _rateSampleBytes;
     private double _bytesPerSecond;
 
@@ -25,6 +30,7 @@ public sealed class TransferItemViewModel : LocalizedObservableObject
     {
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
         _snapshot = snapshot ?? throw new ArgumentNullException(nameof(snapshot));
+        _bytesTransferred = snapshot.BytesTransferred;
         if (IsTransferring(snapshot))
         {
             _rateSampleBytes = snapshot.BytesTransferred;
@@ -85,14 +91,14 @@ public sealed class TransferItemViewModel : LocalizedObservableObject
     public string StateText => TransferText.State(_snapshot.State);
 
     public string ByteText => TransferText.Bytes(
-        _snapshot.BytesTransferred,
+        _bytesTransferred,
         _snapshot.TotalBytes);
 
     public string StatusText => _snapshot.State switch
     {
         TransferState.Succeeded => TransferText.Completed,
         TransferState.Transferring => TransferText.Progress(
-            _snapshot.BytesTransferred,
+            _bytesTransferred,
             _snapshot.TotalBytes,
             _bytesPerSecond),
         _ => StateText,
@@ -114,7 +120,7 @@ public sealed class TransferItemViewModel : LocalizedObservableObject
     public double ProgressMaximum => Math.Max(1, _snapshot.TotalBytes);
 
     public double ProgressValue => Math.Clamp(
-        _snapshot.BytesTransferred,
+        _bytesTransferred,
         0,
         ProgressMaximum);
 
@@ -175,9 +181,32 @@ public sealed class TransferItemViewModel : LocalizedObservableObject
 
     public IRelayCommand RenameConflictCommand { get; }
 
+    internal int QueueIndex { get; set; }
+
+    internal bool IsFinished => _snapshot.IsFinished;
+
+    internal void ApplyProgress(long bytesTransferred)
+    {
+        if (!IsTransferring(_snapshot) || bytesTransferred <= _bytesTransferred)
+        {
+            return;
+        }
+
+        UpdateRate(bytesTransferred);
+        _bytesTransferred = bytesTransferred;
+        OnPropertyChanged(BytesChanged);
+        OnPropertyChanged(StatusChanged);
+        OnPropertyChanged(ProgressChanged);
+    }
+
     internal void Update(TransferTaskSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
+        if (_bytesTransferred == snapshot.BytesTransferred && _snapshot == snapshot)
+        {
+            return;
+        }
+
         if (snapshot.Id != Id)
         {
             throw new ArgumentException(
@@ -208,6 +237,7 @@ public sealed class TransferItemViewModel : LocalizedObservableObject
         }
 
         _snapshot = snapshot;
+        _bytesTransferred = snapshot.BytesTransferred;
         OnPropertyChanged(string.Empty);
         CancelCommand.NotifyCanExecuteChanged();
         PauseCommand.NotifyCanExecuteChanged();

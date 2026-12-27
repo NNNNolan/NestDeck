@@ -26,6 +26,12 @@ public sealed partial class SftpBrowserViewModel : LocalizedObservableObject, IA
     private readonly SftpFileOperations? _fileOperations;
     private readonly object _closingPanesLock = new();
     private readonly HashSet<Task> _closingPanes = [];
+    private readonly object _refreshLock = new();
+    private readonly List<SftpPaneViewModel> _refreshPanes = new(MaximumPaneCount);
+    private readonly Action _refreshTransfers;
+    private HashSet<(Guid? HostId, string Directory)> _pendingDirectories = [];
+    private HashSet<(Guid? HostId, string Directory)> _refreshingDirectories = [];
+    private bool _refreshScheduled;
     private ITransferQueue? _transferQueue;
     private ISshConnectionInteraction? _transferInteraction;
     private IRemoteBatchTransferQueue? _remoteBatchQueue;
@@ -75,6 +81,7 @@ public sealed partial class SftpBrowserViewModel : LocalizedObservableObject, IA
         }
 
         _initialLocalPath = initialLocalPath;
+        _refreshTransfers = () => _ = RefreshTransferPanesAsync();
         var local = new SftpPaneViewModel(this);
         var remote = new SftpPaneViewModel(this);
         Panes.Add(local);
@@ -910,40 +917,90 @@ public sealed partial class SftpBrowserViewModel : LocalizedObservableObject, IA
         object? sender,
         TransferTaskChangedEventArgs e)
     {
-        if (e.Task.State != TransferState.Succeeded ||
+        if (e.IsProgress || e.Change != TransferChangeKind.Updated || !e.Task.IsFinished ||
+            e.Task.State != TransferState.Succeeded ||
             Volatile.Read(ref _disposed) != 0)
         {
             return;
         }
 
-        if (!Dispatcher.UIThread.CheckAccess())
+        var local = e.Task.Direction == TransferDirection.Download;
+        var hostId = local ? null : e.Task.DestinationHostId;
+        var directory = SftpPathRules.GetParent(e.Task.DestinationPath,
+            local ? _localFileSystem.PathStyle : FilePathStyle.Posix);
+        if (directory is null || (!local && hostId is null))
         {
-            Dispatcher.UIThread.Post(
-                () => _ = RefreshLocalPanesAfterTransferAsync(),
-                DispatcherPriority.Background);
             return;
         }
 
-        _ = RefreshLocalPanesAfterTransferAsync();
+        lock (_refreshLock)
+        {
+            _pendingDirectories.Add((hostId, directory));
+            if (_refreshScheduled)
+            {
+                return;
+            }
+
+            _refreshScheduled = true;
+        }
+
+        Dispatcher.UIThread.Post(_refreshTransfers, DispatcherPriority.Background);
     }
 
-    private async Task RefreshLocalPanesAfterTransferAsync()
+    private async Task RefreshTransferPanesAsync()
     {
-        foreach (var pane in Panes
-                     .Where(candidate => candidate.IsLocal && candidate.IsReady)
-                     .ToArray())
+        while (Volatile.Read(ref _disposed) == 0)
         {
-            try
+            lock (_refreshLock)
             {
-                await pane.ReloadAsync().ConfigureAwait(true);
+                if (_pendingDirectories.Count == 0)
+                {
+                    _refreshScheduled = false;
+                    return;
+                }
+
+                (_pendingDirectories, _refreshingDirectories) = (_refreshingDirectories, _pendingDirectories);
             }
-            catch (Exception)
+
+            _refreshPanes.AddRange(Panes);
+            foreach (var pane in _refreshPanes)
             {
-                ReportLocalizedNotice(
-                    new LocalizedMessage("SftpReadDirectoryFailed"),
-                    null);
+                if (!pane.IsReady || pane.IsNavigating || !Panes.Contains(pane) ||
+                    !MatchesDestination(pane))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    await pane.ReloadAsync().ConfigureAwait(true);
+                }
+                catch (Exception)
+                {
+                    ReportLocalizedNotice(new LocalizedMessage("SftpReadDirectoryFailed"), null);
+                }
+            }
+
+            _refreshPanes.Clear();
+            _refreshingDirectories.Clear();
+        }
+    }
+
+    private bool MatchesDestination(SftpPaneViewModel pane)
+    {
+        var windows = pane.IsLocal && _localFileSystem.PathStyle == FilePathStyle.Windows;
+        var comparison = windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var separator = windows ? '\\' : '/';
+        var path = pane.CurrentPath.AsSpan().TrimEnd(separator);
+        foreach (var (hostId, directory) in _refreshingDirectories)
+        {
+            if (pane.Host?.Id == hostId && path.Equals(directory.AsSpan().TrimEnd(separator), comparison))
+            {
+                return true;
             }
         }
+
+        return false;
     }
 
     protected override void RefreshLocalizedProperties()

@@ -12,6 +12,8 @@ public interface ISshFixedCommandSession : ISshSessionConnection
     /// </summary>
     bool CanRunFixedCommands { get; }
 
+    bool CanReadProcSnapshot => false;
+
     /// <summary>
     /// Executes one command from the fixed action map without opening a terminal.
     /// </summary>

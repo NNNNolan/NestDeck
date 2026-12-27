@@ -27,6 +27,9 @@ internal static class SshFixedCommands
         SshContainerEngine engine = SshContainerEngine.Docker) => action switch
     {
         SshFixedAction.SystemIdentity => "uname -srm",
+        SshFixedAction.ProcSnapshot =>
+            "cat /proc/uptime && printf '\\036' && cat /proc/loadavg && printf '\\036' && " +
+            "cat /proc/stat && printf '\\036' && cat /proc/meminfo && printf '\\036' && cat /proc/net/dev",
         SshFixedAction.Uptime => "cat /proc/uptime",
         SshFixedAction.LoadAverage => "cat /proc/loadavg",
         SshFixedAction.CpuStatistics => "cat /proc/stat",

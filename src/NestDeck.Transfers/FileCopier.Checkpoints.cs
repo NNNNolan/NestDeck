@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using NestDeck.Core.Connections;
 using NestDeck.Core.Files;
@@ -7,7 +8,8 @@ namespace NestDeck.Transfers;
 
 public sealed partial class FileCopier
 {
-    private const int CheckpointInterval = 1024 * 1024;
+    private const int MinimumCheckpointBytes = 1024 * 1024;
+    private const int MaximumCheckpointBytes = 8 * MinimumCheckpointBytes;
 
     internal sealed class CheckpointOperation(
         TransferCheckpoint? current,
@@ -79,7 +81,7 @@ public sealed partial class FileCopier
                 }
 
                 void RecordCheckpoint() => operation.Record(new TransferCheckpoint(
-                    stagingPath, bytes, Convert.ToHexString(digest.GetCurrentHash()), sourceIdentity,
+                    stagingPath, bytes, CurrentHash(digest), sourceIdentity,
                     destinationIdentity, sourceEntry.LastWriteTimeUtc!.Value));
 
                 if (checkpoint is null)
@@ -88,11 +90,14 @@ public sealed partial class FileCopier
                 }
 
                 progress?.Report(bytes);
+                var lastCheckpoint = Stopwatch.GetTimestamp();
                 try
                 {
                     while (true)
                     {
-                        var read = await source.ReadAsync(buffer.AsMemory(0, CopyBufferSize), cancellationToken).ConfigureAwait(false);
+                        var remaining = MaximumCheckpointBytes - (int)(bytes - operation.Current!.Bytes);
+                        var read = await source.ReadAsync(buffer.AsMemory(0, Math.Min(CopyBufferSize, remaining)),
+                            cancellationToken).ConfigureAwait(false);
                         if (read == 0)
                         {
                             break;
@@ -106,10 +111,13 @@ public sealed partial class FileCopier
                         await staging.WriteAsync(buffer.AsMemory(0, read), CancellationToken.None).ConfigureAwait(false);
                         digest.AppendData(buffer, 0, read);
                         bytes += read;
-                        if (bytes - operation.Current!.Bytes >= CheckpointInterval)
+                        var pending = bytes - operation.Current!.Bytes;
+                        if (pending >= MaximumCheckpointBytes ||
+                            (pending >= MinimumCheckpointBytes && Stopwatch.GetElapsedTime(lastCheckpoint) >= TimeSpan.FromSeconds(1)))
                         {
                             await FlushCheckpointAsync(staging).ConfigureAwait(false);
                             RecordCheckpoint();
+                            lastCheckpoint = Stopwatch.GetTimestamp();
                         }
 
                         progress?.Report(bytes);
@@ -117,8 +125,11 @@ public sealed partial class FileCopier
                 }
                 catch (OperationCanceledException exception) when (operation.ShouldPause(exception))
                 {
-                    await FlushCheckpointAsync(staging).ConfigureAwait(false);
-                    RecordCheckpoint();
+                    if (bytes != operation.Current!.Bytes)
+                    {
+                        await FlushCheckpointAsync(staging).ConfigureAwait(false);
+                        RecordCheckpoint();
+                    }
                     throw;
                 }
 
@@ -127,8 +138,14 @@ public sealed partial class FileCopier
                     throw SourceChanged(request.SourcePath);
                 }
 
-                await FlushCheckpointAsync(staging).ConfigureAwait(false);
-                RecordCheckpoint();
+                if (bytes != operation.Current!.Bytes || bytes == 0)
+                {
+                    await FlushCheckpointAsync(staging).ConfigureAwait(false);
+                }
+                if (bytes != operation.Current.Bytes)
+                {
+                    RecordCheckpoint();
+                }
             }
 
             await VerifySourceStableAsync(request, sourceEntry, cancellationToken).ConfigureAwait(false);
@@ -252,7 +269,14 @@ public sealed partial class FileCopier
             bytes -= read;
         }
 
-        return Convert.ToHexString(digest.GetCurrentHash());
+        return CurrentHash(digest);
+    }
+
+    private static string CurrentHash(IncrementalHash digest)
+    {
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        digest.GetCurrentHash(hash);
+        return Convert.ToHexString(hash);
     }
 
     private static async ValueTask FlushCheckpointAsync(Stream stream)

@@ -10,6 +10,8 @@ internal sealed class FakeMonitorSshSessionConnection : ISshDockerCommandSession
 
     public bool CanRunFixedCommands { get; set; } = true;
 
+    public bool CanReadProcSnapshot { get; set; }
+
     internal Func<string, PtySize, CancellationToken, ValueTask<ISshTerminalChannel>>? OpenDockerTerminal { get; set; }
 
     public bool CanOpenDockerTerminal => OpenDockerTerminal is not null && IsConnected;

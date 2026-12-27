@@ -607,6 +607,9 @@ public sealed class SshConnectionFactory :
                 CanRunFixedCommands: true
             };
 
+        public bool CanReadProcSnapshot => CanRunFixedCommands &&
+            _connection is ISshFixedCommandSession { CanReadProcSnapshot: true };
+
         public bool CanRunShellCommands =>
             Volatile.Read(ref _disposed) == 0 &&
             _connection is ISshShellCommandSession

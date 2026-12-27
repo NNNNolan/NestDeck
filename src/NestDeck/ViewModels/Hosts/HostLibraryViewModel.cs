@@ -1513,9 +1513,13 @@ public sealed partial class HostLibraryViewModel : LocalizedObservableObject, ID
             _selectedHostIds.IntersectWith(filtered.Select(card => card.HostId));
         }
 
-        var pinnedCount = filtered.TakeWhile(card => card.IsPinned).Count();
-        PinnedHosts = filtered[..pinnedCount];
-        OtherHosts = filtered[pinnedCount..];
+        var pinnedCount = 0;
+        while (pinnedCount < filtered.Length && filtered[pinnedCount].IsPinned)
+        {
+            pinnedCount++;
+        }
+        PinnedHosts = new ArraySegment<HostCardViewModel>(filtered, 0, pinnedCount);
+        OtherHosts = new ArraySegment<HostCardViewModel>(filtered, pinnedCount, filtered.Length - pinnedCount);
         InspectedHost = filtered.FirstOrDefault(card => card.HostId == InspectedHost?.HostId)
             ?? filtered.FirstOrDefault();
         Hosts = filtered;

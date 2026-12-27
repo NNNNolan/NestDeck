@@ -219,14 +219,34 @@ public sealed class TransferStorageLease : IAsyncDisposable
     }
 }
 
-public sealed class TransferTaskChangedEventArgs(
+public readonly struct TransferTaskChangedEventArgs(
     TransferTaskSnapshot task,
-    TransferChangeKind change) : EventArgs
+    TransferChangeKind change)
 {
-    public TransferTaskSnapshot Task { get; } = task ??
+    private readonly TransferTaskSnapshot _task = task ??
         throw new ArgumentNullException(nameof(task));
 
+    public TransferTaskChangedEventArgs(TransferTaskSnapshot task, long bytesTransferred, bool hasCheckpoint)
+        : this(task, TransferChangeKind.Updated)
+    {
+        ProgressBytes = bytesTransferred;
+        _hasCheckpoint = hasCheckpoint;
+    }
+
+    private readonly bool _hasCheckpoint;
+
+    // Only observers requesting a full snapshot materialize the progress update.
+    public TransferTaskSnapshot Task => ProgressBytes is { } bytes
+        ? _task with { BytesTransferred = bytes, HasCheckpoint = _hasCheckpoint }
+        : _task;
+
+    public Guid Id => _task.Id;
+
+    public long? ProgressBytes { get; }
+
     public TransferChangeKind Change { get; } = change;
+
+    public bool IsProgress => ProgressBytes.HasValue;
 }
 
 public interface ITransferQueue : IAsyncDisposable
@@ -238,6 +258,8 @@ public interface ITransferQueue : IAsyncDisposable
     event EventHandler<TransferTaskChangedEventArgs>? TaskChanged;
 
     IReadOnlyList<TransferTaskSnapshot> GetTasks();
+
+    TransferTaskSnapshot? GetTask(Guid id) => GetTasks().FirstOrDefault(task => task.Id == id);
 
     TransferTaskSnapshot EnqueueDownload(TransferDownloadRequest request);
 

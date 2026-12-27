@@ -66,6 +66,46 @@ public sealed class SftpBrowserUiTests
     }
 
     [TestMethod]
+    public async Task TransferRefreshOnlyReloadsTheMatchingFinishedDestinationOnce()
+    {
+        var host = await _service.CreateAsync(CreateSshHost("Refresh", "example.org") with
+        {
+            SshOptions = new SshOptions { SftpStartupPath = "/srv" }
+        });
+        var remote = new UiSftpDirectorySession { WorkingDirectory = "/srv" };
+        remote.SetEntries("/srv", FileEntryFor("/srv/a", "a", 1));
+        var factory = new UiSftpConnectionFactory();
+        factory.EnqueueSession(remote);
+        await RunUiAsync(async () =>
+        {
+            UseTestTheme();
+            var queue = new RecordingTransferQueue();
+            await using var browser = new SftpBrowserViewModel(_service, new LocalFileSystem(), factory, _testDirectory);
+            browser.ConfigureTransfers(queue, new SshConnectionInteractionViewModel());
+            await browser.InitializeAsync();
+            await browser.OpenHostAsync(host);
+            var initial = remote.ListCallCount("/srv");
+            var upload = RecordingTransferQueue.Snapshot(Guid.NewGuid(), TransferState.Succeeded, true) with
+            {
+                Direction = TransferDirection.Upload,
+                DestinationHostId = host.Id,
+                DestinationPath = "/srv/a"
+            };
+            queue.Raise(upload with { IsFinished = false }, TransferChangeKind.Updated);
+            queue.Raise(upload, TransferChangeKind.Removed);
+            queue.Raise(upload with { DestinationPath = "/other/a" }, TransferChangeKind.Updated);
+            queue.Raise(upload with { DestinationHostId = Guid.NewGuid() }, TransferChangeKind.Updated);
+            Dispatcher.UIThread.RunJobs();
+            Assert.AreEqual(initial, remote.ListCallCount("/srv"));
+            queue.Raise(upload, TransferChangeKind.Updated);
+            queue.Raise(upload with { Id = Guid.NewGuid(), DestinationPath = "/srv/b" }, TransferChangeKind.Updated);
+            await WaitUntilAsync(() => remote.ListCallCount("/srv") > initial, "Upload did not refresh the destination.");
+            Dispatcher.UIThread.RunJobs();
+            Assert.AreEqual(initial + 1, remote.ListCallCount("/srv"));
+        });
+    }
+
+    [TestMethod]
     public async Task ShowSftp_LeaveKeepsReadyRemotePanes()
     {
         var localDirectory = Path.Combine(_testDirectory, "local");

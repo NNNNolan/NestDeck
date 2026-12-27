@@ -10,9 +10,6 @@ internal sealed class SshMonitorSampler
     private const int ProcessLimit = 4;
     private static readonly TimeSpan DefaultCommandTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan DefaultSampleTimeout = TimeSpan.FromSeconds(10);
-    private static readonly Regex ProcessLine = new(
-        @"^\s*(\d+)\s+(.+?)\s+([0-9]+(?:\.[0-9]+)?)\s+(\d+)\s*$",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex DiskLine = new(
         @"^\s*(\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)%\s+(.+?)\s*$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -67,49 +64,36 @@ internal sealed class SshMonitorSampler
         sampleTimeout.CancelAfter(_sampleTimeout);
         var sampleToken = sampleTimeout.Token;
 
-        var uptime = ParseUptime(
-            await ProbeAsync(
-                connection,
-                SshFixedAction.Uptime,
-                sampleToken,
-                cancellationToken).ConfigureAwait(false));
-        var load = ParseLoad(
-            await ProbeAsync(
-                connection,
-                SshFixedAction.LoadAverage,
-                sampleToken,
-                cancellationToken).ConfigureAwait(false));
-        var cpu = ParseCpu(
-            await ProbeAsync(
-                connection,
-                SshFixedAction.CpuStatistics,
-                sampleToken,
-                cancellationToken).ConfigureAwait(false));
-        var memoryProbe = await ProbeAsync(
-                connection,
-                SshFixedAction.MemoryInfo,
-                sampleToken,
-                cancellationToken)
-            .ConfigureAwait(false);
-        var (memory, swap) = ParseMemory(memoryProbe);
-        var processes = ParseProcesses(
-            await ProbeAsync(
-                connection,
-                SshFixedAction.ProcessList,
-                sampleToken,
-                cancellationToken).ConfigureAwait(false));
-        var network = ParseNetwork(
-            await ProbeAsync(
-                connection,
-                SshFixedAction.NetworkCounters,
-                sampleToken,
-                cancellationToken).ConfigureAwait(false));
-        var disks = ParseDisks(
-            await ProbeAsync(
-                connection,
-                SshFixedAction.DiskUsage,
-                sampleToken,
-                cancellationToken).ConfigureAwait(false));
+        ValueTask<ProbeResult> Probe(SshFixedAction action) =>
+            ProbeAsync(connection, action, sampleToken, cancellationToken);
+
+        string[]? sections = null;
+        if (connection.CanReadProcSnapshot)
+        {
+            var combined = await Probe(SshFixedAction.ProcSnapshot).ConfigureAwait(false);
+            if (combined.Output?.Split('\u001e', 6) is { Length: 5 } fields)
+            {
+                sections = fields;
+            }
+            else
+            {
+                // Retry independently so a missing /proc file only affects its own metric.
+                System.Diagnostics.Trace.TraceWarning("SSH monitor snapshot unavailable ({0}), probing individually.",
+                    combined.Output is null ? combined.Failure : SshMonitorReadingState.Malformed);
+            }
+        }
+
+        ValueTask<ProbeResult> ReadSection(int index, SshFixedAction action) => sections is null
+            ? Probe(action)
+            : ValueTask.FromResult(ProbeResult.Success(sections[index]));
+
+        var uptime = ParseUptime(await ReadSection(0, SshFixedAction.Uptime).ConfigureAwait(false));
+        var load = ParseLoad(await ReadSection(1, SshFixedAction.LoadAverage).ConfigureAwait(false));
+        var cpu = ParseCpu(await ReadSection(2, SshFixedAction.CpuStatistics).ConfigureAwait(false));
+        var (memory, swap) = ParseMemory(await ReadSection(3, SshFixedAction.MemoryInfo).ConfigureAwait(false));
+        var processes = ParseProcesses(await Probe(SshFixedAction.ProcessList).ConfigureAwait(false));
+        var network = ParseNetwork(await ReadSection(4, SshFixedAction.NetworkCounters).ConfigureAwait(false));
+        var disks = ParseDisks(await Probe(SshFixedAction.DiskUsage).ConfigureAwait(false));
 
         cancellationToken.ThrowIfCancellationRequested();
         return new SshMonitorSample(
@@ -173,7 +157,7 @@ internal sealed class SshMonitorSampler
                 return ProbeResult.Failed(ClassifyFailure(result));
             }
 
-            return ProbeResult.Success(result);
+            return ProbeResult.Success(result.StandardOutput);
         }
         catch (OperationCanceledException)
         {
@@ -223,12 +207,12 @@ internal sealed class SshMonitorSampler
 
     private static SshMonitorReading<SshUptimeMetrics> ParseUptime(ProbeResult probe)
     {
-        if (probe.Result is not { } result)
+        if (probe.Output is not { } result)
         {
             return new SshMonitorReading<SshUptimeMetrics>(null, probe.Failure);
         }
 
-        var fields = SplitFields(result.StandardOutput);
+        var fields = SplitFields(result);
         if (fields.Length == 0 ||
             !double.TryParse(
                 fields[0],
@@ -259,12 +243,12 @@ internal sealed class SshMonitorSampler
 
     private static SshMonitorReading<SshLoadMetrics> ParseLoad(ProbeResult probe)
     {
-        if (probe.Result is not { } result)
+        if (probe.Output is not { } result)
         {
             return new SshMonitorReading<SshLoadMetrics>(null, probe.Failure);
         }
 
-        var fields = SplitFields(result.StandardOutput);
+        var fields = SplitFields(result);
         if (fields.Length < 3 ||
             !TryParseNonNegative(fields[0], out var oneMinute) ||
             !TryParseNonNegative(fields[1], out var fiveMinutes) ||
@@ -282,13 +266,13 @@ internal sealed class SshMonitorSampler
 
     private SshMonitorReading<SshCpuMetrics> ParseCpu(ProbeResult probe)
     {
-        if (probe.Result is not { } result)
+        if (probe.Output is not { } result)
         {
             return new SshMonitorReading<SshCpuMetrics>(null, probe.Failure);
         }
 
         if (!TryParseCpu(
-                result.StandardOutput,
+                result,
                 out var counters,
                 out var logicalProcessorCount))
         {
@@ -323,14 +307,14 @@ internal sealed class SshMonitorSampler
         SshMonitorReading<SshMemoryMetrics> Memory,
         SshMonitorReading<SshSwapMetrics> Swap) ParseMemory(ProbeResult probe)
     {
-        if (probe.Result is not { } result)
+        if (probe.Output is not { } result)
         {
             return (
                 new SshMonitorReading<SshMemoryMetrics>(null, probe.Failure),
                 new SshMonitorReading<SshSwapMetrics>(null, probe.Failure));
         }
 
-        var values = ReadMemoryValues(result.StandardOutput);
+        var values = ReadMemoryValues(result);
         return (
             ParseMemoryMetrics(values),
             ParseSwapMetrics(values));
@@ -432,80 +416,101 @@ internal sealed class SshMonitorSampler
     private static SshMonitorReading<IReadOnlyList<SshProcessMetrics>> ParseProcesses(
         ProbeResult probe)
     {
-        if (probe.Result is not { } result)
+        if (probe.Output is not { } result)
         {
             return new SshMonitorReading<IReadOnlyList<SshProcessMetrics>>(
                 null,
                 probe.Failure);
         }
 
-        var processes = new List<SshProcessMetrics>();
-        using var reader = new StringReader(result.StandardOutput);
-        while (reader.ReadLine() is { } line)
+        var output = result.AsSpan();
+        Span<ProcessCandidate> top = stackalloc ProcessCandidate[ProcessLimit];
+        var count = 0;
+        foreach (var raw in output.EnumerateLines())
         {
-            if (string.IsNullOrWhiteSpace(line))
+            var line = raw.Trim();
+            if (line.IsEmpty)
             {
                 continue;
             }
 
-            var match = ProcessLine.Match(line);
-            if (!match.Success ||
-                !int.TryParse(
-                    match.Groups[1].Value,
-                    NumberStyles.None,
-                    CultureInfo.InvariantCulture,
-                    out var processId) ||
-                processId <= 0 ||
-                !TryParseNonNegative(match.Groups[3].Value, out var cpuPercent) ||
-                !ulong.TryParse(
-                    match.Groups[4].Value,
-                    NumberStyles.None,
-                    CultureInfo.InvariantCulture,
-                    out var residentKilobytes))
+            // Process names may contain spaces. Read PID from the left and CPU/RSS from the right.
+            var rss = TakeLastField(ref line);
+            var cpu = TakeLastField(ref line);
+            var separator = 0;
+            while (separator < line.Length && !char.IsWhiteSpace(line[separator]))
             {
-                return new SshMonitorReading<IReadOnlyList<SshProcessMetrics>>(
-                    null,
-                    SshMonitorReadingState.Malformed);
+                separator++;
             }
 
-            try
+            var name = line[separator..].TrimStart();
+            if (name.IsEmpty || !int.TryParse(line[..separator], NumberStyles.None, CultureInfo.InvariantCulture, out var id) ||
+                id <= 0 || cpu.IsEmpty || !char.IsAsciiDigit(cpu[0]) || !char.IsAsciiDigit(cpu[^1]) ||
+                !double.TryParse(cpu, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var percent) ||
+                !double.IsFinite(percent) || !ulong.TryParse(rss, NumberStyles.None, CultureInfo.InvariantCulture, out var kb) ||
+                kb > ulong.MaxValue / 1024)
             {
-                processes.Add(new SshProcessMetrics(
-                    processId,
-                    match.Groups[2].Value.Trim(),
-                    cpuPercent,
-                    checked(residentKilobytes * 1024)));
+                return new(null, SshMonitorReadingState.Malformed);
             }
-            catch (OverflowException)
+
+            output.Overlaps(name, out var offset);
+            var candidate = new ProcessCandidate(id, percent, kb * 1024, offset, name.Length);
+            var index = 0;
+            while (index < count && !candidate.RanksBefore(top[index]))
             {
-                return new SshMonitorReading<IReadOnlyList<SshProcessMetrics>>(
-                    null,
-                    SshMonitorReadingState.Malformed);
+                index++;
             }
+            if (index == ProcessLimit)
+            {
+                continue;
+            }
+
+            count = Math.Min(count + 1, ProcessLimit);
+            for (var i = count - 1; i > index; i--)
+            {
+                top[i] = top[i - 1];
+            }
+            top[index] = candidate;
         }
 
-        if (processes.Count == 0)
+        if (count == 0)
         {
-            return new SshMonitorReading<IReadOnlyList<SshProcessMetrics>>(
-                null,
-                SshMonitorReadingState.Malformed);
+            return new(null, SshMonitorReadingState.Malformed);
         }
 
-        var top = processes
-            .OrderByDescending(static process => process.CpuPercent)
-            .ThenByDescending(static process => process.ResidentSetBytes)
-            .ThenBy(static process => process.ProcessId)
-            .Take(ProcessLimit)
-            .ToArray();
-        return new SshMonitorReading<IReadOnlyList<SshProcessMetrics>>(
-            top,
-            SshMonitorReadingState.Available);
+        var processes = new SshProcessMetrics[count];
+        for (var i = 0; i < count; i++)
+        {
+            var process = top[i];
+            processes[i] = new SshProcessMetrics(process.Id, output.Slice(process.Offset, process.Length).ToString(),
+                process.Cpu, process.Bytes);
+        }
+        return new(processes, SshMonitorReadingState.Available);
+    }
+
+    private static ReadOnlySpan<char> TakeLastField(ref ReadOnlySpan<char> line)
+    {
+        var start = line.Length;
+        while (start > 0 && !char.IsWhiteSpace(line[start - 1]))
+        {
+            start--;
+        }
+
+        var field = line[start..];
+        line = line[..start].TrimEnd();
+        return field;
+    }
+
+    private readonly record struct ProcessCandidate(int Id, double Cpu, ulong Bytes, int Offset, int Length)
+    {
+        public bool RanksBefore(ProcessCandidate other) =>
+            Cpu != other.Cpu ? Cpu > other.Cpu : Bytes != other.Bytes ? Bytes > other.Bytes : Id < other.Id;
     }
 
     private SshMonitorReading<IReadOnlyList<SshNetworkInterfaceMetrics>> ParseNetwork(
         ProbeResult probe)
     {
-        if (probe.Result is not { } result)
+        if (probe.Output is not { } result)
         {
             return new SshMonitorReading<IReadOnlyList<SshNetworkInterfaceMetrics>>(
                 null,
@@ -513,7 +518,7 @@ internal sealed class SshMonitorSampler
         }
 
         if (!TryParseNetworkCounters(
-                result.StandardOutput,
+                result,
                 out var currentCounters))
         {
             return new SshMonitorReading<IReadOnlyList<SshNetworkInterfaceMetrics>>(
@@ -562,7 +567,7 @@ internal sealed class SshMonitorSampler
     private static SshMonitorReading<IReadOnlyList<SshDiskMetrics>> ParseDisks(
         ProbeResult probe)
     {
-        if (probe.Result is not { } result)
+        if (probe.Output is not { } result)
         {
             return new SshMonitorReading<IReadOnlyList<SshDiskMetrics>>(
                 null,
@@ -570,7 +575,7 @@ internal sealed class SshMonitorSampler
         }
 
         var disks = new List<SshDiskMetrics>();
-        using var reader = new StringReader(result.StandardOutput);
+        using var reader = new StringReader(result);
         while (reader.ReadLine() is { } line)
         {
             if (string.IsNullOrWhiteSpace(line) ||
@@ -802,10 +807,10 @@ internal sealed class SshMonitorSampler
         IReadOnlyDictionary<string, NetworkCounters> Counters);
 
     private readonly record struct ProbeResult(
-        SshCommandResult? Result,
+        string? Output,
         SshMonitorReadingState Failure)
     {
-        public static ProbeResult Success(SshCommandResult result) =>
+        public static ProbeResult Success(string result) =>
             new(result, SshMonitorReadingState.Available);
 
         public static ProbeResult Failed(SshMonitorReadingState failure) =>

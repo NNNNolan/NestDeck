@@ -18,6 +18,7 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
     private const int ReadBufferSize = 32 * 1024;
     private readonly SshSessionTabViewModel _session;
     private readonly TerminalCore _terminal;
+    private readonly TerminalFrameScheduler _frames;
     private readonly InputEncoder _input = new();
     private readonly SshPromptPresentation _prompts = new();
     private FrameSnapshot? _shellFrame;
@@ -39,6 +40,7 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
     public SshTerminalPaneViewModel(SshSessionTabViewModel session)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
+        _frames = new TerminalFrameScheduler(PublishFrame);
         _terminal = TerminalCore.Create(
             new TerminalCoreOptions(ToTerminalSize(_ptySize)),
             new PaneEffects(this));
@@ -495,7 +497,14 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
             InvalidateCompletionDraft();
         }
 
-        PublishFrame(force: promptChanged || capturedBoundary);
+        if (_completionStart is not null && !promptChanged && !capturedBoundary)
+        {
+            PublishFrame(force: false);
+        }
+        else
+        {
+            _frames.Request(force: promptChanged || capturedBoundary);
+        }
 
         // A split control sequence can finish without changing any cells or publishing a frame.
         if (_parserReady is { } ready && _terminal.IsParserGround)
@@ -511,11 +520,19 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
         CancellationToken cancellationToken)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(ReadBufferSize);
+        var read = 0;
+        Action consume = () =>
+        {
+            if (version == Volatile.Read(ref _readVersion) && ReferenceEquals(handle, _handle))
+            {
+                WriteOutput(buffer.AsSpan(0, read));
+            }
+        };
         try
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                var read = await handle
+                read = await handle
                     .ReadAsync(buffer.AsMemory(0, ReadBufferSize), cancellationToken)
                     .ConfigureAwait(false);
                 if (read == 0)
@@ -525,6 +542,7 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
                         if (version == Volatile.Read(ref _readVersion) &&
                             ReferenceEquals(handle, _handle))
                         {
+                            _frames.Flush();
                             _session.PaneExited(this, handle.Generation);
                         }
                     }, DispatcherPriority.Background);
@@ -532,14 +550,7 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
                 }
 
                 // Wait for the UI to consume this slice before reusing the pooled buffer.
-                await Dispatcher.UIThread.InvokeAsync(() =>
-                {
-                    if (version == Volatile.Read(ref _readVersion) &&
-                        ReferenceEquals(handle, _handle))
-                    {
-                        WriteOutput(buffer.AsSpan(0, read));
-                    }
-                }, DispatcherPriority.Background);
+                await Dispatcher.UIThread.InvokeAsync(consume, DispatcherPriority.Background);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -595,6 +606,7 @@ public sealed partial class SshTerminalPaneViewModel : LocalizedObservableObject
 
     private void StopReads()
     {
+        _frames.Reset();
         _parserReady?.TrySetCanceled();
         _parserReady = null;
         var cancellation = _readCancellation;

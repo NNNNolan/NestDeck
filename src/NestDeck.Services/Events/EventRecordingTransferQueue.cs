@@ -44,6 +44,8 @@ public sealed class EventRecordingTransferQueue : ITransferQueue, IRemoteBatchTr
 
     public IReadOnlyList<TransferTaskSnapshot> GetTasks() => _inner.GetTasks();
 
+    public TransferTaskSnapshot? GetTask(Guid id) => _inner.GetTask(id);
+
     public TransferTaskSnapshot EnqueueDownload(TransferDownloadRequest request) =>
         _inner.EnqueueDownload(request);
 
@@ -127,17 +129,11 @@ public sealed class EventRecordingTransferQueue : ITransferQueue, IRemoteBatchTr
                 exception.GetType().Name);
         }
 
-        var handlers = TaskChanged?.GetInvocationList();
-        if (handlers is null)
-        {
-            return;
-        }
-
-        foreach (var handler in handlers)
+        foreach (var handler in Delegate.EnumerateInvocationList(TaskChanged))
         {
             try
             {
-                ((EventHandler<TransferTaskChangedEventArgs>)handler)(this, args);
+                handler(this, args);
             }
             catch (Exception exception)
             {
@@ -150,7 +146,7 @@ public sealed class EventRecordingTransferQueue : ITransferQueue, IRemoteBatchTr
 
     private void Capture(TransferTaskChangedEventArgs args)
     {
-        if (args.Change != TransferChangeKind.Updated ||
+        if (args.IsProgress || args.Change != TransferChangeKind.Updated ||
             !args.Task.IsFinished ||
             !TryMapStage(args.Task.State, out var stage))
         {
