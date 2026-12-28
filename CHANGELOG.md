@@ -4,6 +4,10 @@
 
 ## English
 
+### 1.0.12
+
+Fixed an issue where scrolling during text selection in a desktop SSH terminal could change the text copied to the clipboard. [Full release notes](changelogs/release-notes-1.0.12.md#english)
+
 ### 1.0.11
 
 Desktop update checks show release notes in the app language. SFTP editing cleans up synced temporary files when editing ends. [Full release notes](changelogs/release-notes-1.0.11.md#english)
@@ -37,6 +41,10 @@ Remote is now NestDeck. For the first desktop upgrade, quit Remote, install Nest
 Added Android and iOS clients and improved path completion, terminal scrolling, and AI command approval on desktop. [Full release notes](changelogs/release-notes-1.0.7.md#english)
 
 ## 简体中文
+
+### 1.0.12
+
+修复桌面端 SSH 终端拖选文字时滚动滚轮导致选区错位、复制内容变化的问题。[1.0.12 更新说明](changelogs/release-notes-1.0.12.md#简体中文)
 
 ### 1.0.11
 

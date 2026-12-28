@@ -34,9 +34,10 @@ public partial class SshTerminalPaneView : UserControl
     private CancellationTokenSource? _pathCompletion;
     private bool _tabPending;
     private long _shownCompletionRevision;
-    private ViewportPoint? _selectionStart;
+    private ViewportPoint _selectionStart;
+    private ulong _selectionRowId;
+    private ViewportPoint _lastSelectionCell;
     private IPointer? _selectionPointer;
-    private bool _selectionMoved;
     private bool _contextMenuWithShift;
 
     public SshTerminalPaneView()
@@ -1038,7 +1039,7 @@ public partial class SshTerminalPaneView : UserControl
             return;
         }
 
-        if (_selectionStart.HasValue && e.Kind != TerminalPointerKind.Wheel)
+        if (_selectionPointer is not null && e.Kind != TerminalPointerKind.Wheel)
         {
             return;
         }
@@ -1104,7 +1105,8 @@ public partial class SshTerminalPaneView : UserControl
         _contextMenuWithShift = false;
         if (_pane is not { } pane || !e.GetCurrentPoint(Terminal).Properties.IsLeftButtonPressed ||
             pane.IsMouseTracking && !e.KeyModifiers.HasFlag(KeyModifiers.Shift) ||
-            Terminal.CellAt(e.GetPosition(Terminal)) is not { } start)
+            Terminal.CellAt(e.GetPosition(Terminal)) is not { } start ||
+            Terminal.Snapshot is not { } frame || (uint)start.Row >= (uint)frame.Rows.Length)
         {
             return;
         }
@@ -1112,6 +1114,8 @@ public partial class SshTerminalPaneView : UserControl
         Terminal.Focus();
         ResetTerminalSelection(releaseCapture: true);
         _selectionStart = start;
+        _selectionRowId = frame.Rows[start.Row].RowId;
+        _lastSelectionCell = start;
         _selectionPointer = e.Pointer;
         e.Pointer.Capture(Terminal);
         if (e.ClickCount == 2)
@@ -1129,43 +1133,54 @@ public partial class SshTerminalPaneView : UserControl
 
     private void OnTerminalSelectionMoved(object? sender, PointerEventArgs e)
     {
-        if (_pane is not { } pane ||
-            _selectionStart is not { } start ||
-            !ReferenceEquals(e.Pointer, _selectionPointer))
+        if (!ReferenceEquals(e.Pointer, _selectionPointer))
         {
             return;
         }
 
         e.Handled = true;
-        if (!e.GetCurrentPoint(Terminal).Properties.IsLeftButtonPressed ||
-            TerminalCellAt(e.GetPosition(Terminal)) is not { } end)
+        if (e.GetCurrentPoint(Terminal).Properties.IsLeftButtonPressed)
+        {
+            UpdateTerminalSelection(e.GetPosition(Terminal));
+        }
+    }
+
+    private void UpdateTerminalSelection(Point position)
+    {
+        // A wheel event can move the viewport under a stationary pointer before release.
+        if (_pane is not { } pane || TerminalCellAt(position) is not { } end ||
+            end == _lastSelectionCell || Terminal.Snapshot is not { } frame)
         {
             return;
         }
 
-        if (start != end)
+        _lastSelectionCell = end;
+        if ((uint)_selectionStart.Row >= (uint)frame.Rows.Length || frame.Rows[_selectionStart.Row].RowId != _selectionRowId)
         {
-            _selectionMoved = true;
-            pane.SelectText(start, end);
+            // Keep the native selection if the anchor has scrolled out of view.
+            var row = 0;
+            while (row < frame.Rows.Length && frame.Rows[row].RowId != _selectionRowId)
+            {
+                row++;
+            }
+            if (row == frame.Rows.Length)
+            {
+                return;
+            }
+            _selectionStart = _selectionStart with { Row = row };
         }
+        pane.SelectText(_selectionStart, end);
     }
 
     private void OnTerminalSelectionReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (_selectionStart is not { } start ||
-            !ReferenceEquals(e.Pointer, _selectionPointer))
+        if (!ReferenceEquals(e.Pointer, _selectionPointer))
         {
             return;
         }
 
-        var pane = _pane;
-        var end = TerminalCellAt(e.GetPosition(Terminal));
-        var selectionChanged = _selectionMoved || end is { } cell && start != cell;
+        UpdateTerminalSelection(e.GetPosition(Terminal));
         ResetTerminalSelection(releaseCapture: true);
-        if (selectionChanged && pane is not null && end is { } selected)
-        {
-            pane.SelectText(start, selected);
-        }
 
         e.Handled = true;
     }
@@ -1182,8 +1197,6 @@ public partial class SshTerminalPaneView : UserControl
     {
         var pointer = _selectionPointer;
         _selectionPointer = null;
-        _selectionStart = null;
-        _selectionMoved = false;
         if (releaseCapture)
         {
             pointer?.Capture(null);

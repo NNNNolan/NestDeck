@@ -1625,7 +1625,10 @@ public sealed class SshSessionUiTests
     }
 
     [TestMethod]
-    public async Task TerminalHistory_ShowsScrollbarOnOverflowAndTracksWheelAndDrag()
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public async Task TerminalHistory_ShowsScrollbarOnOverflowAndTracksWheelAndDrag(bool holdSelection, bool extend)
     {
         var host = await _service.CreateAsync(CreateHost("History", "127.0.0.1"));
         var channel = new FakeSshTerminalChannel("first");
@@ -1655,13 +1658,36 @@ public sealed class SshSessionUiTests
                 channel.EmitOutput("\r\nextra");
                 await WaitUntilAsync(() => scroll.IsEffectivelyVisible && scroll.Offset.Y > 0,
                     "The first history row should reveal the scrollbar.");
-                channel.EmitOutput(string.Concat(Enumerable.Repeat("\r\nmore", rows)));
+                channel.EmitOutput(string.Concat(Enumerable.Range(0, rows).Select(i => $"\r\nmore{i:D2}")));
                 await WaitUntilAsync(() => scroll.Offset.Y >= scroll.Viewport.Height &&
                     scroll.Offset.Y == scroll.Extent.Height - scroll.Viewport.Height, "Not at bottom.");
-                var point = terminal.TranslatePoint(terminal.CellBounds(2, 0, 1).Center, window)!.Value;
-                window.MouseWheel(point, new Vector(0, 1), RawInputModifiers.None);
+                var startCell = terminal.TranslatePoint(terminal.CellBounds(0, 1, 1).Center, window)!.Value;
+                var endCell = terminal.TranslatePoint(terminal.CellBounds(5, 2, 1).Center, window)!.Value;
+                window.MouseDown(startCell, Avalonia.Input.MouseButton.Left);
+                window.MouseMove(endCell, RawInputModifiers.LeftMouseButton);
+                if (!holdSelection)
+                {
+                    window.MouseUp(endCell, Avalonia.Input.MouseButton.Left);
+                }
+                var selected = "more01\nmore02";
+                Assert.AreEqual(selected, pane.GetSelectedText());
+                window.MouseWheel(endCell, new Vector(0, 1),
+                    holdSelection ? RawInputModifiers.LeftMouseButton : RawInputModifiers.None);
                 await WaitUntilAsync(() => pane.IsViewingHistory &&
                     scroll.Offset.Y < scroll.Extent.Height - scroll.Viewport.Height, "Wheel did not move the thumb.");
+                if (extend)
+                {
+                    endCell = terminal.TranslatePoint(terminal.CellBounds(5, 6, 1).Center, window)!.Value;
+                    window.MouseMove(endCell, RawInputModifiers.LeftMouseButton);
+                    selected += "\nmore03";
+                }
+                if (holdSelection)
+                {
+                    window.MouseUp(endCell, Avalonia.Input.MouseButton.Left);
+                }
+                Assert.AreEqual(selected, pane.GetSelectedText());
+                Assert.AreEqual(4, pane.Snapshot!.Selection[0].Row);
+                Assert.AreEqual(extend ? 6 : 5, pane.Snapshot.Selection[^1].Row);
 
                 var start = scroll.TranslatePoint(new Point(5, scroll.Bounds.Height * 0.7), window)!.Value;
                 var top = scroll.TranslatePoint(new Point(5, 1), window)!.Value;
@@ -1670,7 +1696,14 @@ public sealed class SshSessionUiTests
                 window.MouseUp(top, Avalonia.Input.MouseButton.Left);
                 await WaitUntilAsync(() => pane.Snapshot!.Scrollbar.Offset == 0, "Dragging did not reach history start.");
                 StringAssert.StartsWith(RowText(pane.Snapshot!.Rows[0]), "first");
+                Assert.AreEqual(selected, pane.GetSelectedText());
+                Assert.IsEmpty(pane.Snapshot.Selection);
                 await WaitUntilAsync(() => terminal.IsFocused, "Dragging lost keyboard focus.");
+                var clipboard = TopLevel.GetTopLevel(window)!.Clipboard!;
+                await clipboard.SetTextAsync("before");
+                window.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, string.Empty);
+                window.KeyRelease(Key.C, RawInputModifiers.Control, PhysicalKey.C, string.Empty);
+                await WaitForClipboardTextAsync(clipboard, selected, "Scrolling changed the copied text.");
 
                 window.KeyTextInput("x");
                 await WaitUntilAsync(() => !pane.IsViewingHistory &&
