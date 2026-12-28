@@ -1222,9 +1222,11 @@ public sealed class VncSession : IVncSession
         {
             try { await receive.ConfigureAwait(false); } catch { /* reported through Disconnected */ }
         }
+        _framebuffer.Clear();
+        _decoder?.Dispose();
+        _decoder = null;
         Files?.Close(null);
         if (_audio is { } audio) { await audio.DisposeAsync().ConfigureAwait(false); }
-        _decoder?.Dispose();
         _lifetime.Dispose();
     }
 

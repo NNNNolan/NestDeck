@@ -20,6 +20,16 @@ internal sealed class VncFramebuffer
     internal int Width { get; private set; }
     internal int Height { get; private set; }
 
+    internal void Clear()
+    {
+        lock (_gate)
+        {
+            _pixels = [];
+            Width = Height = 0;
+            _dirty = false;
+        }
+    }
+
     internal void Resize(int width, int height)
     {
         if (width is < 1 or > MaxSide || height is < 1 or > MaxSide)

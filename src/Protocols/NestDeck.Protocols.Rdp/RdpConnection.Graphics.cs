@@ -21,7 +21,6 @@ internal sealed partial class RdpConnection
                 // The graphics channel holds this gate while decoding into the borrowed buffer.
                 surface = new Framebuffer(frame.Width, frame.Height, frame.Pixels, _surfaceGate);
                 Framebuffer = surface;
-                _orderSurface.Current = surface;
                 _width = frame.Width;
                 _height = frame.Height;
             }

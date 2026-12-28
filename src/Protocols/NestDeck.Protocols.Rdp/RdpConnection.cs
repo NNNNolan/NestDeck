@@ -77,8 +77,8 @@ internal sealed partial class RdpConnection : IAsyncDisposable
     private Mppc? _mppc;                    // server→client bulk decompression (shared history)
 
     // Replaced under _surfaceGate by classic activation or GFX updates; readers retain one surface reference.
-    private volatile Framebuffer _framebuffer = new(1, 1);
-    internal Framebuffer Framebuffer { get => _framebuffer; private set => _framebuffer = value; }
+    private readonly Framebuffer _initialFramebuffer;
+    internal Framebuffer Framebuffer { get => _orderSurface.Current; private set => _orderSurface.Current = value; }
     internal RemoteAppWindowDecoder? RemoteWindows { get; }
     internal event Action? FrameUpdated;
     internal event Action<ChannelPayload>? ChannelData;
@@ -95,6 +95,7 @@ internal sealed partial class RdpConnection : IAsyncDisposable
             throw new ArgumentException("RemoteApp requires the classic RAIL graphics path.", nameof(options));
         }
         _options = options;
+        _initialFramebuffer = Framebuffer;
         AutoReconnectCookie = options.ReconnectCookie;
         RemoteWindows = options.RemoteApp is null ? null : new RemoteAppWindowDecoder();
         Network = new(options.AdaptiveNetwork);
@@ -721,7 +722,6 @@ internal sealed partial class RdpConnection : IAsyncDisposable
         lock (_surfaceGate)
         {
             if (!_graphicsActive) { Framebuffer = new Framebuffer(_width, _height); }
-            _orderSurface.Current = Framebuffer;
         }
         if (!_options.DrawingOrders && RemoteWindows is null)
         {
@@ -742,7 +742,7 @@ internal sealed partial class RdpConnection : IAsyncDisposable
     /// <summary>Forwards drawing orders to the framebuffer of the current activation (it is replaced on a resize).</summary>
     private sealed class OrderSurface : IOrderTarget
     {
-        internal Framebuffer Current { get; set; } = new(1, 1);
+        internal volatile Framebuffer Current = new(1, 1);
 
         /// <summary>Operations drawn per kind: fill, DstBlt, PatBlt, ScrBlt, MemBlt (diagnostics and interop tests).</summary>
         internal readonly int[] _counts = new int[5];
@@ -1062,6 +1062,11 @@ internal sealed partial class RdpConnection : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        lock (_surfaceGate)
+        {
+            Framebuffer = _initialFramebuffer;
+            _orders = null;
+        }
         await SayGoodbyeAsync().ConfigureAwait(false);
         _sendStop.Cancel();
         CloseSocket();

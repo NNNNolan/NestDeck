@@ -2015,6 +2015,24 @@ public sealed class RdpSessionUiTests
                 window.Activate();
                 window.RestoreTrayWindows();
                 await WaitUntilAsync(() => view.HasFrameBitmap, "The RDP bitmap was not restored from the tray.");
+
+                var session = workspace.SelectedRdpSession!;
+                var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                connection.DisposeDelay = release.Task;
+                var close = workspace.CloseSessionAsync(session);
+                try
+                {
+                    Assert.IsFalse(close.IsCompleted);
+                    Assert.IsFalse(view.HasFrameBitmap);
+                    Assert.IsFalse(session.HasRemoteFrame);
+                    Assert.IsFalse(session.HasCachedFrameBitmap);
+                }
+                finally
+                {
+                    release.SetResult();
+                    await close;
+                }
+                Assert.IsFalse(workspace.Tabs.Contains(session));
             }
             finally
             {
@@ -2025,7 +2043,9 @@ public sealed class RdpSessionUiTests
     }
 
     [TestMethod]
-    public async Task WorkspaceMinimizeTrayHideAndDisconnect_ReleaseInactiveRdpFrameCaches()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task WorkspaceMinimizeTrayHideAndSessionEnd_ReleaseInactiveRdpFrameCaches(bool closeTab)
     {
         var firstHost = await CreateRdpHostAsync(
             "Inactive cache first",
@@ -2124,6 +2144,19 @@ public sealed class RdpSessionUiTests
                     () => ReferenceEquals(viewport.DataContext, secondSession) &&
                           firstSession.HasCachedFrameBitmap,
                     "The inactive RDP tab did not retain its frame before disconnect.");
+
+                if (closeTab)
+                {
+                    secondConnection.EmitFrame(frame, FrameBytes(800, 600, 3200));
+                    await WaitUntilAsync(() => viewport.HasFrameBitmap, "The second RDP frame was not presented.");
+                    await workspace.CloseSessionAsync(firstSession);
+                    Assert.IsFalse(firstSession.HasCachedFrameBitmap);
+                    Assert.IsFalse(firstSession.HasRemoteFrame);
+                    Assert.IsTrue(firstConnection.IsDisposed);
+                    Assert.AreSame(secondSession, workspace.SelectedRdpSession);
+                    Assert.IsTrue(viewport.HasFrameBitmap);
+                    return;
+                }
 
                 firstConnection.EmitDisconnected();
                 await WaitUntilAsync(

@@ -1286,6 +1286,7 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
     private async Task DisposeCoreAsync(RdpCancelReason reason)
     {
         Interlocked.Exchange(ref _disposed, 1);
+        Volatile.Write(ref _framePresentationEnabled, 0);
         Interlocked.Increment(ref _framePresentationGeneration);
         CancelClipboardPaste();
         _attempt?.Cancel();
@@ -1300,6 +1301,19 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
         }
 
         List<Exception>? failures = null;
+        try
+        {
+            await RunOnUiThreadAsync(() =>
+            {
+                StopFramePresentation();
+                ClearRemoteFrame();
+            }).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            (failures ??= []).Add(exception);
+        }
+
         var connectTask = _connectTask;
         _connectTask = null;
         if (connectTask is not null)
@@ -1337,10 +1351,8 @@ public sealed partial class RdpSessionTabViewModel : SessionTabViewModel
 
         await RunOnUiThreadAsync(() =>
         {
-            StopFramePresentation();
             Interaction.CancelPendingRequests();
             Interaction.Dispose();
-            ClearRemoteFrame();
         }).ConfigureAwait(false);
 
         if (failures is not null)

@@ -742,6 +742,10 @@ public sealed class VncSessionUiTests
                     () => view.HasFrameBitmap &&
                           session.FullFrameCopyCount > fullCopiesBeforeMinimizeRestore,
                     "Restoring the VNC window did not request a full frame.");
+
+                await tab.CloseByUserAsync();
+                Assert.IsFalse(view.HasFrameBitmap);
+                Assert.IsNull(inputSurface.Cursor);
             }
             finally
             {

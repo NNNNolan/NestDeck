@@ -4,6 +4,10 @@
 
 ## English
 
+### 1.0.10
+
+Desktop sessions release graphics resources sooner when you close an RDP or VNC tab. [Full release notes](changelogs/release-notes-1.0.10.md#english)
+
 ### 1.0.9
 
 Improved desktop file transfers, terminal rendering, and SSH monitoring. [Full release notes](changelogs/release-notes-1.0.9.md#english)
@@ -29,6 +33,10 @@ Remote is now NestDeck. For the first desktop upgrade, quit Remote, install Nest
 Added Android and iOS clients and improved path completion, terminal scrolling, and AI command approval on desktop. [Full release notes](changelogs/release-notes-1.0.7.md#english)
 
 ## 简体中文
+
+### 1.0.10
+
+修复桌面端关闭 RDP 和 VNC 页签后画面资源释放延迟的问题。[1.0.10 更新说明](changelogs/release-notes-1.0.10.md#简体中文)
 
 ### 1.0.9
 

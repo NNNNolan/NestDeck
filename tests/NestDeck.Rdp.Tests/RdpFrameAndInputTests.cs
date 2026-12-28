@@ -30,6 +30,24 @@ public sealed class RdpFrameAndInputTests
     }
 
     [TestMethod]
+    public async Task Dispose_DetachesBorrowedDesktopPixelsFromConnection()
+    {
+        var connection = new RdpConnection(new RdpConnectOptions(
+            "127.0.0.1", 3389, "simulation", "", "", 1920, 1080, 32, null, "127.0.0.1", []));
+        var initial = connection.Framebuffer;
+        var pixels = new byte[1920 * 1080 * 4];
+        connection.ApplyGraphicsFrame(new RdpGfxFrame
+        {
+            Pixels = pixels, Width = 1920, Height = 1080, Stride = 1920 * 4, W = 1920, H = 1080
+        });
+        Assert.AreSame(pixels, connection.Framebuffer.Bgra);
+
+        await connection.DisposeAsync();
+
+        Assert.AreSame(initial, connection.Framebuffer);
+    }
+
+    [TestMethod]
     public async Task GraphicsFrames_ShareOutputAndProtectConcurrentCopies()
     {
         using var graphics = new SimulationGraphics(2, 1);

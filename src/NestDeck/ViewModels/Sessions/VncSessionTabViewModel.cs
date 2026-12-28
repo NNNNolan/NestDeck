@@ -1225,6 +1225,10 @@ public sealed partial class VncSessionTabViewModel : SessionTabViewModel
     {
         Interlocked.Exchange(ref _disposed, 1);
         Interlocked.Increment(ref _operationVersion);
+        if (IsConnected)
+        {
+            SetState(VncSessionUiState.Disconnected, HostConnectionError.Disconnected);
+        }
         CancelAttempt();
         Interaction.CredentialCancelRequested -= CancelAttempt;
         Interaction.CancelPendingRequests();

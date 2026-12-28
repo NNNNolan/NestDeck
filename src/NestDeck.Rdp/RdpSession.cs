@@ -1249,6 +1249,7 @@ public sealed partial class RdpSession : IAsyncDisposable
             connect = _connectCancellation;
             input = _inputCancellation;
             startTask = _startTask;
+            ClearFrameLocked();
             CancelClipboardLocked(RdpClipboardStatus.Cancelled);
         }
 
@@ -1344,8 +1345,6 @@ public sealed partial class RdpSession : IAsyncDisposable
                 _state = terminal.State;
                 _completion.TrySetResult(terminal);
             }
-
-            ClearFrameLocked();
         }
 
         ClearSecrets();

@@ -4,7 +4,7 @@
     <TargetFramework>net11.0-ios</TargetFramework>
     <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
     <AppIcon>AppIcon</AppIcon>
-    <ApplicationVersion>2</ApplicationVersion>
+    <ApplicationVersion>3</ApplicationVersion>
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
     <Nullable>enable</Nullable>
     <UseNativeHttpHandler>false</UseNativeHttpHandler>

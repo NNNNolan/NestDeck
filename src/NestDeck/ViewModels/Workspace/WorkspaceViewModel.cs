@@ -49,6 +49,7 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
     private readonly Dictionary<SessionTabViewModel, long> _sessionUseOrder = [];
     private readonly object _disposeLock = new();
     private IDisposable? _pendingMemoryCollection;
+    private bool _tabClosedSinceCollection;
     private Task? _disposeTask;
     private Task? _sftpSuspension;
     private SessionTabViewModel? _assistantSession;
@@ -790,13 +791,20 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
         _pendingMemoryCollection = DispatcherTimer.RunOnce(() =>
         {
             _pendingMemoryCollection = null;
+            var tabClosed = _tabClosedSinceCollection;
+            _tabClosedSinceCollection = false;
             if (!_tabs.Any(tab => tab.IsConnected) &&
                 !Transfers.Tasks.Any(task => task.IsActive))
             {
                 _ = Task.Run(() =>
                     GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true));
             }
-        }, TimeSpan.FromSeconds(1), DispatcherPriority.Background);
+            else if (tabClosed)
+            {
+                // Reclaim large frame buffers without requesting a blocking compaction during other sessions.
+                _ = Task.Run(static () => GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false));
+            }
+        }, TimeSpan.FromMilliseconds(_tabClosedSinceCollection ? 250 : 1000), DispatcherPriority.Background);
     }
 
     private void OnSessionStatusChanged(object? sender, PropertyChangedEventArgs args)
@@ -897,6 +905,7 @@ public sealed partial class WorkspaceViewModel : LocalizedObservableObject, IDis
             ToolSession = null;
         }
         _tabs.RemoveAt(currentIndex);
+        _tabClosedSinceCollection = true;
         ScheduleMemoryRelease();
         HostLibrary.NotifySessionChanged(session.Host.Id);
 
