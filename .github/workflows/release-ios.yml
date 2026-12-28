@@ -1,0 +1,156 @@
+name: NestDeck iOS
+run-name: iOS for release run ${{ inputs.source_run_id }} (attempt ${{ inputs.attempt }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Original release tag run ID
+        type: string
+        required: true
+      attempt:
+        description: Start at 1 for a manual build
+        type: choice
+        options: ['1', '2', '3']
+        default: '1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ inputs.source_run_id }}
+  cancel-in-progress: false
+
+jobs:
+  source:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.source.outputs.version }}
+      sha: ${{ steps.source.outputs.sha }}
+      number: ${{ steps.source.outputs.number }}
+      build: ${{ steps.source.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: source
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run_id }}
+        run: ./scripts/release-source.ps1 -RunId $env:SOURCE_RUN -ForIos
+
+  build:
+    name: Build IPA
+    needs: source
+    if: needs.source.outputs.build == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      RELEASE_VERSION: ${{ needs.source.outputs.version }}
+      BUILD_NUMBER: ${{ needs.source.outputs.number }}
+      PACKAGE: artifacts/release/NestDeck-${{ needs.source.outputs.version }}-ios-arm64-unsigned.ipa
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Install iOS workload
+        run: |
+          dotnet workload install ios --skip-manifest-update
+          mkdir -p artifacts/release
+      - name: Publish unsigned iOS device IPA
+        shell: bash
+        run: |
+          project=src/NestDeck.iOS/NestDeck.iOS.csproj
+          xcode=$(dotnet msbuild "$project" -nologo -getProperty:RecommendedXcodeVersion)
+          developer_dir="/Applications/Xcode_$xcode.app/Contents/Developer"
+          if [[ ! -d "$developer_dir" ]]; then
+            echo "::error::The installed .NET iOS SDK requires Xcode $xcode. Expected $developer_dir on this runner."
+            exit 1
+          fi
+          sudo xcode-select --switch "$developer_dir"
+          xcodebuild -version
+          dotnet publish "$project" -c Release -f net11.0-ios -r ios-arm64 -p:Version="$RELEASE_VERSION" \
+            -p:ApplicationDisplayVersion="${RELEASE_VERSION%%-*}" -p:ApplicationVersion="$BUILD_NUMBER" \
+            -p:EnableCodeSigning=false -p:CodesignRequireProvisioningProfile=false \
+            -p:BuildIpa=true -p:IpaPackagePath="$PWD/$PACKAGE"
+          unzip -tq "$PACKAGE"
+          unzip -Z1 "$PACKAGE" > "$RUNNER_TEMP/ipa-files.txt"
+          grep -Eq '^Payload/[^/]+\.app/Info\.plist$' "$RUNNER_TEMP/ipa-files.txt"
+          if grep -Eq '^Payload/[^/]+\.app/(_CodeSignature/|embedded\.mobileprovision)' "$RUNNER_TEMP/ipa-files.txt"; then
+            echo '::error::Expected an unsigned iOS app without an embedded provisioning profile.'
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-ios
+          path: ${{ env.PACKAGE }}
+          if-no-files-found: error
+
+  publish:
+    needs: [source, build]
+    if: >-
+      !cancelled() && needs.source.result == 'success' &&
+      (needs.build.result == 'success' || needs.source.outputs.build == 'false')
+    runs-on: ubuntu-24.04
+    concurrency: publish-v${{ needs.source.outputs.version }}
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        if: needs.build.result == 'success'
+        with:
+          name: release-ios
+          path: dist
+      - name: Attach IPA and verify checksums
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.source.outputs.version }}
+          RELEASE_SHA: ${{ needs.source.outputs.sha }}
+        run: ./scripts/publish-ios.ps1 -Version $env:RELEASE_VERSION -Commit $env:RELEASE_SHA
+
+  retry:
+    needs: [source, build]
+    if: >-
+      always() && needs.source.result == 'success' &&
+      (needs.build.result == 'cancelled' || needs.build.result == 'failure')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      checks: read
+    steps:
+      - name: Retry only a confirmed hosted runner allocation failure
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_RUN: ${{ inputs.source_run_id }}
+          ATTEMPT: ${{ inputs.attempt }}
+        run: |
+          $run = "repos/$env:GH_REPO/actions/runs/$env:GITHUB_RUN_ID/attempts/$env:GITHUB_RUN_ATTEMPT"
+          $jobs = gh api "$run/jobs" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect the iOS job.' }
+          $job = $jobs.jobs | Where-Object name -eq 'Build IPA'
+          if (-not $job -or $job.runner_name -or $job.steps.Count) { return }
+          $annotations = gh api "$($job.check_run_url)/annotations" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect the runner error.' }
+          if (-not ($annotations.message -match 'not acquired by Runner of type hosted')) { return }
+          $attempt = [int]$env:ATTEMPT
+          if ($attempt -ge 3) { throw "No hosted runner after three attempts. Retry iOS manually for run $env:SOURCE_RUN." }
+          Start-Sleep -Seconds (120 * $attempt)
+          gh workflow run release-ios.yml --ref master -f source_run_id=$env:SOURCE_RUN -f "attempt=$($attempt + 1)"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not queue another iOS build.' }

@@ -165,7 +165,9 @@ Linux 运行 `bash build/linux-packages/build.sh 1.2.3 linux-x64 artifacts/relea
 
 ## GitHub Release
 
-GitHub Actions 监听 `v*` 标签推送，校验标签提交属于 `master` 历史，并去掉 `v` 作为应用版本号。六个桌面目标的 AOT 编译、单文件 smoke 验证和打包完成后，工作流汇总 17 个桌面包、Android APK 和未签名的 iOS ARM64 IPA，生成 `LICENSES.txt` 与 `SHA256SUMS.txt`。所有附件上传并核对完整后，才公开带更新日志的 Release。[发布工作流](.github/workflows/release.yml)
+[发布工作流](.github/workflows/release.yml)监听 `v*` 标签推送，校验标签提交属于 `master` 历史，并去掉 `v` 作为应用版本号。六个桌面目标完成 AOT 编译和单文件 smoke 验证后，工作流核对 17 个桌面包、Android APK、`LICENSES.txt` 和 `SHA256SUMS.txt`，公开带更新日志的 Release。
+
+[iOS 工作流](.github/workflows/release-ios.yml)随后独立构建未签名的 ARM64 IPA，上传到同一版本并更新校验和与下载表。GitHub 未能分配运行器时自动重试两次。[手动恢复发布](changelogs/README.md#简体中文)
 
 ```powershell
 git tag v1.2.3

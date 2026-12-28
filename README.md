@@ -174,7 +174,9 @@ A `win-x86` build requires a matching native terminal library from `TKCode.Arc.T
 
 ## GitHub releases
 
-The [release workflow](.github/workflows/release.yml) runs when you push a `v*` tag. It checks that the tagged commit belongs to the history of `master` and uses the tag without the leading `v` as the application version. After building and smoke-testing six desktop targets, it verifies 17 desktop packages, an Android APK, and an unsigned iOS ARM64 IPA. It generates `LICENSES.txt` and `SHA256SUMS.txt` and publishes the release once all uploads pass verification.
+The [release workflow](.github/workflows/release.yml) runs when you push a `v*` tag. It checks that the tagged commit belongs to the history of `master` and uses the tag without the leading `v` as the application version. After building and smoke-testing six desktop targets, it verifies and publishes 17 desktop packages, the Android APK, `LICENSES.txt` and `SHA256SUMS.txt`.
+
+The [iOS workflow](.github/workflows/release-ios.yml) then builds an unsigned ARM64 IPA, attaches it to the same release and updates the checksums and download table. It retries twice if GitHub cannot allocate a runner. [Recovery instructions](changelogs/README.md#english)
 
 ```powershell
 git tag v1.2.3

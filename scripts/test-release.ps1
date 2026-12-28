@@ -90,6 +90,94 @@ try {
     if ($checksums.Count -ne ($packageNames.Count + 1)) { throw 'Checksums must cover all packages and licenses.' }
     $zipHash = (Get-FileHash -LiteralPath packages/NestDeck-1.2.3-win-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($checksums -notcontains "$zipHash  NestDeck-1.2.3-win-x64.zip") { throw 'The package checksum is incorrect.' }
+    & {
+        $ipa = 'NestDeck-1.2.3-ios-arm64-unsigned.ipa'
+        $pending = '| iOS | IPA pending / IPA 待补充 | — |'
+        $ready = "| iOS | $ipa | — |"
+        $sha = git rev-parse master
+        Run-Git tag v1.2.3 $sha
+        New-Item -ItemType Directory -Path main,ios | Out-Null
+        foreach ($name in $packageNames) {
+            if ($name -ne $ipa) { Copy-Item "packages/$name" main }
+        }
+        Set-Content main/release-notes.md $ready
+        & "$PSScriptRoot/finalize-release.ps1" -Version 1.2.3 -Directory main -PendingIos
+        if ((Get-Content main/release-notes.md -Raw).Trim() -cne $pending -or
+            (Get-Content main/SHA256SUMS.txt).Count -ne 19) { throw 'Invalid pending iOS release.' }
+        $rejected = $false
+        try { & "$PSScriptRoot/finalize-release.ps1" -Version 1.2.3 -Directory main }
+        catch { $rejected = $true }
+        if (-not $rejected) { throw 'A full release must include the IPA.' }
+
+        $state = @{
+            tag_name = 'v1.2.3'
+            body = $pending
+            assets = [Collections.ArrayList]::new()
+            failSwap = $true
+            uploads = 0
+        }
+        function Add-TestAsset($file) {
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            [void]$state.assets.Add([pscustomobject]@{ id = $state.assets.Count + 1; name = $file.Name;
+                size = $file.Length; state = 'uploaded'; digest = "sha256:$hash" })
+        }
+        foreach ($file in Get-ChildItem main -File | Where-Object Name -ne 'release-notes.md') { Add-TestAsset $file }
+        function gh {
+            $global:LASTEXITCODE = 0
+            if ($args[1] -like '*/actions/runs/*') {
+                return (@{ event = 'push'; path = '.github/workflows/release.yml'; head_branch = 'v1.2.3';
+                    head_sha = $sha; head_repository = @{full_name = $env:GITHUB_REPOSITORY};
+                    status = 'completed'; run_number = 33 } | ConvertTo-Json)
+            }
+            if ($args[1] -like '*/releases/tags/*') { return ($state | ConvertTo-Json -Depth 5) }
+            if ($args[1] -eq 'upload') {
+                $state.uploads++
+                Add-TestAsset (Get-Item -LiteralPath $args[3])
+                return
+            }
+            if ($args[1] -eq 'edit') { $state.body = Get-Content -LiteralPath $args[4] -Raw; return }
+            if ($args[4] -match '/assets/(\d+)$') {
+                $asset = $state.assets | Where-Object id -eq ([int]$Matches[1])
+                if ($args[3] -eq 'DELETE') { $state.assets.Remove($asset); return }
+                if ($state.failSwap -and $asset.name -eq 'SHA256SUMS.txt.next') {
+                    $state.failSwap = $false
+                    throw 'Simulated checksum rename failure.'
+                }
+                $asset.name = $args[6].Substring(5)
+                return
+            }
+            throw "Unexpected GitHub operation $args"
+        }
+
+        & "$PSScriptRoot/release-source.ps1" -RunId 33 -ForIos
+        Copy-Item "packages/$ipa" ios
+        $publish = "$PSScriptRoot/publish-ios.ps1"
+        $original = $state.assets[0].digest
+        $state.assets[0].digest = 'sha256:' + ('0' * 64)
+        try {
+            & $publish -Version 1.2.3 -Commit $sha -Directory ios
+            throw 'Changed desktop assets were accepted.'
+        } catch {
+            if ($_.Exception.Message -ne 'Main release checksum mismatch.' -or $state.uploads) { throw }
+        }
+        $state.assets[0].digest = $original
+        try {
+            & $publish -Version 1.2.3 -Commit $sha -Directory ios
+            throw 'The simulated failure was ignored.'
+        } catch {
+            if ($_.Exception.Message -ne 'Simulated checksum rename failure.') { throw }
+        }
+        if ($state.assets.name -notcontains 'SHA256SUMS.txt' -or $state.body -ne $pending) {
+            throw 'The failed swap did not preserve the original release.'
+        }
+        & "$PSScriptRoot/release-source.ps1" -RunId 33 -ForIos
+        & $publish -Version 1.2.3 -Commit $sha -Directory resume
+        & $publish -Version 1.2.3 -Commit $sha -Directory resume
+        if ($state.uploads -ne 2 -or $state.assets.Count -ne 21 -or $state.body -cne $ready -or
+            (Compare-Object $checksums (Get-Content resume/SHA256SUMS.txt.next))) {
+            throw 'IPA repair or repeat publication produced an inconsistent release.'
+        }
+    }
     foreach ($failure in @('missing', 'empty', 'unexpected')) {
         $zipPath = Join-Path packages 'NestDeck-1.2.3-win-x64.zip'
         if ($failure -eq 'missing') { Remove-Item -LiteralPath $zipPath }
