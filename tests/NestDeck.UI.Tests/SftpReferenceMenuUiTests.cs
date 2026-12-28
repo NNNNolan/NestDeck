@@ -250,6 +250,124 @@ public sealed class SftpReferenceMenuUiTests
     }
 
     [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public async Task RemoteEdit_FinishCleansOnlySyncedCopies(bool changed, bool disconnect)
+    {
+        await UiTestRunner.RunAsync(async () =>
+        {
+            UseTestTheme();
+            const string target = "/work/config.json";
+            var remote = new UiSftpDirectorySession { WorkingDirectory = "/work", SupportsReplace = true };
+            remote.SetFile(target, "old"u8.ToArray());
+            var factory = new UiSftpConnectionFactory();
+            factory.EnqueueSession(remote);
+            var opened = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using var pane = new SftpPaneViewModel(factory, (string _, string? _) => { },
+                new SftpFileOperations(new FileCopier()));
+            await pane.OpenHostAsync(CreateHost());
+            pane.SelectedItems.Add(pane.VisibleFiles.Single());
+            var context = pane.CaptureFileOperationContext();
+            var edit = pane.EditRemoteFileAsync(context, (path, _) =>
+            {
+                opened.SetResult(path);
+                return Task.CompletedTask;
+            }, external: true);
+            var local = await opened.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var directory = Path.GetDirectoryName(local)!;
+            try
+            {
+                var finish = pane.GetFinishExternalEdit(context);
+                Assert.IsNotNull(finish);
+                if (changed)
+                {
+                    await File.WriteAllTextAsync(local, "new");
+                }
+                finish();
+                if (disconnect)
+                {
+                    await pane.DisposeAsync();
+                }
+                await edit.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.IsNull(pane.GetFinishExternalEdit(context));
+                if (disconnect && changed)
+                {
+                    Assert.AreEqual("new", await File.ReadAllTextAsync(local));
+                }
+                else
+                {
+                    Assert.IsFalse(Directory.Exists(directory));
+                    CollectionAssert.AreEqual(changed ? "new"u8.ToArray() : "old"u8.ToArray(), remote.GetFileContents(target));
+                }
+            }
+            finally
+            {
+                if (Directory.Exists(directory))
+                {
+                    File.Delete(local);
+                    Directory.Delete(directory);
+                }
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task RemoteEdit_CloseDuringUploadSyncsLatestSaveAndKeepsOtherFiles()
+    {
+        await UiTestRunner.RunAsync(async () =>
+        {
+            UseTestTheme();
+            const string target = "/work/config.json";
+            var remote = new UiSftpDirectorySession
+            {
+                WorkingDirectory = "/work",
+                SupportsReplace = true,
+                PermissionWriteStarted = new(TaskCreationOptions.RunContinuationsAsynchronously),
+                PermissionWriteGate = new(TaskCreationOptions.RunContinuationsAsynchronously)
+            };
+            remote.SetFile(target, "old"u8.ToArray());
+            var factory = new UiSftpConnectionFactory();
+            factory.EnqueueSession(remote);
+            var opened = new TaskCompletionSource<(string Path, Action Finish)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using var pane = new SftpPaneViewModel(factory, (string _, string? _) => { },
+                new SftpFileOperations(new FileCopier()));
+            await pane.OpenHostAsync(CreateHost());
+            pane.SelectedItems.Add(pane.VisibleFiles.Single());
+            var edit = pane.EditRemoteFileAsync(pane.CaptureFileOperationContext(), (path, finish) =>
+            {
+                opened.SetResult((path, finish));
+                return Task.CompletedTask;
+            });
+            var (local, close) = await opened.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var other = local + ".bak";
+            try
+            {
+                await File.WriteAllTextAsync(other, "backup");
+                await File.WriteAllTextAsync(local, "first");
+                await remote.PermissionWriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await File.WriteAllTextAsync(local, "last");
+                close();
+                Assert.IsFalse(edit.IsCompleted);
+                Assert.IsTrue(File.Exists(local));
+                remote.PermissionWriteGate.SetResult();
+                await edit.WaitAsync(TimeSpan.FromSeconds(5));
+                CollectionAssert.AreEqual("last"u8.ToArray(), remote.GetFileContents(target));
+                Assert.IsFalse(File.Exists(local));
+                Assert.AreEqual("backup", await File.ReadAllTextAsync(other));
+            }
+            finally
+            {
+                remote.PermissionWriteGate.TrySetResult();
+                File.Delete(local);
+                File.Delete(other);
+                Directory.Delete(Path.GetDirectoryName(local)!);
+            }
+        });
+    }
+
+    [TestMethod]
     public async Task RemoteEdit_SyncsSavesAndKeepsLocalCopyOnConflict()
     {
         await UiTestRunner.RunAsync(async () =>
@@ -273,7 +391,7 @@ public sealed class SftpReferenceMenuUiTests
             }, new SftpFileOperations(new FileCopier()));
             await pane.OpenHostAsync(CreateHost());
             pane.SelectedItems.Add(pane.VisibleFiles.Single());
-            var edit = pane.EditRemoteFileAsync(pane.CaptureFileOperationContext(), path =>
+            var edit = pane.EditRemoteFileAsync(pane.CaptureFileOperationContext(), (path, _) =>
             {
                 opened.SetResult(path);
                 return Task.CompletedTask;

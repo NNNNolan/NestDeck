@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using NestDeck.Models.Settings;
 using NestDeck.Platform;
 using NestDeck.Resources;
 
@@ -20,6 +22,7 @@ public sealed partial class ApplicationUpdateViewModel :
     internal Action<string>? NotifyStatus { get; set; }
     private UpdateState _state = UpdateState.NotChecked;
     private string? _latestVersion;
+    private string? _releaseNotes;
     private Uri? _releaseUri;
     private int _startupCheckStarted;
     private int _disposed;
@@ -46,6 +49,41 @@ public sealed partial class ApplicationUpdateViewModel :
     public string RepositoryUrl => ApplicationInfo.RepositoryUrl;
 
     public string LatestVersion => _latestVersion ?? string.Empty;
+
+    public bool ShowReleaseNotes => _releaseNotes is not null;
+
+    public string ReleaseNotesTitle => Strings.Format("SettingsAboutReleaseNotes", LatestVersion);
+
+    public string ReleaseNotes
+    {
+        get
+        {
+            if (_releaseNotes is null)
+            {
+                return string.Empty;
+            }
+
+            var heading = SupportedLanguages.SimplifiedChinese.MatchesSystemLanguage(Strings.Culture.Name)
+                ? "## 简体中文" : "## English";
+            var section = new StringBuilder();
+            var selected = false;
+            foreach (var line in _releaseNotes.AsSpan().TrimStart('\uFEFF').EnumerateLines())
+            {
+                if (line.StartsWith("## ", StringComparison.Ordinal))
+                {
+                    if (selected) { break; }
+                    selected = line.TrimEnd().Equals(heading, StringComparison.OrdinalIgnoreCase);
+                }
+                else if (selected)
+                {
+                    section.Append(line).AppendLine();
+                }
+            }
+
+            var text = section.ToString().Trim();
+            return text.Length > 0 ? text : Strings.Get("SettingsAboutNotesUnavailable");
+        }
+    }
 
     public string UpdateActionText => Strings.Get("SettingsAboutDownloadUpdate");
 
@@ -94,13 +132,13 @@ public sealed partial class ApplicationUpdateViewModel :
             return false;
         }
 
-        return await CheckCoreAsync().ConfigureAwait(true);
+        return await CheckCoreAsync(includeCurrentNotes: false).ConfigureAwait(true);
     }
 
     [RelayCommand(CanExecute = nameof(CanCheckUpdates))]
     private async Task CheckForUpdatesAsync()
     {
-        if (await CheckCoreAsync() && ConfirmUpdateAsync is not null)
+        if (await CheckCoreAsync(includeCurrentNotes: true) && ConfirmUpdateAsync is not null)
         {
             await InstallUpdateAsync();
         }
@@ -177,11 +215,13 @@ public sealed partial class ApplicationUpdateViewModel :
     protected override void RefreshLocalizedProperties()
     {
         OnPropertyChanged(nameof(UpdateActionText));
+        OnPropertyChanged(nameof(ReleaseNotesTitle));
+        OnPropertyChanged(nameof(ReleaseNotes));
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(IsStatusError));
     }
 
-    private async Task<bool> CheckCoreAsync()
+    private async Task<bool> CheckCoreAsync(bool includeCurrentNotes)
     {
         var service = _service;
         if (service is null || !CanCheckUpdates)
@@ -195,7 +235,7 @@ public sealed partial class ApplicationUpdateViewModel :
         try
         {
             var result = await service
-                .CheckAsync(token)
+                .CheckAsync(token, includeCurrentNotes)
                 .ConfigureAwait(true);
             if (Volatile.Read(ref _disposed) != 0)
             {
@@ -241,6 +281,7 @@ public sealed partial class ApplicationUpdateViewModel :
 
     private void ApplyResult(UpdateCheckResult result)
     {
+        _releaseNotes = result.ReleaseNotes;
         if (result.Status == UpdateCheckStatus.UpdateAvailable &&
             result.LatestVersion is not null &&
             result.ReleaseUri is not null)
@@ -305,6 +346,9 @@ public sealed partial class ApplicationUpdateViewModel :
     private void NotifyUpdateChanged()
     {
         OnPropertyChanged(nameof(LatestVersion));
+        OnPropertyChanged(nameof(ShowReleaseNotes));
+        OnPropertyChanged(nameof(ReleaseNotesTitle));
+        OnPropertyChanged(nameof(ReleaseNotes));
         OnPropertyChanged(nameof(HasAvailableUpdate));
         InstallUpdateCommand.NotifyCanExecuteChanged();
     }

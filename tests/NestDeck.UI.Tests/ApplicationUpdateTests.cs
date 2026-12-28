@@ -97,8 +97,11 @@ public sealed class ApplicationUpdateTests
     public async Task CheckAsync_NewerReleaseTag_ReturnsDownloadAddress()
     {
         const string tag = "v0.0.14";
-        var handler = new StubHttpMessageHandler(_ =>
-            Redirect($"{ExpectedRepositoryUrl}/releases/tag/{tag}"));
+        const string notes = "## English\n\nFixed tabs.\n\n## 简体中文\n\n修复页签。";
+        var handler = new StubHttpMessageHandler(request =>
+            request.RequestUri!.AbsoluteUri == ApplicationInfo.LatestReleaseUrl
+                ? Redirect($"{ExpectedRepositoryUrl}/releases/tag/{tag}")
+                : new HttpResponseMessage { Content = new StringContent(notes) });
         var service = new ApplicationUpdateService(handler, "0.0.13");
 
         var result = await service.CheckAsync();
@@ -110,12 +113,53 @@ public sealed class ApplicationUpdateTests
         Assert.AreEqual(
             $"{ExpectedRepositoryUrl}/releases/tag/{tag}",
             result.ReleaseUri?.AbsoluteUri);
-        var request = handler.Requests.Single();
+        Assert.AreEqual(notes, result.ReleaseNotes);
+        Assert.AreEqual(2, handler.Requests.Count);
+        Assert.AreEqual("https://raw.githubusercontent.com/NNNNolan/NestDeck/refs/tags/v0.0.14/changelogs/release-notes-0.0.14.md",
+            handler.Requests[1].Uri?.AbsoluteUri);
+        var request = handler.Requests[0];
         Assert.AreEqual(HttpMethod.Get, request.Method);
         Assert.AreEqual(
             ExpectedRepositoryUrl + "/releases/latest",
             request.Uri?.AbsoluteUri);
         Assert.AreEqual("NestDeck/0.0.13", request.UserAgent);
+    }
+
+    [TestMethod]
+    public async Task ManualCheck_CurrentVersionShowsOnlySelectedLanguageWithoutAnotherRequest()
+    {
+        Strings.UseCulture(CultureInfo.GetCultureInfo("zh-Hans"));
+        using var handler = new StubHttpMessageHandler(request =>
+            request.RequestUri!.AbsoluteUri == ApplicationInfo.LatestReleaseUrl
+                ? Redirect(ApplicationInfo.ReleaseTagUrlPrefix + "v1.0.10")
+                : new HttpResponseMessage { Content = new StringContent("\uFEFF## English\r\n### Tabs\r\n- Fixed.\r\n## 简体中文\r\n### 页签\r\n- 已修复。\r\n## Downloads / 下载\r\nfile.exe") });
+        using var updates = new ApplicationUpdateViewModel(new ApplicationUpdateService(handler, "1.0.10"));
+        Assert.IsFalse(await updates.CheckOnStartupAsync());
+        Assert.AreEqual(1, handler.Requests.Count);
+        Assert.IsFalse(updates.ShowReleaseNotes);
+        await updates.CheckForUpdatesCommand.ExecuteAsync(null);
+        Assert.IsFalse(updates.HasAvailableUpdate);
+        Assert.IsTrue(updates.ShowReleaseNotes);
+        Assert.AreEqual("### 页签" + Environment.NewLine + "- 已修复。", updates.ReleaseNotes);
+        Strings.UseCulture(CultureInfo.GetCultureInfo("en"));
+        Assert.AreEqual("### Tabs" + Environment.NewLine + "- Fixed.", updates.ReleaseNotes);
+        Assert.AreEqual(3, handler.Requests.Count);
+    }
+
+    [TestMethod]
+    [DataRow(404)]
+    [DataRow(200)]
+    public async Task MissingLocalizedNotes_StillAllowsUpdate(int status)
+    {
+        Strings.UseCulture(CultureInfo.GetCultureInfo("zh-Hans"));
+        using var handler = new StubHttpMessageHandler(request =>
+            request.RequestUri!.AbsoluteUri == ApplicationInfo.LatestReleaseUrl
+                ? Redirect(ApplicationInfo.ReleaseTagUrlPrefix + "v1.0.10")
+                : new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent("## English\nEnglish only") });
+        using var updates = new ApplicationUpdateViewModel(new ApplicationUpdateService(handler, "1.0.9"));
+        Assert.IsTrue(await updates.CheckOnStartupAsync());
+        Assert.IsTrue(updates.InstallUpdateCommand.CanExecute(null));
+        Assert.AreEqual(Strings.Get("SettingsAboutNotesUnavailable"), updates.ReleaseNotes);
     }
 
     [TestMethod]
@@ -209,6 +253,11 @@ public sealed class ApplicationUpdateTests
                 return Redirect(ApplicationInfo.ReleaseTagUrlPrefix + "v1.0.2");
             }
 
+            if (request.RequestUri.Host == "raw.githubusercontent.com")
+            {
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+
             if (uri == root + "SHA256SUMS.txt")
             {
                 return new HttpResponseMessage { Content = new StringContent($"{hash}  {fileName}\n") };
@@ -244,7 +293,8 @@ public sealed class ApplicationUpdateTests
         Assert.IsTrue(await updates.CheckOnStartupAsync());
         Assert.IsFalse(await updates.CheckOnStartupAsync());
         await updates.InstallUpdateCommand.ExecuteAsync(null);
-        Assert.AreEqual(1, handler.Requests.Count);
+        Assert.AreEqual(2, handler.Requests.Count);
+        Assert.AreEqual("raw.githubusercontent.com", handler.Requests[1].Uri?.Host);
         Assert.IsFalse(exit);
         Assert.IsNull(launched);
         confirm = true;
@@ -280,6 +330,11 @@ public sealed class ApplicationUpdateTests
             if (request.RequestUri!.AbsoluteUri == ApplicationInfo.LatestReleaseUrl)
             {
                 return Redirect(ApplicationInfo.ReleaseTagUrlPrefix + "v1.0.2");
+            }
+
+            if (request.RequestUri.Host == "raw.githubusercontent.com")
+            {
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
             }
 
             if (request.RequestUri.AbsolutePath.EndsWith("SHA256SUMS.txt", StringComparison.Ordinal))
@@ -486,6 +541,11 @@ public sealed class ApplicationUpdateTests
             if (releaseAvailable && request.RequestUri!.AbsoluteUri == ApplicationInfo.LatestReleaseUrl)
             {
                 return Redirect(ApplicationInfo.ReleaseTagUrlPrefix + "v1.0.2");
+            }
+
+            if (request.RequestUri!.Host == "raw.githubusercontent.com")
+            {
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
             }
 
             entered.TrySetResult();

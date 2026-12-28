@@ -826,6 +826,11 @@
               </StackPanel>
             </arc:SettingsRow>
           </arc:SettingsGroup>
+          <arc:SettingsGroup Header="{Binding Updates.ReleaseNotesTitle}"
+                             IsVisible="{Binding Updates.ShowReleaseNotes}">
+            <arc:Markdown x:Name="AboutReleaseNotes" Text="{Binding Updates.ReleaseNotes}"
+                          OpensLinks="False" />
+          </arc:SettingsGroup>
         </StackPanel>
       </arc:SettingsSection>
     </arc:SettingsPage>

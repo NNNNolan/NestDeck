@@ -123,6 +123,11 @@ public sealed class CrossPlatformUpdateTests
                 };
             }
 
+            if (request.RequestUri.Host == "raw.githubusercontent.com")
+            {
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+
             if (uri == root + "SHA256SUMS.txt")
             {
                 return new HttpResponseMessage { Content = new StringContent($"{hash}  {fileName}\n") };

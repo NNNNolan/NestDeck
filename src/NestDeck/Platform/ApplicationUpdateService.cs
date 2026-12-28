@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Text;
 using NestDeck.Models.Updates;
 
 namespace NestDeck.Platform;
@@ -16,6 +17,8 @@ internal sealed record UpdateCheckResult(
     string? LatestVersion,
     Uri? ReleaseUri)
 {
+    public string? ReleaseNotes { get; init; }
+
     public static UpdateCheckResult NoRelease { get; } =
         new(UpdateCheckStatus.NoRelease, null, null);
 
@@ -59,7 +62,7 @@ internal sealed partial class ApplicationUpdateService
     }
 
     internal async Task<UpdateCheckResult> CheckAsync(
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool includeCurrentNotes = false)
     {
         using var http = CreateClient();
         http.Timeout = TimeSpan.FromSeconds(10);
@@ -89,15 +92,40 @@ internal sealed partial class ApplicationUpdateService
                 "The latest GitHub release tag is not a valid version.");
         }
 
-        if (latest.CompareTo(_currentVersion) <= 0)
+        var comparison = latest.CompareTo(_currentVersion);
+        if (comparison < 0 || comparison == 0 && !includeCurrentNotes)
         {
             return UpdateCheckResult.UpToDate(latest.ToString());
         }
 
-        var releaseUrl = new Uri(
-            ApplicationInfo.ReleaseTagUrlPrefix + tag,
-            UriKind.Absolute);
-        return UpdateCheckResult.UpdateAvailable(latest.ToString(), releaseUrl);
+        var version = latest.ToString();
+        var result = comparison == 0
+            ? UpdateCheckResult.UpToDate(version)
+            : UpdateCheckResult.UpdateAvailable(version, new Uri(ApplicationInfo.ReleaseTagUrlPrefix + tag));
+        return result with
+        {
+            ReleaseNotes = await ReadReleaseNotesAsync(http, tag, version, cancellationToken).ConfigureAwait(false)
+        };
+    }
+
+    private static async Task<string> ReadReleaseNotesAsync(
+        HttpClient http, string tag, string version, CancellationToken cancellationToken)
+    {
+        var uri = new Uri($"https://raw.githubusercontent.com{RepositoryPath}/refs/tags/{Uri.EscapeDataString(tag)}/changelogs/release-notes-{version}.md");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(4));
+        try
+        {
+            using var content = new MemoryStream();
+            await DownloadAsync(http, uri, content, 64 * 1024, timeout.Token).ConfigureAwait(false);
+            return Encoding.UTF8.GetString(content.GetBuffer(), 0, (int)content.Length);
+        }
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested &&
+            (IsCheckFailure(error) || error is OperationCanceledException))
+        {
+            // Missing notes are reported independently of update availability.
+            return string.Empty;
+        }
     }
 
     internal static bool IsCheckFailure(Exception exception)

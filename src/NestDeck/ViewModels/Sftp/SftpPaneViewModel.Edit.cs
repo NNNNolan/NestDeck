@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Threading.Channels;
 using NestDeck.Core.Files;
 using NestDeck.Models.Sftp;
@@ -7,7 +8,26 @@ namespace NestDeck.ViewModels.Sftp;
 
 public sealed partial class SftpPaneViewModel
 {
-    internal async Task EditRemoteFileAsync(FileOperationContext context, Func<string, Task> openEditor)
+    private readonly List<(int Generation, string Path, Action Finish)> _externalEdits = [];
+
+    internal Action? GetFinishExternalEdit(FileOperationContext context)
+    {
+        Action? finish = null;
+        if (context.HasSingleItem && context.PaneId == InstanceId)
+        {
+            foreach (var edit in _externalEdits)
+            {
+                if (edit.Generation == context.RemoteGeneration && edit.Path == context.Items[0].Path)
+                {
+                    finish += edit.Finish;
+                }
+            }
+        }
+        return finish;
+    }
+
+    internal async Task EditRemoteFileAsync(FileOperationContext context, Func<string, Action, Task> openEditor,
+        bool external = false)
     {
         ArgumentNullException.ThrowIfNull(openEditor);
         if (!IsFileOperationContextCurrent(context) || !CanMutateFiles ||
@@ -20,14 +40,25 @@ public sealed partial class SftpPaneViewModel
         var token = _remoteCancellation.Token;
         var entry = context.Items[0];
         string? path = null;
-        byte[]? synced = null;
+        var changes = Channel.CreateBounded<bool>(1);
+        var closed = false;
+        void Finish()
+        {
+            closed = true;
+            changes.Writer.TryComplete();
+        }
+
+        var syncedHash = new byte[SHA256.HashSizeInBytes];
+        var opened = false;
+        var cleanup = false;
         try
         {
+            byte[] initial;
             await _remoteGate.WaitAsync(token);
             try
             {
                 EnsureRemoteSessionCurrent(session, context.RemoteGeneration, token);
-                synced = await ReadRemoteEditAsync(storage, entry, token);
+                initial = await ReadRemoteEditAsync(storage, entry, token);
             }
             finally
             {
@@ -36,8 +67,9 @@ public sealed partial class SftpPaneViewModel
 
             var directory = Directory.CreateTempSubdirectory("NestDeck-");
             path = Path.Combine(directory.FullName, TemporaryEditName(entry.Name));
-            await File.WriteAllBytesAsync(path, synced, token);
-            var changes = Channel.CreateBounded<bool>(1);
+            await File.WriteAllBytesAsync(path, initial, token);
+            SHA256.HashData(initial, syncedHash);
+            initial = [];
             using var watcher = new FileSystemWatcher(directory.FullName, Path.GetFileName(path));
             watcher.Changed += Changed;
             watcher.Created += Changed;
@@ -45,27 +77,44 @@ public sealed partial class SftpPaneViewModel
             watcher.Error += (_, e) => changes.Writer.TryComplete(e.GetException());
             watcher.EnableRaisingEvents = true;
             token.ThrowIfCancellationRequested();
-            await openEditor(path);
-            await foreach (var change in changes.Reader.ReadAllAsync(token))
+            await openEditor(path, Finish);
+            opened = true;
+            if (external)
             {
-                await Task.Delay(400, token);
-                if (changes.Reader.TryPeek(out _) || !File.Exists(path))
-                {
-                    continue;
-                }
+                _externalEdits.Add((context.RemoteGeneration, entry.Path, Finish));
+            }
 
-                var saved = await ReadLocalEditAsync(path, token);
-                if (synced.AsSpan().SequenceEqual(saved))
+            while (await changes.Reader.WaitToReadAsync(token))
+            {
+                changes.Reader.TryRead(out _);
+                if (!closed)
                 {
-                    continue;
+                    await Task.Delay(400, token);
+                }
+                if (!closed && !changes.Reader.TryPeek(out _) && File.Exists(path))
+                {
+                    await SyncAsync();
+                }
+            }
+
+            // A close can arrive before the file system reports the editor's last atomic save.
+            await SyncAsync();
+            cleanup = true;
+
+            async Task SyncAsync()
+            {
+                var saved = await ReadLocalEditAsync(path, token);
+                if (MatchesEdit(saved, syncedHash))
+                {
+                    return;
                 }
 
                 await _remoteGate.WaitAsync(token);
                 try
                 {
                     EnsureRemoteSessionCurrent(session, context.RemoteGeneration, token);
-                    await PublishEditAsync(storage, context, synced, saved, token);
-                    synced = saved;
+                    await PublishEditAsync(storage, context, syncedHash, saved, token);
+                    SHA256.HashData(saved, syncedHash);
                 }
                 finally
                 {
@@ -82,7 +131,8 @@ public sealed partial class SftpPaneViewModel
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            if (path is not null && File.Exists(path))
+            cleanup = closed;
+            if (opened && !closed && path is not null && File.Exists(path))
             {
                 ReportNotice(new LocalizedMessage("SftpEditorDisconnected"), path);
             }
@@ -91,10 +141,62 @@ public sealed partial class SftpPaneViewModel
         {
             ReportNotice(new LocalizedMessage("SftpEditFailed"), $"{error.Message}\n{path}");
         }
+        finally
+        {
+            if (external && opened)
+            {
+                _externalEdits.Remove((context.RemoteGeneration, entry.Path, Finish));
+            }
+            if (path is not null && (!opened || cleanup))
+            {
+                await CleanupEditAsync(path, opened ? syncedHash : null);
+            }
+        }
+    }
+
+    private async Task CleanupEditAsync(string path, byte[]? syncedHash)
+    {
+        var directory = Path.GetDirectoryName(path)!;
+        try
+        {
+            if (new DirectoryInfo(directory).LinkTarget is not null || new FileInfo(path).LinkTarget is not null)
+            {
+                throw new IOException(Strings.Get("SftpEditConflict"));
+            }
+
+            // Another save may have replaced the file while the last upload was running.
+            if (syncedHash is not null)
+            {
+                await using var input = File.OpenRead(path);
+                var current = await SHA256.HashDataAsync(input);
+                if (!current.AsSpan().SequenceEqual(syncedHash))
+                {
+                    ReportNotice(new LocalizedMessage("SftpEditRetained"), path);
+                    return;
+                }
+            }
+
+            File.Delete(path);
+            if (!Directory.EnumerateFileSystemEntries(directory).Any())
+            {
+                Directory.Delete(directory);
+            }
+        }
+        catch (Exception error)
+        {
+            ReportNotice(new LocalizedMessage("SftpEditCleanupFailed"), $"{error.Message}\n{path}");
+        }
+    }
+
+    private static bool MatchesEdit(byte[] content, byte[] syncedHash)
+    {
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        SHA256.HashData(content, hash);
+        return hash.SequenceEqual(syncedHash);
     }
 
     private static async Task PublishEditAsync(IFileStorage storage, FileOperationContext context,
-        byte[] synced, byte[] saved, CancellationToken token)
+        byte[] syncedHash, byte[] saved, CancellationToken token)
     {
         var entry = context.Items[0];
         var staging = FilePathRules.Combine(context.SourceDirectory,
@@ -115,7 +217,7 @@ public sealed partial class SftpPaneViewModel
             }
 
             var current = await ReadRemoteEditAsync(storage, entry, token);
-            if (!synced.AsSpan().SequenceEqual(current))
+            if (!MatchesEdit(current, syncedHash))
             {
                 throw new IOException(Strings.Get("SftpEditConflict"));
             }

@@ -161,7 +161,8 @@ internal static class FileOperationMenu
         FileOperationCapabilities capabilities,
         Action<FileOperationCommand> execute,
         FileOperationMenuTransfer? transfer = null,
-        IReadOnlyList<FileOperationMenuTarget>? uploadTargets = null)
+        IReadOnlyList<FileOperationMenuTarget>? uploadTargets = null,
+        Action? finishExternalEdit = null)
     {
         ArgumentNullException.ThrowIfNull(surface);
         ArgumentNullException.ThrowIfNull(context);
@@ -199,6 +200,10 @@ internal static class FileOperationMenu
                     () => execute(FileOperationCommand.ChooseEditor)));
                 editor.Items.Add(Entry(SftpText.ConfigureEditor, Arc.ArcIcons.Pencil, true,
                     () => execute(FileOperationCommand.ConfigureEditor)));
+                if (finishExternalEdit is not null)
+                {
+                    editor.Items.Add(Entry(SftpText.FinishExternalEdit, Arc.ArcIcons.Pencil, true, finishExternalEdit));
+                }
                 surface.Items.Add(editor);
             }
             else

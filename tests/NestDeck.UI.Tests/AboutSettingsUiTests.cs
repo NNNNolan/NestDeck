@@ -45,6 +45,46 @@ public sealed class AboutSettingsUiTests
     }
 
     [TestMethod]
+    public Task UpdateDialog_LongNotesScrollAboveConfirmationAndCancel()
+    {
+        return UiTestRunner.RunAsync(async () =>
+        {
+            Strings.UseCulture(CultureInfo.GetCultureInfo("zh-Hans"));
+            Palette.Apply(dark: false);
+            var window = new ArcWindow { Width = 850, Height = 600, Content = new Grid() };
+            Palette.AttachWindow(window);
+            try
+            {
+                window.Show();
+                var notes = string.Join("\n", Enumerable.Repeat("- 优化会话内存回收", 40));
+                var result = App.ConfirmUpdateAsync(window, "1.0.10", notes);
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                ScrollViewer? scroll;
+                do
+                {
+                    await Task.Delay(20, timeout.Token);
+                    Dispatcher.UIThread.RunJobs();
+                    scroll = window.GetVisualDescendants().OfType<ScrollViewer>()
+                        .SingleOrDefault(view => view.Content is Markdown { IsDocumentReady: true });
+                } while (scroll is null || scroll.Extent.Height <= scroll.Viewport.Height);
+
+                Assert.IsTrue(scroll.Viewport.Height > 0);
+                Assert.AreEqual(notes, ((Markdown)scroll.Content!).Text);
+                Assert.IsTrue(window.GetVisualDescendants().OfType<TextBlock>().Any(text =>
+                    text.IsEffectivelyVisible && text.Text == Strings.Get("SettingsAboutUpdateConfirm")));
+                var cancel = window.GetVisualDescendants().OfType<TKCode.Arc.Button>().Single(button =>
+                    button.IsEffectivelyVisible && Equals(button.Content, Strings.Get("Cancel")));
+                await SftpFileActionUiTests.ClickAsync(window, cancel);
+                Assert.IsFalse(await result.WaitAsync(timeout.Token));
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
     public Task AboutTab_ShowsApplicationInfoAndChecksUpdates()
     {
         return UiTestRunner.RunAsync(async () =>
@@ -144,6 +184,14 @@ public sealed class AboutSettingsUiTests
                 Dispatcher.UIThread.RunJobs();
 
                 Assert.AreEqual("发现新版本 1.0.2", status.Text);
+                var notes = FindNamed<Markdown>(window, "AboutReleaseNotes");
+                Assert.IsTrue(notes.IsEffectivelyVisible);
+                Assert.AreEqual("- 改进连接", notes.Text);
+                Strings.UseCulture(CultureInfo.GetCultureInfo("en"));
+                Dispatcher.UIThread.RunJobs();
+                Assert.AreEqual("- Improved connections", notes.Text);
+                Strings.UseCulture(CultureInfo.GetCultureInfo("zh-Hans"));
+                Dispatcher.UIThread.RunJobs();
                 Assert.AreEqual(1, prompts);
                 Assert.IsTrue(releaseButton.IsVisible);
                 Assert.AreEqual(updates.UpdateActionText, releaseButton.Content);
@@ -209,6 +257,13 @@ public sealed class AboutSettingsUiTests
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (request.RequestUri!.Host == "raw.githubusercontent.com")
+            {
+                return Task.FromResult(new HttpResponseMessage
+                {
+                    Content = new StringContent("## English\n- Improved connections\n## 简体中文\n- 改进连接")
+                });
+            }
             return Task.FromResult(
                 new HttpResponseMessage(HttpStatusCode.Found)
                 {

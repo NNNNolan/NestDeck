@@ -11,6 +11,7 @@ public static class SftpText
     public static string ProgramEditor => Get("SftpProgramEditor");
     public static string SystemEditor => Get("SftpSystemEditor");
     public static string ConfigureEditor => Get("SftpConfigureEditor");
+    public static string FinishExternalEdit => Get("SftpFinishExternalEdit");
     public static string Local => Get("SftpLocal");
     public static string ChooseEndpoint => Get("SftpChooseEndpoint");
     public static string SwitchEndpoint => Get("SftpSwitchEndpoint");

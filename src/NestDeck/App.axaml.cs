@@ -76,17 +76,7 @@ public sealed partial class App : Application
             }
             var mainWindow = _services.GetRequiredService<WorkspaceWindow>();
             mainWindow.PlaceMainWindow();
-            updates.ConfirmUpdateAsync = async version =>
-            {
-                var choice = await Dialog.ShowAsync(
-                    mainWindow,
-                    Strings.Format("SettingsAboutUpdateAvailable", version),
-                    null,
-                    Strings.Get("SettingsAboutUpdateConfirm"),
-                    new DialogAction(Strings.Get("Cancel"), false, ButtonVariant.Secondary),
-                    new DialogAction(Strings.Get("SettingsAboutDownloadUpdate"), true, ButtonVariant.Primary));
-                return choice is true;
-            };
+            updates.ConfirmUpdateAsync = version => ConfirmUpdateAsync(mainWindow, version, updates.ReleaseNotes);
             updates.NotifyStatus = message => Toast.Show(mainWindow, message, ToastKind.Info);
             updates.InstallStarted = restart =>
             {
@@ -136,6 +126,36 @@ public sealed partial class App : Application
             DisposeServicesAfterStartupFailure();
             throw new InvalidOperationException("NestDeck could not start.", exception);
         }
+    }
+
+    internal static async Task<bool> ConfirmUpdateAsync(Window owner, string version, string notes)
+    {
+        var content = new StackPanel
+        {
+            Width = 420,
+            Spacing = 12,
+            Children =
+            {
+                new ScrollViewer
+                {
+                    MaxHeight = 260,
+                    Content = new Markdown { Text = notes, OpensLinks = false },
+                },
+                new TextBlock
+                {
+                    Text = Strings.Get("SettingsAboutUpdateConfirm"),
+                    TextWrapping = TextWrapping.Wrap,
+                },
+            },
+        };
+        var choice = await Dialog.ShowAsync(
+            owner,
+            Strings.Format("SettingsAboutUpdateAvailable", version),
+            content,
+            null,
+            new DialogAction(Strings.Get("Cancel"), false, ButtonVariant.Secondary),
+            new DialogAction(Strings.Get("SettingsAboutDownloadUpdate"), true, ButtonVariant.Primary));
+        return choice is true;
     }
 
     private static async Task CheckForUpdatesOnStartupAsync(

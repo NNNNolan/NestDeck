@@ -1109,7 +1109,8 @@ public sealed class SftpPaneView : UserControl, IDisposable
                 activation,
                 command),
             transfer,
-            uploadTargets);
+            uploadTargets,
+            _pane.GetFinishExternalEdit(context));
     }
 
     private FileOperationMenuTransfer BuildFileOperationTransfer(

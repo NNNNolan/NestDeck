@@ -173,6 +173,8 @@
   <data name="SettingsAboutRepository" xml:space="preserve"><value>GitHub 仓库</value></data>
   <data name="SettingsAboutOpenRepository" xml:space="preserve"><value>打开 GitHub</value></data>
   <data name="SettingsAboutUpdates" xml:space="preserve"><value>更新</value></data>
+  <data name="SettingsAboutReleaseNotes" xml:space="preserve"><value>{0} 更新日志</value></data>
+  <data name="SettingsAboutNotesUnavailable" xml:space="preserve"><value>暂时无法获取此版本的中文更新日志</value></data>
   <data name="SettingsAboutUpdateStatus" xml:space="preserve"><value>更新状态</value></data>
   <data name="SettingsAboutCheckUpdates" xml:space="preserve"><value>检查更新</value></data>
   <data name="SettingsAboutChecking" xml:space="preserve"><value>正在检查更新</value></data>
@@ -1251,6 +1253,9 @@
   <data name="SftpEditOwnershipConflict" xml:space="preserve"><value>无法保留原文件所有者，已保留本地副本</value></data>
   <data name="SftpEditLimit" xml:space="preserve"><value>仅支持编辑不超过 16 MiB 的文本文件</value></data>
   <data name="SftpEditSaved" xml:space="preserve"><value>已回传 {0}</value></data>
+  <data name="SftpFinishExternalEdit" xml:space="preserve"><value>结束外部编辑</value></data>
+  <data name="SftpEditRetained" xml:space="preserve"><value>更改未同步，已保留本地副本</value></data>
+  <data name="SftpEditCleanupFailed" xml:space="preserve"><value>清理编辑临时文件失败</value></data>
   <data name="SshTerminalPaste" xml:space="preserve"><value>粘贴</value></data>
   <data name="SshTranslateSelection" xml:space="preserve"><value>翻译选区</value></data>
   <data name="AssistantTranslationReview" xml:space="preserve"><value>核对脱敏选区</value></data>

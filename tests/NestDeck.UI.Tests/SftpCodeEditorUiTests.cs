@@ -66,6 +66,12 @@ public sealed class SftpCodeEditorUiTests
                 await WaitUntilAsync(() => remote.GetFileContents("/work/settings.json")!
                     .AsSpan().SequenceEqual("{\"value\":2}\n"u8), "Saving did not upload the edited file.");
                 Assert.IsFalse(editing.IsCompleted);
+                editor.Text = "{\"value\":3}\n";
+                Assert.IsTrue(await window.SaveAsync());
+                window.Close();
+                window = null;
+                await editing.WaitAsync(TimeSpan.FromSeconds(5));
+                CollectionAssert.AreEqual("{\"value\":3}\n"u8.ToArray(), remote.GetFileContents("/work/settings.json"));
             }
             finally
             {

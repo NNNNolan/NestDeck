@@ -173,6 +173,8 @@
   <data name="SettingsAboutRepository" xml:space="preserve"><value>GitHub</value></data>
   <data name="SettingsAboutOpenRepository" xml:space="preserve"><value>Open GitHub</value></data>
   <data name="SettingsAboutUpdates" xml:space="preserve"><value>Updates</value></data>
+  <data name="SettingsAboutReleaseNotes" xml:space="preserve"><value>Release notes for {0}</value></data>
+  <data name="SettingsAboutNotesUnavailable" xml:space="preserve"><value>English release notes are currently unavailable for this version.</value></data>
   <data name="SettingsAboutUpdateStatus" xml:space="preserve"><value>Update status</value></data>
   <data name="SettingsAboutCheckUpdates" xml:space="preserve"><value>Check for updates</value></data>
   <data name="SettingsAboutChecking" xml:space="preserve"><value>Checking for updates</value></data>
@@ -1251,6 +1253,9 @@
   <data name="SftpEditOwnershipConflict" xml:space="preserve"><value>The original file ownership could not be preserved. Your local copy was retained.</value></data>
   <data name="SftpEditLimit" xml:space="preserve"><value>Only text files up to 16 MiB can be edited.</value></data>
   <data name="SftpEditSaved" xml:space="preserve"><value>Uploaded {0}</value></data>
+  <data name="SftpFinishExternalEdit" xml:space="preserve"><value>Finish external editing</value></data>
+  <data name="SftpEditRetained" xml:space="preserve"><value>Unsynced changes saved locally</value></data>
+  <data name="SftpEditCleanupFailed" xml:space="preserve"><value>Could not clean up temporary editor files</value></data>
   <data name="SshTerminalPaste" xml:space="preserve"><value>Paste</value></data>
   <data name="SshTranslateSelection" xml:space="preserve"><value>Translate Selection</value></data>
   <data name="AssistantTranslationReview" xml:space="preserve"><value>Review redacted selection</value></data>

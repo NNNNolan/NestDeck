@@ -4,6 +4,10 @@
 
 ## English
 
+### 1.0.11
+
+Desktop update checks show release notes in the app language. SFTP editing cleans up synced temporary files when editing ends. [Full release notes](changelogs/release-notes-1.0.11.md#english)
+
 ### 1.0.10
 
 Desktop sessions release graphics resources sooner when you close an RDP or VNC tab. [Full release notes](changelogs/release-notes-1.0.10.md#english)
@@ -33,6 +37,10 @@ Remote is now NestDeck. For the first desktop upgrade, quit Remote, install Nest
 Added Android and iOS clients and improved path completion, terminal scrolling, and AI command approval on desktop. [Full release notes](changelogs/release-notes-1.0.7.md#english)
 
 ## 简体中文
+
+### 1.0.11
+
+桌面端检查更新时按软件语言显示更新日志。结束 SFTP 文件编辑后自动清理已同步的临时副本。[1.0.11 更新说明](changelogs/release-notes-1.0.11.md#简体中文)
 
 ### 1.0.10
 

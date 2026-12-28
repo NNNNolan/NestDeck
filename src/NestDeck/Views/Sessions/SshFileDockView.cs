@@ -1188,7 +1188,8 @@ public partial class SshFileDockView : UserControl, IDisposable
                     activation,
                     FileOperationCommand.Download),
                 Icon: Arc.ArcIcons.Download),
-            uploadTargets: uploadTargets);
+            uploadTargets: uploadTargets,
+            finishExternalEdit: viewModel.Pane.GetFinishExternalEdit(context));
     }
 
     private async Task ExecuteFileOperationAsync(

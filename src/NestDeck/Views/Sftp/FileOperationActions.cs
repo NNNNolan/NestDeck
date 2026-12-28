@@ -38,7 +38,7 @@ internal static class FileOperationActions
                 return;
             }
         }
-        await pane.EditRemoteFileAsync(context, async path =>
+        await pane.EditRemoteFileAsync(context, async (path, finish) =>
         {
             if (command == FileOperationCommand.Edit)
             {
@@ -46,6 +46,7 @@ internal static class FileOperationActions
                 try
                 {
                     await editor.LoadAsync();
+                    editor.Closed += (_, _) => finish();
                     if (TopLevel.GetTopLevel(owner) is Window window)
                     {
                         editor.Show(window);
@@ -73,7 +74,7 @@ internal static class FileOperationActions
             {
                 throw new ArgumentOutOfRangeException(nameof(command));
             }
-        });
+        }, external: command != FileOperationCommand.Edit);
     }
 
     internal static async Task ConfigureEditorAsync(Visual owner, Action<string, string?> reportNotice)
