@@ -1699,6 +1699,10 @@ public sealed class SshSessionUiTests
                 Assert.AreEqual(selected, pane.GetSelectedText());
                 Assert.IsEmpty(pane.Snapshot.Selection);
                 await WaitUntilAsync(() => terminal.IsFocused, "Dragging lost keyboard focus.");
+                window.KeyPress(Key.LeftAlt, RawInputModifiers.Alt, PhysicalKey.AltLeft, string.Empty);
+                Assert.AreEqual(0L, pane.Snapshot!.Scrollbar.Offset);
+                window.KeyRelease(Key.LeftAlt, RawInputModifiers.None, PhysicalKey.AltLeft, string.Empty);
+                Assert.AreEqual(selected, pane.GetSelectedText());
                 var clipboard = TopLevel.GetTopLevel(window)!.Clipboard!;
                 await clipboard.SetTextAsync("before");
                 window.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, string.Empty);

@@ -15,6 +15,11 @@
                ShowInTaskbar="False"
                WindowStartupLocation="CenterOwner"
                AutomationProperties.Name="{Binding WindowTitle}">
+  <arc:ArcWindow.Styles>
+    <Style Selector="SelectableTextBlock">
+      <Setter Property="SelectionBrush" Value="{DynamicResource TerminalSelection}" />
+    </Style>
+  </arc:ArcWindow.Styles>
   <arc:ArcWindow.TitleBar>
     <arc:TitleBar x:Name="DockerTitleBar"
                   Title="{Binding WindowTitle}"
@@ -107,22 +112,22 @@
               Background="{DynamicResource Panel}" Padding="14">
         <arc:ScrollArea Label="{res:Loc Key=DockerDetails}">
           <StackPanel Spacing="10" IsVisible="{Binding HasSelection}">
-            <TextBlock Text="{Binding SelectedContainer.Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <SelectableTextBlock Text="{Binding SelectedContainer.Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
             <arc:Badge Content="{Binding SelectedContainer.StateText}" Tone="{Binding SelectedContainer.StateTone}" Size="Small" HorizontalAlignment="Left" />
             <Border Height="1" Background="{DynamicResource Line}" />
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Text="CPU" Foreground="{DynamicResource Muted}" />
-              <TextBlock Grid.Column="1" Text="{Binding SelectedContainer.CpuText}" />
+              <SelectableTextBlock Grid.Column="1" Text="{Binding SelectedContainer.CpuText}" />
             </Grid>
             <arc:Progress Value="{Binding SelectedContainer.Usage.CpuPercent}" Maximum="100" IsValueVisible="False" />
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Text="{res:Loc Key=DockerMemory}" Foreground="{DynamicResource Muted}" />
-              <TextBlock Grid.Column="1" Text="{Binding SelectedContainer.MemoryText}" />
+              <SelectableTextBlock Grid.Column="1" Text="{Binding SelectedContainer.MemoryText}" />
             </Grid>
             <arc:Progress Value="{Binding SelectedContainer.MemoryPercent}" Maximum="100" IsValueVisible="False" />
             <StackPanel Orientation="Horizontal" Spacing="6">
               <TextBlock Text="{res:Loc Key=DockerLimit}" Foreground="{DynamicResource Muted}" />
-              <TextBlock Text="{Binding SelectedContainer.MemoryLimit}" />
+              <SelectableTextBlock Text="{Binding SelectedContainer.MemoryLimit}" />
             </StackPanel>
             <Border Height="1" Background="{DynamicResource Line}" />
             <TextBlock Text="{res:Loc Key=DockerDetailsContainerId}" Foreground="{DynamicResource Muted}" />

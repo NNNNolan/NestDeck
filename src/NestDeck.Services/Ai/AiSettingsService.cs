@@ -1151,6 +1151,19 @@ public sealed partial class AiSettingsService
             CreateBinding(requestEndpoint, protocol));
     }
 
+    public static bool RequiresHttpConfirmation(string baseAddress, string savedBaseAddress)
+    {
+        var address = NormalizeBaseAddress(baseAddress, addDefaultVersion: false);
+        if (address == savedBaseAddress)
+        {
+            return false;
+        }
+
+        var uri = new Uri(address);
+        return uri.Scheme == Uri.UriSchemeHttp && !uri.IsLoopback &&
+               NormalizeBaseAddress(baseAddress, addDefaultVersion: true) != savedBaseAddress;
+    }
+
     private static string NormalizeBaseAddress(
         string value,
         bool addDefaultVersion)
@@ -1166,8 +1179,7 @@ public sealed partial class AiSettingsService
             string.IsNullOrWhiteSpace(uri.Host) ||
             uri.UserInfo.Length != 0 ||
             uri.Query.Length != 0 ||
-            uri.Fragment.Length != 0 ||
-            (uri.Scheme == Uri.UriSchemeHttp && !uri.IsLoopback))
+            uri.Fragment.Length != 0)
         {
             throw new ArgumentException(
                 "The AI base address is invalid.",
@@ -1275,8 +1287,7 @@ public sealed partial class AiSettingsService
             string.IsNullOrWhiteSpace(uri.Host) ||
             uri.UserInfo.Length != 0 ||
             uri.Query.Length != 0 ||
-            uri.Fragment.Length != 0 ||
-            (uri.Scheme == Uri.UriSchemeHttp && !uri.IsLoopback))
+            uri.Fragment.Length != 0)
         {
             throw new ArgumentException("The AI service address is invalid.");
         }

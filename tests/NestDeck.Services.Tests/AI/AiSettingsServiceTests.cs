@@ -121,11 +121,26 @@ public sealed class AiSettingsServiceTests
     }
 
     [TestMethod]
-    public async Task NewVersionlessBaseAddress_AddsV1ForChatAndModels()
+    [DataRow("http://localhost:3425", "", false)]
+    [DataRow("http://127.0.0.1:3425", "", false)]
+    [DataRow("http://[::1]:3425", "", false)]
+    [DataRow("https://gateway.test", "", false)]
+    [DataRow("http://gateway.test/", "http://gateway.test/v1", false)]
+    [DataRow("http://gateway.test/v1/", "http://gateway.test/v1", false)]
+    [DataRow("http://gateway.test/v2", "http://gateway.test/v1", true)]
+    [DataRow("http://192.168.80.132:3425/v1", "", true)]
+    public void HttpConfirmation_DependsOnChangedAddress(string address, string saved, bool expected)
     {
-        const string typedBaseAddress = "https://ai.example.test/custom";
-        const string normalizedBaseAddress =
-            "https://ai.example.test/custom/v1";
+        Assert.AreEqual(expected, AiSettingsService.RequiresHttpConfirmation(address, saved));
+    }
+
+    [TestMethod]
+    [DataRow("https://ai.example.test/custom", "https://ai.example.test/custom/v1")]
+    [DataRow("http://ai.example.test:3425", "http://ai.example.test:3425/v1")]
+    [DataRow("http://192.168.80.132:3425/v1", "http://192.168.80.132:3425/v1")]
+    [DataRow("http://203.0.113.10:3425", "http://203.0.113.10:3425/v1")]
+    public async Task BaseAddress_NormalizesVersionForChatAndModels(string typedBaseAddress, string normalizedBaseAddress)
+    {
         using var workspace = new TestWorkspace();
         var service = workspace.CreateService();
 
@@ -639,7 +654,7 @@ public sealed class AiSettingsServiceTests
 
         await ExpectArgumentExceptionAsync(
             () => service.SaveAsync(
-                "http://ai.example.test/v1",
+                "ftp://ai.example.test/v1",
                 Model,
                 AiProtocol.OpenAiChatCompletions,
                 AiKeyChange.Keep,

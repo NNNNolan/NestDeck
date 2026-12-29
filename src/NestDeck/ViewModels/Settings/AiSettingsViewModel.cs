@@ -95,6 +95,8 @@ public sealed partial class AiSettingsViewModel :
 
     public event EventHandler? SaveSucceeded;
 
+    internal Func<Task<bool>>? ConfirmHttpSaveAsync { get; set; }
+
     public AiSettingsViewModel(AiSettingsService service)
     {
         _service = service ?? throw new ArgumentNullException(nameof(service));
@@ -644,6 +646,12 @@ public sealed partial class AiSettingsViewModel :
         ClearStatus();
         try
         {
+            if (AiSettingsService.RequiresHttpConfirmation(baseAddress, _saved!.BaseAddress) &&
+                (ConfirmHttpSaveAsync is null || !await ConfirmHttpSaveAsync() || !IsCurrent(operation)))
+            {
+                return;
+            }
+
             var result = await _service.SaveAsync(
                     edit,
                     keyChange,

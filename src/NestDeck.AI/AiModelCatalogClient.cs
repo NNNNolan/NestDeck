@@ -430,8 +430,7 @@ public sealed class AiModelCatalogClient : IDisposable
             endpoint.OriginalString.Contains('?') ||
             endpoint.OriginalString.Contains('#') ||
             endpoint.OriginalString.Any(
-                static character => char.IsControl(character) || char.IsWhiteSpace(character)) ||
-            (endpoint.Scheme == Uri.UriSchemeHttp && !endpoint.IsLoopback))
+                static character => char.IsControl(character) || char.IsWhiteSpace(character)))
         {
             throw new ArgumentException(
                 "The model catalog endpoint is invalid.",

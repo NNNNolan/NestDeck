@@ -223,6 +223,17 @@ public sealed class SshFileDockUiTests
                                   },
                               },
                     "The tree did not select the working directory.");
+                window.UpdateLayout();
+                var split = view.GetVisualDescendants().OfType<Arc.ResizablePanels>().Single();
+                var tree = view.DirectoryTreeControl;
+                var width = tree.Bounds.Width;
+                var handle = tree.TranslatePoint(new Point(width + split.Gap / 2, 30), window)!.Value;
+                var target = handle + new Vector(70, 0);
+                window.MouseDown(handle, MouseButton.Left);
+                window.MouseMove(target, RawInputModifiers.LeftMouseButton);
+                window.MouseUp(target, MouseButton.Left);
+                window.UpdateLayout();
+                Assert.IsTrue(tree.Bounds.Width > width + 40, $"Tree width {width} -> {tree.Bounds.Width}");
             }
             finally
             {

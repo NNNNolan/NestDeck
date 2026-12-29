@@ -181,6 +181,41 @@ public sealed class AiSettingsUiTests
     }
 
     [TestMethod]
+    public Task AiTab_CancellingHttpWarningKeepsDraftAndSavedAddress()
+    {
+        return UiTestRunner.RunAsync(async () =>
+        {
+            Palette.Apply(dark: false);
+            using var secretStore = new UiMemorySecretStore();
+            using var handler = new StubHttpMessageHandler(
+                static (_, _) => Task.FromResult(JsonResponse(ModelsJson)));
+            using var catalog = new AiModelCatalogClient(handler);
+            var service = CreateService(secretStore, catalog);
+            await SaveSettingsAsync(service);
+            using var ai = new AiSettingsViewModel(service);
+            var appearance = new AppearanceSettingsViewModel(new AppearanceSettingsStore(AppearancePath), ai);
+            appearance.BeginEdit();
+            using var window = ShowSettings(appearance);
+            SelectSection(FindSettingsPage(window), "ai");
+            await WaitUntilAsync(() => ai.IsLoaded, "The AI settings did not load.");
+            ai.BaseAddress = "http://gateway.test:3425/v1";
+            ai.NewApiKey = "draft-test-key";
+            await ai.GetModelsCommand.ExecuteAsync(null);
+            ai.SelectedModel = "model-a";
+            var saving = ai.SaveCommand.ExecuteAsync(null);
+            await WaitUntilAsync(() => window.GetVisualDescendants().OfType<DialogSurface>()
+                .Any(dialog => dialog.IsEffectivelyVisible && dialog.Title == Strings.Get("SettingsAiHttpTitle")),
+                "The HTTP warning did not open.");
+            window.KeyPress(Avalonia.Input.Key.Escape, Avalonia.Input.RawInputModifiers.None,
+                Avalonia.Input.PhysicalKey.Escape, string.Empty);
+            await saving.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.AreEqual(SavedBaseAddress, (await service.LoadAsync()).BaseAddress);
+            Assert.AreEqual("http://gateway.test:3425/v1", ai.BaseAddress);
+            Assert.IsTrue(ai.CanSave);
+        });
+    }
+
+    [TestMethod]
     public Task AiTab_FetchesModelsFromCurrentEndpointAndKeepsSavedModelSeparate()
     {
         return UiTestRunner.RunAsync(async () =>

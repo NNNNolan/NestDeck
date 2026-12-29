@@ -189,8 +189,10 @@
   <data name="SettingsAboutDownloading" xml:space="preserve"><value>Downloading and verifying the update</value></data>
   <data name="SettingsAboutInstalling" xml:space="preserve"><value>Installing the update</value></data>
   <data name="SettingsAboutInstallFailed" xml:space="preserve"><value>Update failed. Please try again.</value></data>
+  <data name="SettingsAiHttpTitle" xml:space="preserve"><value>Use an unencrypted HTTP connection?</value></data>
+  <data name="SettingsAiHttpWarning" xml:space="preserve"><value>Your API key and conversations will be sent over the network in plain text. Save this address?</value></data>
   <data name="SettingsAiBaseAddress" xml:space="preserve"><value>Base URL</value></data>
-  <data name="SettingsAiBaseAddressHint" xml:space="preserve"><value>Adds /v1 when the path has no version. HTTPS is required except for loopback HTTP.</value></data>
+  <data name="SettingsAiBaseAddressHint" xml:space="preserve"><value>Supports HTTP and HTTPS. Adds /v1 when the path has no version.</value></data>
   <data name="SettingsAiModel" xml:space="preserve"><value>Model</value></data>
   <data name="SettingsAiApiKey" xml:space="preserve"><value>API Key</value></data>
   <data name="SettingsAiProtocol" xml:space="preserve"><value>Conversation protocol</value></data>

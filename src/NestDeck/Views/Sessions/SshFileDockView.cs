@@ -44,11 +44,19 @@ public partial class SshFileDockView : UserControl, IDisposable
     private bool _showSizeColumn = true;
     private bool _showMetadataColumns = true;
     private double _width = 900;
+    private IReadOnlyList<double>? _treeShares;
     private bool _disposed;
 
     public SshFileDockView()
     {
         InitializeComponent();
+        PaneLayout.LayoutChanged += (_, args) =>
+        {
+            if (ReferenceEquals(args.Source, PaneLayout) && args.Sizes.Count == 2)
+            {
+                _treeShares = args.Sizes;
+            }
+        };
         AutomationProperties.SetName(this, SftpText.FileBrowser);
 
         FileTable.Resources[TableToken.CompactBreakpoint] = 0d;
@@ -554,12 +562,21 @@ public partial class SshFileDockView : UserControl, IDisposable
             ShowsTreeAt(_width) &&
             viewModel?.ShowTree == true &&
             viewModel.Pane.IsReady;
-        TreePane.IsVisible = show;
-        var treeWidth = _width <= 700
-            ? CompactTreeWidth
-            : TreeWidth;
-        PaneLayout.ColumnDefinitions[0].Width =
-            new GridLength(show ? treeWidth : 0);
+        DirectoryTree.IsVisible = show;
+        if (!show)
+        {
+            PaneLayout.Panels.Remove(TreePanel);
+            return;
+        }
+
+        if (!PaneLayout.Panels.Contains(TreePanel))
+        {
+            PaneLayout.Panels.Insert(0, TreePanel);
+        }
+
+        var treeWidth = _width <= 700 ? CompactTreeWidth : TreeWidth;
+        var share = treeWidth * 100 / (_width - PaneLayout.Gap);
+        PaneLayout.Sizes = _treeShares ?? [share, 100 - share];
     }
 
     private void RebuildTree()

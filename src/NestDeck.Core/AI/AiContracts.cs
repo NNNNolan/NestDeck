@@ -322,11 +322,6 @@ public sealed record AiRequest
                 nameof(endpoint));
         }
 
-        if (endpoint.Scheme == Uri.UriSchemeHttp && !endpoint.IsLoopback)
-        {
-            throw new ArgumentException("Plain HTTP is only allowed for a loopback AI endpoint.", nameof(endpoint));
-        }
-
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
         ArgumentNullException.ThrowIfNull(messages);
         ArgumentException.ThrowIfNullOrEmpty(conversationId);

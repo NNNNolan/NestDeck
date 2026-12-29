@@ -5,6 +5,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -592,6 +593,10 @@ public sealed class DockerReadUiTests
                 viewModel.SelectedKeys = [container.Id];
                 Dispatcher.UIThread.RunJobs();
 
+                var inspector = FindNamed<Border>(listWindow, "Inspector");
+                var inspectorValues = inspector.GetVisualDescendants().OfType<SelectableTextBlock>();
+                await AssertSelectionCopiesAsync(listWindow, inspectorValues.Single(text => text.Text == container.Id));
+
                 var button = FindNamed<Arc.Button>(
                     listWindow,
                     kind == "details"
@@ -638,6 +643,8 @@ public sealed class DockerReadUiTests
                             .Count());
                     Assert.IsTrue(HasText(details, "运行配置"));
                     Assert.IsTrue(HasText(details, "网络与存储"));
+                    await AssertSelectionCopiesAsync(details, details.GetVisualDescendants()
+                        .OfType<SelectableTextBlock>().Single(text => text.Text == container.Image));
                     Assert.IsTrue(HasText(details, "edge-proxy"));
                     Assert.IsTrue(HasText(details, "运行中"));
                     Assert.AreEqual(
@@ -1048,6 +1055,26 @@ public sealed class DockerReadUiTests
             .SingleOrDefault(control => control.Name == name)
             ?? throw new AssertFailedException(
                 $"The control '{name}' was not found.");
+    }
+
+    private static async Task AssertSelectionCopiesAsync(Window window, SelectableTextBlock field)
+    {
+        window.UpdateLayout();
+        var start = field.TranslatePoint(new Point(1, 8), window)!.Value;
+        var end = start + new Vector(42, 0);
+        window.MouseDown(start, MouseButton.Left);
+        window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+        window.MouseUp(end, MouseButton.Left);
+        Assert.IsNotNull(field.SelectionBrush);
+        Assert.IsTrue(field.SelectedText.Length > 0 && field.SelectedText.Length < field.Text!.Length);
+        var clipboard = window.Clipboard!;
+        await clipboard.SetTextAsync("before");
+        var modifier = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+        window.KeyPress(Key.C, modifier, PhysicalKey.C, string.Empty);
+        window.KeyRelease(Key.C, modifier, PhysicalKey.C, string.Empty);
+        Dispatcher.UIThread.RunJobs();
+        using var data = await clipboard.TryGetDataAsync();
+        Assert.AreEqual(field.SelectedText, await data!.TryGetTextAsync());
     }
 
     private static async Task ClickButtonAsync(

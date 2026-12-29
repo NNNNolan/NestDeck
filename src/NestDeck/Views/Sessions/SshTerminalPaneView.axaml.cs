@@ -482,11 +482,6 @@ public partial class SshTerminalPaneView : UserControl
             return;
         }
 
-        if (input.Action == KeyAction.Press && pane.IsViewingHistory)
-        {
-            pane.ScrollViewport(ViewportScroll.Bottom);
-        }
-
         if (input.Action != KeyAction.Release &&
             (TryHandleInlineTaskKey(pane, input) ||
              TryHandleCompletionKey(pane, input) ||
@@ -501,6 +496,11 @@ public partial class SshTerminalPaneView : UserControl
         if (data.Length == 0)
         {
             return;
+        }
+
+        if (input.Action == KeyAction.Press && pane.IsViewingHistory)
+        {
+            pane.ScrollViewport(ViewportScroll.Bottom);
         }
 
         e.Handled = true;

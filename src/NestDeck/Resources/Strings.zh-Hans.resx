@@ -189,8 +189,10 @@
   <data name="SettingsAboutDownloading" xml:space="preserve"><value>正在下载并校验更新</value></data>
   <data name="SettingsAboutInstalling" xml:space="preserve"><value>正在安装更新</value></data>
   <data name="SettingsAboutInstallFailed" xml:space="preserve"><value>更新失败，请稍后重试</value></data>
+  <data name="SettingsAiHttpTitle" xml:space="preserve"><value>使用未加密的 HTTP 连接？</value></data>
+  <data name="SettingsAiHttpWarning" xml:space="preserve"><value>API 密钥和对话内容将通过网络明文传输。确定保存吗？</value></data>
   <data name="SettingsAiBaseAddress" xml:space="preserve"><value>Base URL</value></data>
-  <data name="SettingsAiBaseAddressHint" xml:space="preserve"><value>不含 /v1 等版本路径时自动补 /v1，仅允许 HTTPS 或本机回环 HTTP</value></data>
+  <data name="SettingsAiBaseAddressHint" xml:space="preserve"><value>支持 HTTP 和 HTTPS，缺少版本路径时自动补 /v1</value></data>
   <data name="SettingsAiModel" xml:space="preserve"><value>模型</value></data>
   <data name="SettingsAiApiKey" xml:space="preserve"><value>API Key</value></data>
   <data name="SettingsAiProtocol" xml:space="preserve"><value>对话协议</value></data>

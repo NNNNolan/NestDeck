@@ -4,6 +4,10 @@
 
 ## English
 
+### 1.0.13
+
+Connect to HTTP AI gateways on your network. On desktop, pressing Alt preserves your SSH scroll position, and you can resize the directory tree and copy selected Docker details. [Full release notes](changelogs/release-notes-1.0.13.md#english)
+
 ### 1.0.12
 
 Fixed an issue where scrolling during text selection in a desktop SSH terminal could change the text copied to the clipboard. [Full release notes](changelogs/release-notes-1.0.12.md#english)
@@ -41,6 +45,10 @@ Remote is now NestDeck. For the first desktop upgrade, quit Remote, install Nest
 Added Android and iOS clients and improved path completion, terminal scrolling, and AI command approval on desktop. [Full release notes](changelogs/release-notes-1.0.7.md#english)
 
 ## 简体中文
+
+### 1.0.13
+
+AI 设置支持局域网 HTTP 网关。桌面端 SSH 终端按 Alt 时保留滚动位置，文件目录树可拖动调宽，Docker 容器信息可选中复制。[1.0.13 更新说明](changelogs/release-notes-1.0.13.md#简体中文)
 
 ### 1.0.12
 

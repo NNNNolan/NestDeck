@@ -471,15 +471,28 @@ public partial class SettingsView : UserControl
         }
 
         _activeAiSettings = aiSettings;
+        aiSettings.ConfirmHttpSaveAsync = ConfirmHttpSaveAsync;
         await aiSettings.ActivateAsync();
     }
+
+    private async Task<bool> ConfirmHttpSaveAsync() =>
+        await Dialog.ConfirmAsync(
+            this,
+            Strings.Get("SettingsAiHttpTitle"),
+            Strings.Get("SettingsAiHttpWarning"),
+            Strings.Get("Save"),
+            Strings.Get("Cancel"));
 
     private void DeactivateAiSettings()
     {
         var aiSettings = _activeAiSettings;
         _activeAiSettings = null;
         ResetApiKeyReveal();
-        aiSettings?.Deactivate();
+        if (aiSettings is not null)
+        {
+            aiSettings.ConfirmHttpSaveAsync = null;
+            aiSettings.Deactivate();
+        }
     }
 
     private void ResetApiKeyReveal()

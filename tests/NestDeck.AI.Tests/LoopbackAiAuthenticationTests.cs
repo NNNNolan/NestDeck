@@ -25,7 +25,7 @@ public sealed class LoopbackAiAuthenticationTests
         Assert.ThrowsExactly<ArgumentException>(
             () => CreateRequest(
                 null,
-                "http://ai.example.test/v1/chat/completions"));
+                "ftp://ai.example.test/v1/chat/completions"));
     }
 
     [TestMethod]
@@ -35,7 +35,7 @@ public sealed class LoopbackAiAuthenticationTests
     public async Task StreamAsync_LoopbackWithoutKey_SendsNoAuthenticationForEveryProtocol(
         AiProtocol protocol)
     {
-        var endpoint = EndpointFor(protocol, loopback: true);
+        var endpoint = EndpointFor(protocol, "http://127.0.0.1:11434");
         var handler = new RecordingHttpMessageHandler(
             (_, _) => Task.FromResult(SseResponse(protocol)));
         var provider = TestSecretProvider.ForKey("unused-key");
@@ -73,13 +73,16 @@ public sealed class LoopbackAiAuthenticationTests
     }
 
     [TestMethod]
-    [DataRow(AiProtocol.OpenAiChatCompletions)]
-    [DataRow(AiProtocol.OpenAiResponses)]
-    [DataRow(AiProtocol.AnthropicMessages)]
+    [DataRow(AiProtocol.OpenAiChatCompletions, "https")]
+    [DataRow(AiProtocol.OpenAiResponses, "https")]
+    [DataRow(AiProtocol.AnthropicMessages, "https")]
+    [DataRow(AiProtocol.OpenAiChatCompletions, "http")]
+    [DataRow(AiProtocol.OpenAiResponses, "http")]
+    [DataRow(AiProtocol.AnthropicMessages, "http")]
     public async Task StreamAsync_RemoteWithoutKey_SendsNoAuthenticationForEveryProtocol(
-        AiProtocol protocol)
+        AiProtocol protocol, string scheme)
     {
-        var endpoint = EndpointFor(protocol, loopback: false);
+        var endpoint = EndpointFor(protocol, $"{scheme}://ai.example.test");
         var handler = new RecordingHttpMessageHandler(
             (_, _) => Task.FromResult(SseResponse(protocol)));
         var provider = TestSecretProvider.ForKey("unused-key");
@@ -130,24 +133,12 @@ public sealed class LoopbackAiAuthenticationTests
 
     private static string EndpointFor(
         AiProtocol protocol,
-        bool loopback) =>
+        string origin) =>
         protocol switch
         {
-            AiProtocol.OpenAiChatCompletions =>
-                (loopback
-                    ? "http://127.0.0.1:11434"
-                    : "https://ai.example.test") +
-                "/v1/chat/completions",
-            AiProtocol.OpenAiResponses =>
-                (loopback
-                    ? "http://127.0.0.1:11434"
-                    : "https://ai.example.test") +
-                "/v1/responses",
-            AiProtocol.AnthropicMessages =>
-                (loopback
-                    ? "http://127.0.0.1:11434"
-                    : "https://ai.example.test") +
-                "/v1/messages",
+            AiProtocol.OpenAiChatCompletions => origin + "/v1/chat/completions",
+            AiProtocol.OpenAiResponses => origin + "/v1/responses",
+            AiProtocol.AnthropicMessages => origin + "/v1/messages",
             _ => throw new InvalidOperationException(),
         };
 

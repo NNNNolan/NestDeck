@@ -702,6 +702,12 @@ public sealed partial class AiViewModel : ObservableObject
         SecretMaterial? secret = null;
         try
         {
+            if (AiSettingsService.RequiresHttpConfirmation(baseAddress, _snapshot.BaseAddress) &&
+                !await MobileHost.ConfirmAsync("使用未加密的 HTTP 连接？", "API 密钥和对话内容将通过网络明文传输。确定保存吗？"))
+            {
+                return;
+            }
+
             if (hasReplacement)
             {
                 secret = SecretMaterial.FromString(apiKey);
@@ -783,13 +789,6 @@ public sealed partial class AiViewModel : ObservableObject
         {
             uri = null!;
             error = "请填写有效的接口地址";
-            return false;
-        }
-
-        if (parsed.Scheme == Uri.UriSchemeHttp && !parsed.IsLoopback)
-        {
-            uri = null!;
-            error = "非本机回环地址请使用 https";
             return false;
         }
 

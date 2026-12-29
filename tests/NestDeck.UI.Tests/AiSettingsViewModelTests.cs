@@ -180,6 +180,34 @@ public sealed class AiSettingsViewModelTests
     }
 
     [TestMethod]
+    public async Task Save_ConfirmsChangedRemoteHttpAddressOnlyUntilSaved()
+    {
+        var workspace = CreateWorkspace();
+        using var viewModel = workspace.CreateViewModel();
+        viewModel.BeginSettings();
+        await viewModel.ActivateAsync();
+        var prompts = 0;
+        viewModel.ConfirmHttpSaveAsync = () => Task.FromResult(++prompts == 2);
+        viewModel.BaseAddress = "http://gateway.example.test:3425";
+        await viewModel.GetModelsCommand.ExecuteAsync(null);
+        viewModel.SelectedModel = "model-one";
+        Assert.AreEqual(0, prompts);
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+        Assert.AreEqual(1, prompts);
+        Assert.AreEqual(string.Empty, (await workspace.Service.LoadAsync()).BaseAddress);
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+        Assert.AreEqual("http://gateway.example.test:3425/v1", (await workspace.Service.LoadAsync()).BaseAddress);
+        viewModel.NewApiKey = SyntheticKey;
+        await viewModel.GetModelsCommand.ExecuteAsync(null);
+        viewModel.SelectedModel = "model-one";
+        await viewModel.SaveCommand.ExecuteAsync(null);
+        Assert.IsTrue(viewModel.HasSavedApiKey);
+        Assert.AreEqual(2, prompts);
+    }
+
+    [TestMethod]
     public async Task GetModels_UsesDraftKeyAndChangedDestinationRequiresSelection()
     {
         var workspace = CreateWorkspace();

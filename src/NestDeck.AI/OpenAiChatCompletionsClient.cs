@@ -380,11 +380,6 @@ public sealed partial class OpenAiChatCompletionsClient :
             throw Error(AiErrorCategory.BlockedByLocalPolicy);
         }
 
-        if (endpoint.Scheme == Uri.UriSchemeHttp && !endpoint.IsLoopback)
-        {
-            throw Error(AiErrorCategory.BlockedByLocalPolicy);
-        }
-
         if (endpoint.OriginalString.Length > MaximumEndpointCharacters ||
             endpoint.AbsoluteUri.Length > MaximumEndpointCharacters ||
             endpoint.OriginalString.Any(char.IsControl))
