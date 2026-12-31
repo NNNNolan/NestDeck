@@ -4,6 +4,10 @@
 
 ## English
 
+### 1.0.14
+
+Linux packages are now built on Ubuntu 22.04, so the AppImage starts on older distributions. [Full release notes](changelogs/release-notes-1.0.14.md#english)
+
 ### 1.0.13
 
 Connect to HTTP AI gateways on your network. On desktop, pressing Alt preserves your SSH scroll position, and you can resize the directory tree and copy selected Docker details. [Full release notes](changelogs/release-notes-1.0.13.md#english)
@@ -45,6 +49,10 @@ Remote is now NestDeck. For the first desktop upgrade, quit Remote, install Nest
 Added Android and iOS clients and improved path completion, terminal scrolling, and AI command approval on desktop. [Full release notes](changelogs/release-notes-1.0.7.md#english)
 
 ## 简体中文
+
+### 1.0.14
+
+Linux 安装包改用 Ubuntu 22.04 构建，AppImage 可在较旧的发行版上启动。[1.0.14 更新说明](changelogs/release-notes-1.0.14.md#简体中文)
 
 ### 1.0.13
 

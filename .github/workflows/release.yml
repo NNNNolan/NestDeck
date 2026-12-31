@@ -65,10 +65,12 @@ jobs:
             runner: windows-2025
           - rid: win-arm64
             runner: windows-11-arm
+          # Build Linux on the oldest supported Ubuntu LTS so the AppImage only
+          # needs its glibc; the AppImage catalog tests on Ubuntu 22.04.
           - rid: linux-x64
-            runner: ubuntu-24.04
+            runner: ubuntu-22.04
           - rid: linux-arm64
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-22.04-arm
           - rid: osx-x64
             runner: macos-15-intel
           - rid: osx-arm64
@@ -83,7 +85,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang zlib1g-dev libx11-6 libice6 libsm6 libfontconfig1 libsecret-tools xvfb rpm rpm2cpio cpio dpkg-dev desktop-file-utils file libfuse2t64
+          sudo apt-get install -y clang zlib1g-dev libx11-6 libice6 libsm6 libfontconfig1 libsecret-tools xvfb rpm rpm2cpio cpio dpkg-dev desktop-file-utils file libfuse2
       - name: Prepare licenses for every package
         shell: pwsh
         run: ./scripts/write-licenses.ps1
