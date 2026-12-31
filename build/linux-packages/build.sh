@@ -200,6 +200,8 @@ mkdir -p "$work/verify/deb" "$work/verify/rpm" "$work/verify/tar" "$work/verify/
 dpkg-deb --extract "$deb" "$work/verify/deb"
 verify_binary "$work/verify/deb/opt/nestdeck/$program"
 smoke "$work/verify/deb/opt/nestdeck/$program" deb
+# cpio 2.13 on Ubuntu 22.04 does not create parent directories for symlinks.
+mkdir -p "$work/verify/rpm/usr/bin"
 rpm2cpio "$rpm" | (cd "$work/verify/rpm" && cpio --extract --make-directories --quiet --no-absolute-filenames)
 verify_binary "$work/verify/rpm/opt/nestdeck/$program"
 smoke "$work/verify/rpm/opt/nestdeck/$program" rpm
