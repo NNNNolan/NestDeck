@@ -1,16 +1,11 @@
-using System.Text;
 using Avalonia;
-using Avalonia.Automation;
-using Avalonia.Threading;
 using NestDeck.Core.Connections;
-using NestDeck.Services.Sessions;
 using NestDeck.Models.Sessions;
 using NestDeck.Resources;
+using NestDeck.Services.Sessions;
 using NestDeck.Styles;
 using NestDeck.ViewModels.Sessions;
 using TKCode.Arc;
-using TKCode.Terminal.Avalonia;
-using TKCode.Terminal.Core;
 
 namespace NestDeck.Views.Sessions;
 
@@ -21,15 +16,18 @@ public partial class DockerShellWindow : ArcWindow
     private readonly long _generation;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly CancellationToken _token;
-    private readonly TerminalCore _emulator = TerminalCore.Create(
-        new TerminalCoreOptions(new TerminalSize(120, 32, 8, 16)));
-    private readonly InputEncoder _input = new();
-    private ISshTerminalChannel? _channel;
+    private readonly TerminalPaneViewModel _terminal = new()
+    {
+        CommandCompletionEnabled = true,
+    };
+    private TaskCompletionSource<Exception?>? _terminalClosed;
     private string? _status;
     private bool _stopped;
     private bool _started;
 
-    internal DockerShellWindow(SshDockerListViewModel docker, DockerContainerRow container)
+    internal DockerShellWindow(
+        SshDockerListViewModel docker,
+        DockerContainerRow container)
     {
         _docker = docker;
         _container = container;
@@ -38,16 +36,8 @@ public partial class DockerShellWindow : ArcWindow
         InitializeComponent();
         Palette.AttachWindow(this);
         DockerTitleIcon.Data = DockerWindow.TitleIconGeometry;
-        ShellTerminal.KeyPressed += OnTerminalKeyPressed;
-        ShellTerminal.TextEntered += (_, text) => _ = SendAsync(Encoding.UTF8.GetBytes(text));
-        ShellTerminal.SizeChanged += (_, _) => QueueResize();
-        ShellTerminal.PropertyChanged += (_, args) =>
-        {
-            if (args.Property == TerminalView.FontFamilyProperty || args.Property == TerminalView.FontSizeProperty)
-            {
-                QueueResize();
-            }
-        };
+        ShellTerminalPane.DataContext = _terminal;
+        _terminal.Closed += OnTerminalClosed;
         Palette.ThemeChanged += OnThemeChanged;
         Strings.CultureChanged += OnCultureChanged;
         Closed += OnClosed;
@@ -58,47 +48,41 @@ public partial class DockerShellWindow : ArcWindow
 
     internal async Task LoadAsync()
     {
-        if (_stopped)
+        if (_stopped || _started)
         {
             return;
         }
 
         _started = true;
+        var closed = new TaskCompletionSource<Exception?>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        _terminalClosed = closed;
+        DockerShellChannelAdapter? session = null;
         try
         {
-            await using var channel = await _docker.OpenDockerTerminalAsync(
-                _container, _generation, CurrentPtySize(), _token);
+            var channel = await _docker.OpenDockerTerminalAsync(
+                _container,
+                _generation,
+                ShellTerminalPane.CurrentPtySize(),
+                _token);
             if (_token.IsCancellationRequested)
             {
+                await channel.DisposeAsync();
                 return;
             }
 
-            _channel = channel;
-            ResizeTerminal();
+            session = new DockerShellChannelAdapter(channel);
+            await _terminal.AttachAsync(session);
             if (_token.IsCancellationRequested)
             {
                 return;
             }
 
             SetStatus(null);
-            ShellTerminal.Focus();
-            var buffer = new byte[32 * 1024];
-            while (!_token.IsCancellationRequested)
+            var exception = await closed.Task.WaitAsync(_token);
+            if (!_stopped)
             {
-                var read = await channel.ReadAsync(buffer, _token);
-                if (_token.IsCancellationRequested)
-                {
-                    return;
-                }
-
-                if (read == 0)
-                {
-                    SetStatus("DockerTerminalEnded");
-                    return;
-                }
-
-                _emulator.Write(buffer.AsSpan(0, read));
-                ShellTerminal.Snapshot = _emulator.CaptureFrame(force: true);
+                SetStatus(GetFailureStatus(exception));
             }
         }
         catch (OperationCanceledException) when (_token.IsCancellationRequested)
@@ -108,119 +92,79 @@ public partial class DockerShellWindow : ArcWindow
         {
             if (!_stopped)
             {
-                SetStatus(exception switch
-                {
-                    TimeoutException => "DockerTerminalTimedOut",
-                    SshDockerContainerNotRunningException => "DockerTerminalNotRunning",
-                    _ => "DockerTerminalFailed"
-                });
+                SetStatus(GetFailureStatus(exception));
             }
         }
         finally
         {
-            _channel = null;
+            _terminalClosed = null;
+            await CleanupAsync(session);
+            _started = false;
             if (_stopped)
             {
-                _lifetime.Dispose();
+                try
+                {
+                    await _terminal.DisposeAsync();
+                }
+                finally
+                {
+                    _lifetime.Dispose();
+                }
             }
-
-            _started = false;
         }
     }
 
-    private void OnTerminalKeyPressed(object? sender, TerminalKeyEventArgs args)
+    private void OnTerminalClosed(
+        TerminalPaneViewModel terminal,
+        Exception? exception)
     {
-        if (_channel is null || _stopped || args.Handled)
+        if (ReferenceEquals(terminal, _terminal))
         {
-            return;
-        }
-
-        Span<byte> bytes = stackalloc byte[128];
-        _input.Apply(_emulator.ReadInputModes());
-        var input = args.Input;
-        var count = _input.EncodeKey(in input, bytes);
-        if (count > 0)
-        {
-            args.Handled = true;
-            _ = SendAsync(bytes[..count].ToArray());
+            _terminalClosed?.TrySetResult(exception);
         }
     }
 
-    private async Task SendAsync(byte[] bytes)
+    private async Task CleanupAsync(DockerShellChannelAdapter? session)
     {
-        if (_channel is not { } channel || _stopped || _token.IsCancellationRequested)
+        try
+        {
+            await _terminal.DetachAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Trace.TraceError(
+                "Detaching the container terminal failed: {0}",
+                exception);
+        }
+
+        if (session is null)
         {
             return;
         }
 
         try
         {
-            await channel.WriteAsync(bytes, _token);
+            await session.DisposeAsync();
         }
-        catch (OperationCanceledException) when (_token.IsCancellationRequested)
+        catch (Exception exception)
         {
-        }
-        catch (Exception)
-        {
-            if (!_stopped && ReferenceEquals(_channel, channel))
-            {
-                FailTerminal();
-            }
+            System.Diagnostics.Trace.TraceError(
+                "Disposing the container terminal failed: {0}",
+                exception);
         }
     }
 
-    private void QueueResize() => Dispatcher.UIThread.Post(ResizeTerminal, DispatcherPriority.Loaded);
-
-    private void ResizeTerminal()
+    private static string GetFailureStatus(Exception? exception) => exception switch
     {
-        if (_stopped || _token.IsCancellationRequested ||
-            ShellTerminal.Bounds.Width <= 32 || ShellTerminal.Bounds.Height <= 32)
-        {
-            return;
-        }
-
-        var size = ShellTerminal.GridSizeFor(ShellTerminal.Bounds.Size);
-        _emulator.Resize(size);
-        ShellTerminal.Snapshot = _emulator.CaptureFrame(force: true);
-        try
-        {
-            _channel?.Resize(ToPtySize(size));
-        }
-        catch (Exception)
-        {
-            FailTerminal();
-        }
-    }
-
-    private PtySize CurrentPtySize() =>
-        ShellTerminal.Bounds.Width > 32 && ShellTerminal.Bounds.Height > 32
-            ? ToPtySize(ShellTerminal.GridSizeFor(ShellTerminal.Bounds.Size))
-            : new PtySize();
-
-    private static PtySize ToPtySize(TerminalSize size) => new(
-        (uint)Math.Clamp(size.Columns, 1, 1000),
-        (uint)Math.Clamp(size.Rows, 1, 1000),
-        (uint)Math.Max(0, size.Columns * size.CellWidth),
-        (uint)Math.Max(0, size.Rows * size.CellHeight));
-
-    private void FailTerminal()
-    {
-        _lifetime.Cancel();
-        SetStatus("DockerTerminalFailed");
-    }
+        null => "DockerTerminalEnded",
+        TimeoutException => "DockerTerminalTimedOut",
+        SshDockerContainerNotRunningException => "DockerTerminalNotRunning",
+        _ => "DockerTerminalFailed",
+    };
 
     private void OnThemeChanged(object? sender, EventArgs args) => ApplyTheme();
 
-    private void ApplyTheme()
-    {
-        if (_emulator.CaptureFrame(force: true) is not { } frame)
-        {
-            return;
-        }
-
-        _emulator.SetDefaultColors(SshTerminalColors.Apply(frame.Palette), Palette.IsDark ? ColorScheme.Dark : ColorScheme.Light);
-        ShellTerminal.Snapshot = _emulator.CaptureFrame(force: true);
-    }
+    private void ApplyTheme() => _terminal.ApplyTheme();
 
     private void OnCultureChanged(object? sender, EventArgs args) => RefreshLabels();
 
@@ -235,7 +179,7 @@ public partial class DockerShellWindow : ArcWindow
     {
         Title = Strings.Format("DockerTerminalTitle", _container.Name);
         ShellTitleBar.Title = Title;
-        AutomationProperties.SetName(ShellTerminal, Title);
+        ShellTerminalPane.SetAccessibleName(Title);
         SetStatus(_status);
     }
 
@@ -243,14 +187,132 @@ public partial class DockerShellWindow : ArcWindow
     {
         _stopped = true;
         _lifetime.Cancel();
+        Palette.ThemeChanged -= OnThemeChanged;
+        Strings.CultureChanged -= OnCultureChanged;
+        _terminal.Closed -= OnTerminalClosed;
         if (!_started)
+        {
+            _ = DisposeUnstartedAsync();
+        }
+    }
+
+    private async Task DisposeUnstartedAsync()
+    {
+        try
+        {
+            await _terminal.DisposeAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Trace.TraceError(
+                "Disposing the unstarted container terminal failed: {0}",
+                exception);
+        }
+        finally
         {
             _lifetime.Dispose();
         }
+    }
 
-        Palette.ThemeChanged -= OnThemeChanged;
-        Strings.CultureChanged -= OnCultureChanged;
-        _input.Dispose();
-        _emulator.Dispose();
+    private sealed class DockerShellChannelAdapter(
+        ISshTerminalChannel channel) : ITerminalSession
+    {
+        private ISshTerminalChannel? _channel = channel;
+        private int _connected = 1;
+
+        public bool IsConnected => Volatile.Read(ref _connected) != 0;
+
+        public async ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default)
+        {
+            var active = _channel
+                ?? throw new ObjectDisposedException(nameof(DockerShellChannelAdapter));
+            try
+            {
+                var read = await active
+                    .ReadAsync(buffer, cancellationToken)
+                    .ConfigureAwait(false);
+                if (read == 0)
+                {
+                    Disconnect();
+                }
+
+                return read;
+            }
+            catch
+            {
+                Disconnect();
+                throw;
+            }
+        }
+
+        public async ValueTask WriteAsync(
+            ReadOnlyMemory<byte> data,
+            CancellationToken cancellationToken = default)
+        {
+            var active = _channel;
+            if (!IsConnected || active is null)
+            {
+                throw new ObjectDisposedException(nameof(DockerShellChannelAdapter));
+            }
+
+            try
+            {
+                await active
+                    .WriteAsync(data, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch
+            {
+                Disconnect();
+                throw;
+            }
+        }
+
+        public ValueTask ResizeAsync(
+            int columns,
+            int rows,
+            CancellationToken cancellationToken = default) =>
+            ResizeAsync(
+                new PtySize((uint)columns, (uint)rows),
+                cancellationToken);
+
+        public ValueTask ResizeAsync(
+            PtySize size,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var active = _channel;
+            if (!IsConnected || active is null)
+            {
+                throw new ObjectDisposedException(nameof(DockerShellChannelAdapter));
+            }
+
+            try
+            {
+                active.Resize(size);
+            }
+            catch
+            {
+                Disconnect();
+                throw;
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            Disconnect();
+            var active = Interlocked.Exchange(ref _channel, null);
+            if (active is not null)
+            {
+                await active.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+
+        private void Disconnect() =>
+            Interlocked.Exchange(ref _connected, 0);
     }
 }

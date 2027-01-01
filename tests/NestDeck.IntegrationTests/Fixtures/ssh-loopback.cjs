@@ -433,8 +433,12 @@ async function waitForDockerActionGate() {
 function attachExec(session, state) {
   session.on('exec', async (accept, reject, info) => {
     const command = typeof info?.command === 'string' ? info.command.trim() : '';
+    const containerCompletionCommand =
+      'LC_ALL=C podman exec -i -t ' + dockerWebContainerId + ' /bin/sh -c ';
     if (execMode === 'podman' && state.hasPty &&
-        command === 'LC_ALL=C podman exec -i -t ' + dockerWebContainerId + ' /bin/sh') {
+        command.startsWith(containerCompletionCommand) &&
+        command.includes('__NESTDECK_COMPLETION_RC__')) {
+      state.enhancedContainerShell = true;
       session.emit('shell', accept);
       return;
     }
@@ -548,6 +552,7 @@ function attachSession(session) {
     stream: null,
     ended: false,
     counted: false,
+    enhancedContainerShell: false,
     ptyId: null,
     hasPty: false,
   };
@@ -581,7 +586,9 @@ function attachSession(session) {
       stream.write(pending);
     }
     state.pendingOutput = [];
-    stream.write(`ready ${ptyNumber}\r\n`);
+    stream.write(state.enhancedContainerShell
+      ? `\x1b]7;file:///work\x07\x1b]133;A\x07ready ${ptyNumber} $ \x1b]133;B\x07`
+      : `ready ${ptyNumber}\r\n`);
     stream.on('data', (chunk) => {
       state.receivedBytes += chunk.length;
       handleTerminalData(state, chunk.toString('utf8'));

@@ -75,7 +75,9 @@ public sealed class DockerReadUiTests
                 viewModel.SelectedKeys = [DockerTerminalConnection.RunningId];
                 await ClickButtonAsync(list, enter);
                 var shell = list.ChildWindows.OfType<DockerShellWindow>().Single();
-                var terminal = FindNamed<TerminalView>(shell, "ShellTerminal");
+                var terminal = shell.GetVisualDescendants()
+                    .OfType<TerminalView>()
+                    .Single();
                 await WaitUntilAsync(
                     () => connection.ContainerOpened && terminal.IsFocused && terminal.Snapshot is not null,
                     "The independent container PTY did not open.");
@@ -109,8 +111,14 @@ public sealed class DockerReadUiTests
     {
         public const string RunningId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         public const string StoppedId = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+        public DockerTerminalConnection(string? containerOutput = "test-container$ ")
+        {
+            ContainerChannel = new FakeSshTerminalChannel(containerOutput);
+        }
+
         public FakeSshTerminalChannel HostChannel { get; } = new();
-        public FakeSshTerminalChannel ContainerChannel { get; } = new("test-container$ ");
+        public FakeSshTerminalChannel ContainerChannel { get; }
         public bool ContainerOpened { get; private set; }
         public int ProbeCount { get; private set; }
         public bool IsConnected => true;

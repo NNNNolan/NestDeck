@@ -157,7 +157,13 @@ public sealed class SshBoundaryTests
         StringAssert.Contains(inspect, "{{json .ID}}");
         StringAssert.Contains(inspect, "{{with $mount.Name}}");
         Assert.IsFalse(inspect.Contains(".Source", StringComparison.Ordinal));
-        Assert.AreEqual($"LC_ALL=C podman exec -i -t {id} /bin/sh", SshFixedCommands.GetContainerShell(id, podman));
+        var shell = SshFixedCommands.GetContainerShell(id, podman);
+        StringAssert.StartsWith(
+            shell,
+            $"LC_ALL=C podman exec -i -t {id} /bin/sh -c '");
+        StringAssert.Contains(shell, "exec /bin/bash --noprofile --rcfile /dev/fd/3 -i");
+        StringAssert.Contains(shell, "remote-completion-ready");
+        StringAssert.Contains(shell, "exec /bin/sh");
         Assert.ThrowsExactly<ArgumentException>(() => SshFixedCommands.GetContainerShell("--all", podman));
         foreach (var command in Enum.GetValues<SshDockerCommand>())
         {

@@ -4,6 +4,10 @@
 
 ## English
 
+### 1.0.15
+
+Desktop Docker container terminals add offline command completion plus mouse selection, word selection, drag selection, copying and pasting. [Full release notes](changelogs/release-notes-1.0.15.md#english)
+
 ### 1.0.14
 
 Linux packages are now built on Ubuntu 22.04, so the AppImage starts on older distributions. [Full release notes](changelogs/release-notes-1.0.14.md#english)
@@ -49,6 +53,10 @@ Remote is now NestDeck. For the first desktop upgrade, quit Remote, install Nest
 Added Android and iOS clients and improved path completion, terminal scrolling, and AI command approval on desktop. [Full release notes](changelogs/release-notes-1.0.7.md#english)
 
 ## 简体中文
+
+### 1.0.15
+
+桌面端容器终端补齐离线命令提示，并支持鼠标选择、选词、拖动选择、复制和粘贴。[1.0.15 更新说明](changelogs/release-notes-1.0.15.md#简体中文)
 
 ### 1.0.14
 

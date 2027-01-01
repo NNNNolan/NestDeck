@@ -1,12 +1,18 @@
 using System.ComponentModel;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using NestDeck.Core.Connections;
 using NestDeck.Resources;
+using NestDeck.Ssh.Completion;
 using NestDeck.ViewModels.Sessions;
 using TKCode.Terminal.Avalonia;
 using TKCode.Terminal.Core;
@@ -22,9 +28,17 @@ public partial class TerminalPaneView : UserControl
     private bool _readingClipboard;
     private long _inputRevision;
     private readonly HashSet<TerminalKey> _localKeys = [];
+    private IReadOnlyList<PosixCompletionCandidate> _completions = [];
+    private readonly Stack<(
+        IReadOnlyList<PosixCompletionCandidate> Candidates,
+        int Selected,
+        string? Label)> _completionParents = [];
+    private int _selectedCompletion = -1;
+    private long _shownCompletionRevision;
     private ViewportPoint? _selectionStart;
+    private ulong _selectionRowId;
+    private ViewportPoint _lastSelectionCell;
     private IPointer? _selectionPointer;
-    private bool _selectionMoved;
     private bool _contextMenuWithShift;
 
     public TerminalPaneView()
@@ -56,10 +70,30 @@ public partial class TerminalPaneView : UserControl
             RoutingStrategies.Tunnel);
         Terminal.GotFocus += OnTerminalGotFocus;
         Terminal.LostFocus += OnTerminalLostFocus;
-        Terminal.SizeChanged += (_, _) => QueueFit();
+        Terminal.SizeChanged += OnTerminalSizeChanged;
         Terminal.PropertyChanged += OnTerminalPropertyChanged;
         Terminal.Layers.Add(new TerminalSelectionLayer());
         AttachTerminalMenu();
+    }
+
+    internal TerminalView TerminalControl => Terminal;
+
+    internal void SetAccessibleName(string name) =>
+        AutomationProperties.SetName(Terminal, name);
+
+    internal PtySize CurrentPtySize()
+    {
+        if (Terminal.Bounds.Width <= 32 || Terminal.Bounds.Height <= 32)
+        {
+            return new PtySize();
+        }
+
+        var size = Terminal.GridSizeFor(Terminal.Bounds.Size);
+        return new PtySize(
+            (uint)Math.Clamp(size.Columns, 1, 1000),
+            (uint)Math.Clamp(size.Rows, 1, 1000),
+            (uint)Math.Max(0, size.Columns * size.CellWidth),
+            (uint)Math.Max(0, size.Rows * size.CellHeight));
     }
 
     private void AttachTerminalMenu()
@@ -102,13 +136,12 @@ public partial class TerminalPaneView : UserControl
     {
         var showMenu = _contextMenuWithShift;
         _contextMenuWithShift = false;
-        if (_pane is not { CanSendInput: true } pane ||
-            !args.TryGetPosition(Terminal, out _))
+        if (_pane is not { } pane || !args.TryGetPosition(Terminal, out _))
         {
             return;
         }
 
-        if (pane.IsMouseTracking)
+        if (pane.CanSendInput && pane.IsMouseTracking)
         {
             args.Handled = true;
         }
@@ -121,7 +154,10 @@ public partial class TerminalPaneView : UserControl
             args.Handled = true;
             if (string.IsNullOrEmpty(pane.GetSelectedText()))
             {
-                BeginPaste(pane);
+                if (pane.CanSendInput)
+                {
+                    BeginPaste(pane);
+                }
             }
             else
             {
@@ -132,7 +168,6 @@ public partial class TerminalPaneView : UserControl
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        _pane?.ScrollViewport(ViewportScroll.Bottom);
         base.OnPointerPressed(e);
     }
 
@@ -140,6 +175,7 @@ public partial class TerminalPaneView : UserControl
     {
         UnsubscribePane();
         _inputRevision++;
+        HideCompletions();
         ResetTerminalSelection(releaseCapture: true);
         _localKeys.Clear();
         _pane = DataContext as TerminalPaneViewModel;
@@ -160,9 +196,24 @@ public partial class TerminalPaneView : UserControl
             {
                 _inputRevision++;
                 _localKeys.Clear();
+                HideCompletions();
             }
 
             QueueFocus();
+        }
+
+        if (e.PropertyName == nameof(TerminalPaneViewModel.Snapshot) &&
+            _pane is { } pane)
+        {
+            if (!CanShowCompletions(pane) ||
+                pane.CompletionRevision != _shownCompletionRevision)
+            {
+                HideCompletions();
+            }
+            else if (CompletionPanel.IsVisible)
+            {
+                PositionCompletionPanel();
+            }
         }
     }
 
@@ -178,6 +229,7 @@ public partial class TerminalPaneView : UserControl
     {
         _attached = false;
         _inputRevision++;
+        HideCompletions();
         ResetTerminalSelection(releaseCapture: true);
         _localKeys.Clear();
         UnsubscribePane();
@@ -209,10 +261,25 @@ public partial class TerminalPaneView : UserControl
         object? sender,
         AvaloniaPropertyChangedEventArgs e)
     {
+        if (e.Property == TerminalView.SnapshotProperty &&
+            CompletionPanel.IsVisible)
+        {
+            PositionCompletionPanel();
+        }
+
         if (e.Property == TerminalView.FontFamilyProperty ||
             e.Property == TerminalView.FontSizeProperty)
         {
             QueueFit();
+        }
+    }
+
+    private void OnTerminalSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        QueueFit();
+        if (CompletionPanel.IsVisible)
+        {
+            Dispatcher.UIThread.Post(PositionCompletionPanel, DispatcherPriority.Loaded);
         }
     }
 
@@ -263,13 +330,20 @@ public partial class TerminalPaneView : UserControl
 
     private void OnKeyPressed(object? sender, TerminalKeyEventArgs e)
     {
-        if (_pane is not { CanSendInput: true } pane || e.Handled)
+        if (_pane is not { } pane || e.Handled)
         {
             return;
         }
 
         var input = e.Input;
         if (input.Action == KeyAction.Release && _localKeys.Remove(input.Key))
+        {
+            e.Handled = true;
+            return;
+        }
+
+        if (_localKeys.Contains(input.Key) &&
+            input.Key is TerminalKey.Enter or TerminalKey.NumpadEnter or TerminalKey.Tab)
         {
             e.Handled = true;
             return;
@@ -301,9 +375,25 @@ public partial class TerminalPaneView : UserControl
             if (input.Action == KeyAction.Press)
             {
                 _localKeys.Add(input.Key);
-                BeginPaste(pane);
+                if (pane.CanSendInput)
+                {
+                    BeginPaste(pane);
+                }
             }
 
+            return;
+        }
+
+        if (!pane.CanSendInput)
+        {
+            return;
+        }
+
+        if (input.Action != KeyAction.Release &&
+            TryHandleCompletionKey(pane, input))
+        {
+            _localKeys.Add(input.Key);
+            e.Handled = true;
             return;
         }
 
@@ -319,6 +409,23 @@ public partial class TerminalPaneView : UserControl
         }
 
         e.Handled = true;
+        if (input.Action != KeyAction.Release)
+        {
+            _inputRevision++;
+            if (pane.CommandCompletionEnabled)
+            {
+                pane.TrackCompletionKey(in input);
+                if (input.Key == TerminalKey.Backspace)
+                {
+                    ShowCompletions(pane);
+                }
+                else
+                {
+                    HideCompletions();
+                }
+            }
+        }
+
         _ = pane.WriteAsync(data, CancellationToken.None);
     }
 
@@ -332,8 +439,350 @@ public partial class TerminalPaneView : UserControl
             }
 
             _inputRevision++;
+            if (pane.CommandCompletionEnabled)
+            {
+                pane.TrackCompletionText(text);
+                ShowCompletions(pane);
+            }
+
             pane.WriteText(text);
         }
+    }
+
+    private bool TryHandleCompletionKey(TerminalPaneViewModel pane, KeyInput input)
+    {
+        if (!pane.CommandCompletionEnabled || !CanShowCompletions(pane))
+        {
+            HideCompletions();
+            return false;
+        }
+
+        var modifiers = GetShortcutModifiers(input);
+        if (input.Key == TerminalKey.Space && modifiers == KeyMods.Ctrl)
+        {
+            ShowCompletions(pane, explicitlyRequested: true);
+            return true;
+        }
+
+        if (modifiers != KeyMods.None || _completions.Count == 0)
+        {
+            return false;
+        }
+
+        if (pane.CompletionRevision != _shownCompletionRevision)
+        {
+            HideCompletions();
+            return false;
+        }
+
+        switch (input.Key)
+        {
+            case TerminalKey.ArrowDown:
+            case TerminalKey.ArrowUp:
+                var step = input.Key == TerminalKey.ArrowDown ? 1 : -1;
+                _selectedCompletion = _selectedCompletion < 0 && step < 0
+                    ? _completions.Count - 1
+                    : (_selectedCompletion + step + _completions.Count) % _completions.Count;
+                UpdateCompletionSelection();
+                return true;
+            case TerminalKey.ArrowRight when _selectedCompletion >= 0:
+                var children = pane.GetCompletionChildren(
+                    _completions[_selectedCompletion],
+                    out var label);
+                if (children.Count == 0)
+                {
+                    return false;
+                }
+
+                _completionParents.Push((
+                    _completions,
+                    _selectedCompletion,
+                    CompletionBranchLabel.Text));
+                ShowCompletionLevel(pane, children, 0, label);
+                return true;
+            case TerminalKey.ArrowLeft:
+                return ReturnCompletionLevel(pane);
+            case TerminalKey.Enter or TerminalKey.NumpadEnter when _selectedCompletion >= 0:
+            case TerminalKey.Tab:
+                AcceptCompletion(pane, _completions[Math.Max(0, _selectedCompletion)]);
+                return true;
+            case TerminalKey.Escape:
+                HideCompletions();
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void OnCompletionBackClick(object? sender, RoutedEventArgs args)
+    {
+        if (_pane is { } pane &&
+            CanShowCompletions(pane) &&
+            pane.CompletionRevision == _shownCompletionRevision)
+        {
+            ReturnCompletionLevel(pane);
+        }
+    }
+
+    private bool ReturnCompletionLevel(TerminalPaneViewModel pane)
+    {
+        if (!_completionParents.TryPop(out var parent))
+        {
+            return false;
+        }
+
+        ShowCompletionLevel(
+            pane,
+            parent.Candidates,
+            parent.Selected,
+            parent.Label);
+        return true;
+    }
+
+    private void ShowCompletionLevel(
+        TerminalPaneViewModel pane,
+        IReadOnlyList<PosixCompletionCandidate> candidates,
+        int selected,
+        string? label)
+    {
+        ClearCompletionPopup(keepParents: true);
+        CompletionBranchLabel.Text = label;
+        CompletionBackButton.IsVisible = _completionParents.Count != 0;
+        _selectedCompletion = selected;
+        AddCompletions(pane, candidates);
+    }
+
+    private bool CanShowCompletions(TerminalPaneViewModel pane) =>
+        pane.CommandCompletionEnabled &&
+        _attached &&
+        Terminal.IsFocused &&
+        string.IsNullOrEmpty(Terminal.Preedit) &&
+        ReferenceEquals(pane, _pane) &&
+        pane.CanCompleteInput &&
+        Terminal.Snapshot is { } frame &&
+        frame.Cursor.Column >= 0 &&
+        frame.Cursor.Column < frame.Columns &&
+        frame.Cursor.Row >= 0 &&
+        frame.Cursor.Row < frame.Rows.Length;
+
+    private void ShowCompletions(
+        TerminalPaneViewModel pane,
+        bool explicitlyRequested = false)
+    {
+        ClearCompletionPopup();
+        if (!CanShowCompletions(pane))
+        {
+            return;
+        }
+
+        _shownCompletionRevision = pane.CompletionRevision;
+        AddCompletions(pane, pane.GetCompletions());
+    }
+
+    private void AddCompletions(
+        TerminalPaneViewModel pane,
+        IReadOnlyList<PosixCompletionCandidate> candidates)
+    {
+        var added = candidates
+            .Where(candidate => !_completions.Any(existing =>
+                existing.InsertText == candidate.InsertText))
+            .DistinctBy(candidate => candidate.InsertText)
+            .Take(_completionParents.Count == 0 ? 8 - _completions.Count : int.MaxValue)
+            .ToArray();
+        _completions = [.. _completions, .. added];
+        var revision = _inputRevision;
+        foreach (var completion in added)
+        {
+            var row = new Arc.Button
+            {
+                Variant = Arc.ButtonVariant.Ghost,
+                Focusable = false,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            };
+            row.Classes.Add("completion-row");
+            var description = new TextBlock
+            {
+                Text = completion.BuiltInChineseDescription ?? completion.Description,
+                FontSize = 10,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            description.Bind(
+                TextBlock.ForegroundProperty,
+                new DynamicResourceExtension("Subdued"));
+            var content = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
+                ColumnSpacing = 8,
+            };
+            var labels = new StackPanel { Spacing = 1 };
+            var label = new TextBlock
+            {
+                Text = completion.DisplayText,
+                FontSize = 10,
+                FontWeight = FontWeight.SemiBold,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            label.Bind(
+                TextBlock.FontFamilyProperty,
+                new DynamicResourceExtension("TerminalFontFamily"));
+            label.Bind(
+                TextBlock.ForegroundProperty,
+                new DynamicResourceExtension("Ink"));
+            labels.Children.Add(label);
+            labels.Children.Add(description);
+            content.Children.Add(labels);
+
+            var key = new TextBlock { FontWeight = FontWeight.SemiBold };
+            key.Classes.Add("accept");
+            var accept = new Border
+            {
+                Child = key,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            accept.Classes.Add("completion-key");
+            Grid.SetColumn(accept, 1);
+            content.Children.Add(accept);
+            if (pane.GetCompletionChildren(completion, out _).Count != 0)
+            {
+                var arrow = new Arc.ArcGlyph
+                {
+                    Data = Arc.ArcIcons.ArrowRight,
+                    Size = 12,
+                    Opacity = 0.52,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                Grid.SetColumn(arrow, 2);
+                content.Children.Add(arrow);
+            }
+
+            row.Content = content;
+            AutomationProperties.SetName(
+                row,
+                $"{completion.DisplayText} {completion.Description}");
+            row.Click += (_, _) =>
+            {
+                if (revision == _inputRevision)
+                {
+                    AcceptCompletion(pane, completion);
+                }
+            };
+            CompletionRows.Children.Add(row);
+        }
+
+        CompletionBranchLabel.Text ??= Strings.Get("SshSuggestTitle");
+        CompletionPanel.IsVisible = _completions.Count > 0;
+        if (CompletionPanel.IsVisible)
+        {
+            UpdateCompletionSelection();
+        }
+    }
+
+    private void AcceptCompletion(
+        TerminalPaneViewModel pane,
+        PosixCompletionCandidate completion)
+    {
+        if (!CanShowCompletions(pane) ||
+            pane.CompletionRevision != _shownCompletionRevision ||
+            !_completions.Contains(completion) ||
+            completion.InsertText.Any(char.IsControl))
+        {
+            HideCompletions();
+            return;
+        }
+
+        _inputRevision++;
+        pane.TrackCompletionText(completion.InsertText);
+        HideCompletions();
+        pane.WriteText(completion.InsertText);
+    }
+
+    private void UpdateCompletionSelection()
+    {
+        if (_completions.Count == 0)
+        {
+            return;
+        }
+
+        for (var index = 0; index < CompletionRows.Children.Count; index++)
+        {
+            var row = (Arc.Button)CompletionRows.Children[index];
+            row.Classes.Set("active", index == Math.Max(0, _selectedCompletion));
+            row.Classes.Set("preview", _selectedCompletion < 0 && index == 0);
+        }
+
+        CompletionRows.Children[Math.Max(0, _selectedCompletion)].BringIntoView();
+        PositionCompletionPanel();
+    }
+
+    private void PositionCompletionPanel()
+    {
+        if (!CompletionPanel.IsVisible ||
+            Terminal.Snapshot is not { } frame ||
+            frame.Cursor.Column < 0 ||
+            frame.Cursor.Column >= frame.Columns ||
+            frame.Cursor.Row < 0 ||
+            frame.Cursor.Row >= frame.Rows.Length)
+        {
+            return;
+        }
+
+        var cursor = Terminal.CursorRectangle;
+        var viewport = Terminal.Bounds;
+        if (cursor.Width <= 0 ||
+            cursor.Height <= 0 ||
+            viewport.Width <= 0 ||
+            viewport.Height <= 0)
+        {
+            return;
+        }
+
+        const double gap = 8;
+        var edge = Terminal.Padding;
+        var availableWidth = Math.Max(0, viewport.Width - edge * 2);
+        var availableBelow = Math.Max(0, viewport.Height - cursor.Bottom - gap - edge);
+        var availableAbove = Math.Max(0, cursor.Top - gap - edge);
+        CompletionPanel.Width = Math.Min(540, availableWidth);
+        CompletionKeys.IsVisible = CompletionPanel.Width >= 260;
+        CompletionPanel.MaxHeight = Math.Min(240, Math.Max(availableBelow, availableAbove));
+        var rowWidth = Math.Max(0, CompletionPanel.Width - 2);
+        foreach (var row in CompletionRows.Children.OfType<Arc.Button>())
+        {
+            row.Width = rowWidth;
+            if (row.Content is Control content)
+            {
+                content.Width = Math.Max(
+                    0,
+                    rowWidth - row.Padding.Left - row.Padding.Right - row.BorderThickness.Left);
+            }
+        }
+
+        CompletionPanel.Measure(Size.Infinity);
+        var height = CompletionPanel.DesiredSize.Height - CompletionPanel.Margin.Top;
+        var top = availableBelow >= height
+            ? cursor.Bottom + gap
+            : cursor.Top - gap - height;
+        CompletionPanel.Margin = new Thickness(edge, Math.Max(edge, top), 0, 0);
+    }
+
+    private void HideCompletions() => ClearCompletionPopup();
+
+    private void ClearCompletionPopup(bool keepParents = false)
+    {
+        if (!keepParents)
+        {
+            _completionParents.Clear();
+        }
+
+        CompletionBackButton.IsVisible = false;
+        CompletionBranchLabel.Text = null;
+        CompletionScrollViewer.Offset = default;
+        _selectedCompletion = -1;
+        _completions = [];
+        CompletionPanel.IsVisible = false;
+        CompletionRows.Children.Clear();
     }
 
     private static bool IsPasteKey(KeyInput input)
@@ -377,6 +826,12 @@ public partial class TerminalPaneView : UserControl
         }
 
         Terminal.Focus();
+        HideCompletions();
+        if (pane.IsViewingHistory)
+        {
+            pane.ScrollViewport(ViewportScroll.Bottom);
+        }
+
         _ = PasteAsync(pane, ++_inputRevision);
     }
 
@@ -432,6 +887,8 @@ public partial class TerminalPaneView : UserControl
                 return;
             }
 
+            pane.InvalidateCompletionDraft();
+            HideCompletions();
             await pane.WriteAsync(encoded, CancellationToken.None);
         }
         catch (Exception exception)
@@ -455,13 +912,37 @@ public partial class TerminalPaneView : UserControl
 
     private void OnPointerChanged(object? sender, TerminalPointerEventArgs e)
     {
-        if (_pane is not { CanSendInput: true } pane || e.Handled)
+        if (_pane is not { } pane || e.Handled)
         {
             return;
         }
 
         if (_selectionStart.HasValue && e.Kind != TerminalPointerKind.Wheel)
         {
+            return;
+        }
+
+        if (!pane.CanSendInput)
+        {
+            if (e.Kind == TerminalPointerKind.Wheel &&
+                e.WheelDelta != 0 &&
+                !pane.IsAlternateScreenActive)
+            {
+                HideCompletions();
+                pane.ScrollViewport(ViewportScroll.Lines(
+                    -(long)Math.CopySign(
+                        Math.Max(1, Math.Round(Math.Abs(e.WheelDelta) * 3)),
+                        e.WheelDelta)));
+                UpdateTerminalSelection(
+                    Terminal.CellBounds(
+                        _lastSelectionCell.Column,
+                        _lastSelectionCell.Row,
+                        1).Center,
+                    pane,
+                    force: true);
+                e.Handled = true;
+            }
+
             return;
         }
 
@@ -510,10 +991,18 @@ public partial class TerminalPaneView : UserControl
                 !pane.IsAlternateScreenActive &&
                 e.WheelDelta != 0)
             {
+                HideCompletions();
                 pane.ScrollViewport(ViewportScroll.Lines(
                     -(long)Math.CopySign(
                         Math.Max(1, Math.Round(Math.Abs(e.WheelDelta) * 3)),
                         e.WheelDelta)));
+                UpdateTerminalSelection(
+                    Terminal.CellBounds(
+                        _lastSelectionCell.Column,
+                        _lastSelectionCell.Row,
+                        1).Center,
+                    pane,
+                    force: true);
                 e.Handled = true;
             }
 
@@ -522,6 +1011,8 @@ public partial class TerminalPaneView : UserControl
 
         e.Handled = true;
         _inputRevision++;
+        pane.InvalidateCompletionDraft();
+        HideCompletions();
         _ = pane.WriteAsync(data, CancellationToken.None);
     }
 
@@ -541,42 +1032,50 @@ public partial class TerminalPaneView : UserControl
         }
 
         _contextMenuWithShift = false;
-        if (_pane is not { CanSendInput: true } pane ||
+        if (_pane is not { } pane ||
             !e.GetCurrentPoint(Terminal).Properties.IsLeftButtonPressed ||
-            pane.IsMouseTracking && !e.KeyModifiers.HasFlag(KeyModifiers.Shift) ||
-            Terminal.CellAt(e.GetPosition(Terminal)) is not { } start)
+            pane.CanSendInput && pane.IsMouseTracking &&
+                !e.KeyModifiers.HasFlag(KeyModifiers.Shift) ||
+            Terminal.CellAt(e.GetPosition(Terminal)) is not { } start ||
+            Terminal.Snapshot is not { } frame ||
+            (uint)start.Row >= (uint)frame.Rows.Length)
         {
             return;
         }
 
+        Terminal.Focus();
+        HideCompletions();
         ResetTerminalSelection(releaseCapture: true);
         _selectionStart = start;
+        _selectionRowId = frame.Rows[start.Row].RowId;
+        _lastSelectionCell = start;
         _selectionPointer = e.Pointer;
         e.Pointer.Capture(Terminal);
-        pane.ClearSelection();
+        if (e.ClickCount == 2)
+        {
+            pane.SelectWord(start);
+        }
+        else
+        {
+            pane.ClearSelection();
+        }
+
         _inputRevision++;
     }
 
     private void OnTerminalSelectionMoved(object? sender, PointerEventArgs e)
     {
         if (_pane is not { } pane ||
-            _selectionStart is not { } start ||
+            !_selectionStart.HasValue ||
             !ReferenceEquals(e.Pointer, _selectionPointer))
         {
             return;
         }
 
         e.Handled = true;
-        if (!e.GetCurrentPoint(Terminal).Properties.IsLeftButtonPressed ||
-            TerminalCellAt(e.GetPosition(Terminal)) is not { } end)
+        if (e.GetCurrentPoint(Terminal).Properties.IsLeftButtonPressed)
         {
-            return;
-        }
-
-        if (start != end)
-        {
-            _selectionMoved = true;
-            pane.SelectText(start, end);
+            UpdateTerminalSelection(e.GetPosition(Terminal), pane);
         }
     }
 
@@ -584,24 +1083,51 @@ public partial class TerminalPaneView : UserControl
         object? sender,
         PointerReleasedEventArgs e)
     {
-        if (_selectionStart is not { } start ||
+        if (!_selectionStart.HasValue ||
             !ReferenceEquals(e.Pointer, _selectionPointer))
         {
             return;
         }
 
-        var pane = _pane;
-        var end = TerminalCellAt(e.GetPosition(Terminal));
-        var selectionChanged =
-            _selectionMoved ||
-            end is { } cell && start != cell;
-        ResetTerminalSelection(releaseCapture: true);
-        if (selectionChanged && pane is not null && end is { } selected)
+        if (_pane is { } pane)
         {
-            pane.SelectText(start, selected);
+            UpdateTerminalSelection(e.GetPosition(Terminal), pane);
         }
 
+        ResetTerminalSelection(releaseCapture: true);
         e.Handled = true;
+    }
+
+    private void UpdateTerminalSelection(
+        Point position,
+        TerminalPaneViewModel pane,
+        bool force = false)
+    {
+        if (_selectionStart is not { } start ||
+            TerminalCellAt(position) is not { } end ||
+            !force && end == _lastSelectionCell ||
+            Terminal.Snapshot is not { } frame)
+        {
+            return;
+        }
+
+        _lastSelectionCell = end;
+        if ((uint)start.Row >= (uint)frame.Rows.Length ||
+            frame.Rows[start.Row].RowId != _selectionRowId)
+        {
+            var row = Array.FindIndex(
+                frame.Rows,
+                item => item.RowId == _selectionRowId);
+            if (row < 0)
+            {
+                return;
+            }
+
+            start = start with { Row = row };
+            _selectionStart = start;
+        }
+
+        pane.SelectText(start, end);
     }
 
     private void OnTerminalSelectionCaptureLost(
@@ -619,7 +1145,8 @@ public partial class TerminalPaneView : UserControl
         var pointer = _selectionPointer;
         _selectionPointer = null;
         _selectionStart = null;
-        _selectionMoved = false;
+        _lastSelectionCell = default;
+        _selectionRowId = 0;
         if (releaseCapture)
         {
             pointer?.Capture(null);
@@ -672,6 +1199,7 @@ public partial class TerminalPaneView : UserControl
         }
 
         _inputRevision++;
+        HideCompletions();
         ResetTerminalSelection(releaseCapture: true);
         _localKeys.Clear();
         var data = pane.EncodeFocus(focused: false);

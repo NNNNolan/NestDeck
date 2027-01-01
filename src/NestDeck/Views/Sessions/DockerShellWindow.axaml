@@ -1,7 +1,7 @@
 <arc:ArcWindow xmlns="https://github.com/avaloniaui"
                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
-               xmlns:terminal="using:TKCode.Terminal.Avalonia"
+               xmlns:views="using:NestDeck.Views.Sessions"
                x:Class="NestDeck.Views.Sessions.DockerShellWindow"
                Width="700"
                Height="395"
@@ -23,14 +23,7 @@
   </arc:ArcWindow.TitleBar>
 
   <Grid RowDefinitions="*,Auto">
-    <terminal:TerminalView x:Name="ShellTerminal"
-                           FontFamily="{DynamicResource TerminalFontFamily}"
-                           FontSize="{DynamicResource TerminalFontSize}"
-                           Padding="16"
-                           OpacityMask="White"
-                           CursorBlink="Never"
-                           TextBlink="False"
-                           UnfocusedCursorStyle="Hollow" />
+    <views:TerminalPaneView x:Name="ShellTerminalPane" />
     <TextBlock x:Name="ShellStatus"
                Grid.Row="1"
                Margin="16,4,16,10"

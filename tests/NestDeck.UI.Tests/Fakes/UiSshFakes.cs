@@ -183,6 +183,8 @@ internal sealed class FakeSshTerminalChannel : ISshTerminalChannel
 
     public void EmitOutput(string text) => _output.Writer.TryWrite(Encoding.UTF8.GetBytes(text));
 
+    public void CompleteOutput() => _output.Writer.TryComplete();
+
     public ValueTask WriteAsync(
         ReadOnlyMemory<byte> buffer,
         CancellationToken cancellationToken)
@@ -214,7 +216,12 @@ internal sealed class FakeSshTerminalChannel : ISshTerminalChannel
 
     private async ValueTask<int> ReadNextOutputAsync(Memory<byte> buffer, CancellationToken cancellationToken)
     {
-        var bytes = await _output.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+        if (!await _output.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false) ||
+            !_output.Reader.TryRead(out var bytes))
+        {
+            return 0;
+        }
+
         var length = Math.Min(bytes.Length, buffer.Length);
         bytes.AsMemory(0, length).CopyTo(buffer);
         lock (_gate)

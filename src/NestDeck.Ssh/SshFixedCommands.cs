@@ -89,6 +89,18 @@ internal static class SshFixedCommands
     internal static string GetContainerShell(string containerId, SshContainerEngine engine)
     {
         SshDockerContainerId.Validate(containerId);
-        return $"LC_ALL=C {Cli(engine)} exec -i -t {containerId} /bin/sh";
+        var script =
+            "if [ -d /dev/fd ] && [ -x /bin/bash ] && " +
+            "/bin/bash -c '(( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) ))' " +
+            ">/dev/null 2>&1; then\n" +
+            "exec /bin/bash --noprofile --rcfile /dev/fd/3 -i " +
+            "3<<'__NESTDECK_COMPLETION_RC__'\n" +
+            SshSession.CompletionStartup.ReplaceLineEndings("\n") + "\n" +
+            "__NESTDECK_COMPLETION_RC__\n" +
+            "else\n" +
+            "exec /bin/sh\n" +
+            "fi";
+        return $"LC_ALL=C {Cli(engine)} exec -i -t {containerId} /bin/sh -c " +
+            $"'{script.Replace("'", "'\\''", StringComparison.Ordinal)}'";
     }
 }

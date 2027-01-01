@@ -102,40 +102,19 @@ public sealed partial class SshTerminalPaneViewModel
 
     internal IReadOnlyList<PosixCompletionCandidate> GetCompletions()
     {
-        if (!CanCompleteInput || HasRedrawnInput() || _completionDraft is not { } draft ||
-            !draft.All(IsSimpleInputCharacter) || TryGetPathArgument(draft, out _, out _))
+        if (!CanCompleteInput || HasRedrawnInput() || _completionDraft is not { } draft)
         {
             return [];
         }
 
-        var candidates = new List<PosixCompletionCandidate>();
-        foreach (var history in _completionHistory)
-        {
-            if (history.Length > draft.Length && history.StartsWith(draft, StringComparison.Ordinal))
-            {
-                candidates.Add(new(history[draft.Length..], history, string.Empty,
-                    PosixCompletionKind.Command, string.Empty));
-            }
-        }
-
-        var boundary = draft.LastIndexOf(' ') + 1;
-        var prefix = draft[boundary..];
-        foreach (var candidate in GetCatalogCandidates(draft[..boundary], prefix))
-        {
-            if (candidate.InsertText.Length > prefix.Length)
-            {
-                candidates.Add(candidate with { InsertText = candidate.InsertText[prefix.Length..] });
-            }
-        }
-
-        return candidates.DistinctBy(candidate => candidate.InsertText).Take(8).ToArray();
+        return PosixCommandCompletion.GetCandidates(draft, _completionHistory);
     }
 
     internal void TrackCompletionText(string text, bool isPath = false)
     {
         if (!CanCompleteInput || HasRedrawnInput() || _completionDraft is not { } draft ||
             text.Length > MaximumDraftLength - draft.Length ||
-            (isPath ? text.Any(char.IsControl) : !text.All(IsSimpleInputCharacter)))
+            (isPath ? text.Any(char.IsControl) : !text.All(PosixCommandCompletion.IsSimpleInputCharacter)))
         {
             _predictionPending = false;
             InvalidateCompletionDraft();
@@ -179,7 +158,8 @@ public sealed partial class SshTerminalPaneViewModel
             return;
         }
 
-        if (unmodified && (key.Key is TerminalKey.Enter or TerminalKey.NumpadEnter) && IsPublicHistory(draft))
+        if (unmodified && (key.Key is TerminalKey.Enter or TerminalKey.NumpadEnter) &&
+            PosixCommandCompletion.IsHistoryDraft(draft))
         {
             var command = draft.Trim();
             _pendingSubmittedCommand = command
@@ -223,7 +203,7 @@ public sealed partial class SshTerminalPaneViewModel
         CancellationToken cancellationToken)
     {
         if (!CanCompleteInput || _completionDraft is not { } draft ||
-            !TryGetPathArgument(draft, out var prefix, out var directoriesOnly) ||
+            !PosixCommandCompletion.TryGetPathArgument(draft, out var prefix, out var directoriesOnly) ||
             (prefix.StartsWith('~') && !prefix.StartsWith("~/", StringComparison.Ordinal)))
         {
             return [];
@@ -280,7 +260,7 @@ public sealed partial class SshTerminalPaneViewModel
                 }
 
                 return new PosixCompletionCandidate(
-                    EscapePathSuffix(suffix) + trailer, entry.Name + trailer, string.Empty,
+                    PosixCommandCompletion.EscapePathSuffix(suffix) + trailer, entry.Name + trailer, string.Empty,
                     PosixCompletionKind.Path, string.Empty);
             })
             .Where(candidate => candidate.InsertText.Length > 0)
@@ -526,106 +506,13 @@ public sealed partial class SshTerminalPaneViewModel
         OnPropertyChanged(nameof(HeaderLocation));
     }
 
-    private static IReadOnlyList<PosixCompletionCandidate> GetCatalogCandidates(string preceding, string prefix)
-    {
-        var words = preceding.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (words.Length == 0)
-        {
-            return PosixCompletionCatalog.GetCommands(prefix);
-        }
-
-        var (command, subcommand) = GetCatalogContext(words);
-        var equals = prefix.IndexOf('=');
-        if (equals >= 0 && prefix.StartsWith('-'))
-        {
-            var name = prefix[..equals];
-            return PosixCompletionCatalog.GetOptionValues(command, name, prefix[(equals + 1)..], subcommand)
-                .Select(candidate => candidate with { InsertText = name + "=" + candidate.InsertText })
-                .ToArray();
-        }
-
-        if (prefix.StartsWith('-'))
-        {
-            return PosixCompletionCatalog.GetOptions(command, prefix, subcommand);
-        }
-
-        return subcommand is null ? PosixCompletionCatalog.GetSubcommands(command, prefix) : [];
-    }
-
     internal IReadOnlyList<PosixCompletionCandidate> GetCompletionChildren(
         PosixCompletionCandidate parent, out string completedText)
     {
         completedText = _completionDraft + parent.InsertText;
-        if (!CanCompleteInput || parent.Kind is PosixCompletionKind.Path or PosixCompletionKind.OptionValue)
-        {
-            return [];
-        }
-
-        var words = completedText.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (words.Length == 0 || (parent.Kind == PosixCompletionKind.Command && words.Length != 1))
-        {
-            return [];
-        }
-
-        var (command, subcommand) = GetCatalogContext(words);
-        IEnumerable<PosixCompletionCandidate> children;
-        var separator = " ";
-        if (parent.Kind == PosixCompletionKind.Option)
-        {
-            var option = words[^1];
-            children = PosixCompletionCatalog.GetOptionValues(command, option, "", subcommand);
-            if (option.StartsWith("--", StringComparison.Ordinal))
-            {
-                separator = "=";
-            }
-        }
-        else
-        {
-            children = PosixCompletionCatalog.GetOptions(command, "", subcommand);
-            if (subcommand is null)
-            {
-                children = PosixCompletionCatalog.GetSubcommands(command, "").Concat(children);
-            }
-        }
-
-        // Even on a nested page Tab appends to the real prompt, which still contains the original draft.
-        var suffix = parent.InsertText + separator;
-        return children.Select(child => child with { InsertText = suffix + child.InsertText }).ToArray();
-    }
-
-    private static (string Command, string? Subcommand) GetCatalogContext(string[] words)
-    {
-        var isCompose = words is ["docker", "compose", ..];
-        var command = isCompose ? "docker-compose" : words[0];
-        var index = isCompose ? 2 : 1;
-        var token = words.Length > index ? words[index] : null;
-        var subcommand = token is not null && !token.StartsWith('-') &&
-            PosixCompletionCatalog.GetSubcommands(command, token).Any(candidate => candidate.InsertText == token)
-                ? token
-                : null;
-        return (command, subcommand);
-    }
-
-    private static bool IsPublicHistory(string draft)
-    {
-        if (!draft.All(IsSimpleInputCharacter))
-        {
-            return false;
-        }
-
-        var words = draft.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var preceding = string.Empty;
-        foreach (var word in words)
-        {
-            if (!GetCatalogCandidates(preceding, word).Any(candidate => candidate.InsertText == word))
-            {
-                return false;
-            }
-
-            preceding += word + " ";
-        }
-
-        return words.Length != 0;
+        return CanCompleteInput && _completionDraft is { } draft
+            ? PosixCommandCompletion.GetChildren(draft, parent)
+            : [];
     }
 
     internal string? GetShellWorkingDirectory()
@@ -717,90 +604,6 @@ public sealed partial class SshTerminalPaneViewModel
 
         return false;
     }
-
-    private static bool TryGetPathArgument(string draft, out string prefix, out bool directoriesOnly)
-    {
-        prefix = string.Empty;
-        directoriesOnly = false;
-        if (!draft.Contains(' '))
-        {
-            return false;
-        }
-
-        var words = ReadPathArguments(draft, out prefix);
-        var index = words is ["sudo", ..] ? 1 : 0;
-        if (index >= words.Count || (prefix.StartsWith('-') && !words.Contains("--")))
-        {
-            return false;
-        }
-
-        var command = words[index];
-        if (command is "cd" or "pushd" or "mkdir" or "rmdir")
-        {
-            directoriesOnly = true;
-            return command is "mkdir" or "rmdir" || words.Skip(index + 1).All(word => word.StartsWith('-'));
-        }
-
-        return command switch
-        {
-            "chmod" or "chown" or "chgrp" or "grep" or "rg" =>
-                words.Skip(index + 1).Any(word => !word.StartsWith('-')),
-            "ls" or "tree" or "du" or "find" or
-            "cp" or "mv" or "rm" or "ln" or "touch" or "file" or "stat" or "diff" or "realpath" or "readlink" or
-            "cat" or "less" or "more" or "head" or "tail" or "wc" or "sort" or "uniq" or "tee" or
-            "vi" or "vim" or "nvim" or "nano" or "view" or "emacs" or "source" or "." => true,
-            _ => false,
-        };
-    }
-
-    // Decode only the single-quoted suffixes emitted by EscapePathSuffix, including embedded apostrophes.
-    private static List<string> ReadPathArguments(string draft, out string prefix)
-    {
-        var words = new List<string>();
-        var word = new StringBuilder();
-        for (var i = 0; i < draft.Length; i++)
-        {
-            if (draft[i] == '\'')
-            {
-                var end = draft.IndexOf('\'', i + 1);
-                if (end < 0)
-                {
-                    prefix = string.Empty;
-                    return [];
-                }
-
-                word.Append(draft, i + 1, end - i - 1);
-                i = end;
-            }
-            else if (draft[i] == '\\' && i + 1 < draft.Length && draft[i + 1] == '\'')
-            {
-                word.Append(draft[++i]);
-            }
-            else if (draft[i] == ' ')
-            {
-                if (word.Length > 0)
-                {
-                    words.Add(word.ToString());
-                    word.Clear();
-                }
-            }
-            else
-            {
-                word.Append(draft[i]);
-            }
-        }
-
-        prefix = word.ToString();
-        return words;
-    }
-
-    private static string EscapePathSuffix(string suffix) =>
-        suffix.All(character => IsSimpleInputCharacter(character) && character is not (' ' or '~'))
-            ? suffix
-            : "'" + suffix.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
-
-    private static bool IsSimpleInputCharacter(char character) =>
-        char.IsAsciiLetterOrDigit(character) || character is ' ' or '-' or '_' or '=' or '.' or '/' or '~';
 
     private readonly record struct PathDirectoryCache(
         Guid FilesId,

@@ -18,6 +18,9 @@ public interface ITerminalSession : IAsyncDisposable
     ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default);
 
     ValueTask ResizeAsync(int columns, int rows, CancellationToken cancellationToken = default);
+
+    ValueTask ResizeAsync(PtySize size, CancellationToken cancellationToken = default) =>
+        ResizeAsync((int)size.Columns, (int)size.Rows, cancellationToken);
 }
 
 public enum SerialControlLine

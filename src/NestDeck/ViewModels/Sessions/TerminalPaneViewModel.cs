@@ -67,6 +67,7 @@ public sealed partial class TerminalPaneViewModel : LocalizedObservableObject, I
         ArgumentNullException.ThrowIfNull(session);
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
+        ResetCommandCompletion();
         StopReads();
         _session = null;
         await WaitForPendingWritesAsync().ConfigureAwait(true);
@@ -81,8 +82,7 @@ public sealed partial class TerminalPaneViewModel : LocalizedObservableObject, I
         try
         {
             await session.ResizeAsync(
-                _terminalSize.Columns,
-                _terminalSize.Rows,
+                ToPtySize(_terminalSize),
                 cancellation.Token).ConfigureAwait(true);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -106,6 +106,7 @@ public sealed partial class TerminalPaneViewModel : LocalizedObservableObject, I
 
         StopReads();
         _session = null;
+        ResetCommandCompletion();
         OnPropertyChanged(nameof(IsConnected));
         OnPropertyChanged(nameof(CanSendInput));
         await WaitForPendingWritesAsync().ConfigureAwait(true);
@@ -120,13 +121,18 @@ public sealed partial class TerminalPaneViewModel : LocalizedObservableObject, I
 
         var columns = Math.Clamp(size.Columns, 1, 1000);
         var rows = Math.Clamp(size.Rows, 1, 1000);
-        if (_terminalSize.Columns == columns && _terminalSize.Rows == rows)
+        var next = new TerminalSize(
+            columns,
+            rows,
+            Math.Max(0, size.CellWidth),
+            Math.Max(0, size.CellHeight));
+        if (_terminalSize == next)
         {
             return;
         }
 
-        _terminalSize = new TerminalSize(columns, rows, size.CellWidth, size.CellHeight);
-        _terminal.Resize(size);
+        _terminalSize = next;
+        _terminal.Resize(next);
         PublishFrame(force: true);
 
         var session = _session;
@@ -281,6 +287,39 @@ public sealed partial class TerminalPaneViewModel : LocalizedObservableObject, I
         PublishFrame(force: true);
     }
 
+    internal void SelectWord(ViewportPoint point)
+    {
+        if (Snapshot is not { } frame || (uint)point.Row >= frame.Rows.Length)
+        {
+            return;
+        }
+
+        var row = frame.Rows[point.Row];
+        bool IsWordCell(int column) =>
+            (uint)column < row.Cells.Length &&
+            (TCell.Width(row.Cells[column]) == CellWidth.SpacerTail ||
+             !string.IsNullOrWhiteSpace(row.TextAt(column)));
+
+        if (!IsWordCell(point.Column))
+        {
+            ClearSelection();
+            return;
+        }
+
+        var left = point.Column;
+        var right = point.Column;
+        while (IsWordCell(left - 1))
+        {
+            left--;
+        }
+        while (IsWordCell(right + 1))
+        {
+            right++;
+        }
+
+        SelectText(new(left, point.Row), new(right, point.Row));
+    }
+
     internal void ScrollViewport(ViewportScroll scroll)
     {
         _terminal.ScrollViewport(scroll);
@@ -348,8 +387,7 @@ public sealed partial class TerminalPaneViewModel : LocalizedObservableObject, I
                 }
 
                 await session.ResizeAsync(
-                    _terminalSize.Columns,
-                    _terminalSize.Rows,
+                    ToPtySize(_terminalSize),
                     cancellationToken).ConfigureAwait(false);
             }
             finally
@@ -427,6 +465,8 @@ public sealed partial class TerminalPaneViewModel : LocalizedObservableObject, I
                 Volatile.Read(ref _disposed) == 0)
             {
                 _frames.Flush();
+                OnPropertyChanged(nameof(IsConnected));
+                OnPropertyChanged(nameof(CanSendInput));
                 Closed?.Invoke(this, exception);
             }
         }, DispatcherPriority.Background);
@@ -439,8 +479,17 @@ public sealed partial class TerminalPaneViewModel : LocalizedObservableObject, I
             return;
         }
 
-        _terminal.Write(data);
-        _frames.Request();
+        var previousRevision = CompletionRevision;
+        if (CommandCompletionEnabled)
+        {
+            WriteCommandCompletionOutput(data);
+            _frames.Request(force: CompletionRevision != previousRevision);
+        }
+        else
+        {
+            _terminal.Write(data);
+            _frames.Request();
+        }
     }
 
     private void PublishFrame(bool force)
@@ -474,6 +523,8 @@ public sealed partial class TerminalPaneViewModel : LocalizedObservableObject, I
             if (ReferenceEquals(session, _session) &&
                 Volatile.Read(ref _disposed) == 0)
             {
+                OnPropertyChanged(nameof(IsConnected));
+                OnPropertyChanged(nameof(CanSendInput));
                 Closed?.Invoke(this, exception);
             }
         }, DispatcherPriority.Background);
@@ -590,6 +641,13 @@ public sealed partial class TerminalPaneViewModel : LocalizedObservableObject, I
         return completion.Task;
     }
 
+    private static PtySize ToPtySize(TerminalSize size) =>
+        new(
+            (uint)size.Columns,
+            (uint)size.Rows,
+            (uint)Math.Max(0, size.Columns * size.CellWidth),
+            (uint)Math.Max(0, size.Rows * size.CellHeight));
+
     private sealed class PaneEffects(TerminalPaneViewModel owner) : ITerminalEffects
     {
         public void WriteToPty(ReadOnlySpan<byte> reply) => owner.QueueReply(reply);
@@ -604,6 +662,7 @@ public sealed partial class TerminalPaneViewModel : LocalizedObservableObject, I
 
         public void WorkingDirectoryChanged(string raw)
         {
+            owner.ObserveCommandWorkingDirectory();
         }
 
         public ClipboardWriteResult ClipboardWrite(
@@ -624,6 +683,7 @@ public sealed partial class TerminalPaneViewModel : LocalizedObservableObject, I
 
         public void SemanticPrompt(in SemanticPromptEvent e)
         {
+            owner.ObserveCommandPrompt(in e);
         }
 
         public void RenderHold(bool hold)
@@ -636,6 +696,7 @@ public sealed partial class TerminalPaneViewModel : LocalizedObservableObject, I
 
         public void FullReset()
         {
+            owner.ResetCommandCompletion();
         }
 
         public void UnknownOsc(ReadOnlySpan<byte> payload, bool truncated)

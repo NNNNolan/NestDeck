@@ -1,20 +1,133 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:res="using:NestDeck.Resources"
              xmlns:terminal="using:TKCode.Terminal.Avalonia"
              xmlns:vm="using:NestDeck.ViewModels.Sessions"
              x:Class="NestDeck.Views.Sessions.TerminalPaneView"
              x:DataType="vm:TerminalPaneViewModel"
              ClipToBounds="True">
-  <Border Background="{DynamicResource TerminalSurface}"
-          ClipToBounds="True">
-    <terminal:TerminalView x:Name="Terminal"
-                           Snapshot="{Binding Snapshot}"
-                           FontFamily="{DynamicResource TerminalFontFamily}"
-                           FontSize="{DynamicResource TerminalFontSize}"
-                           Padding="12"
-                           OpacityMask="White"
-                           CursorBlink="Never"
-                           TextBlink="False"
-                           UnfocusedCursorStyle="Hollow" />
-  </Border>
+  <UserControl.Styles>
+    <Style Selector="arc|Button.completion-row">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="Padding" Value="7,6,9,6" />
+      <Setter Property="MinHeight" Value="40" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="2,0,0,0" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Surface}" />
+    </Style>
+    <Style Selector="arc|Button.completion-row.active">
+      <Setter Property="Background" Value="{DynamicResource AccentWash}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="Border.completion-key">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="MinWidth" Value="17" />
+      <Setter Property="Padding" Value="4,2" />
+    </Style>
+    <Style Selector="Border.completion-key TextBlock">
+      <Setter Property="FontSize" Value="9" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="arc|Button.completion-row Border.completion-key">
+      <Setter Property="IsVisible" Value="False" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
+    </Style>
+    <Style Selector="arc|Button.completion-row TextBlock.accept">
+      <Setter Property="Text" Value="Enter" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentStrong}" />
+    </Style>
+    <Style Selector="arc|Button.completion-row.preview TextBlock.accept">
+      <Setter Property="Text" Value="Tab" />
+    </Style>
+    <Style Selector="arc|Button.completion-row.active Border.completion-key">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid ClipToBounds="True">
+    <Border Background="{DynamicResource TerminalSurface}"
+            ClipToBounds="True">
+      <terminal:TerminalView x:Name="Terminal"
+                             Snapshot="{Binding Snapshot}"
+                             FontFamily="{DynamicResource TerminalFontFamily}"
+                             FontSize="{DynamicResource TerminalFontSize}"
+                             Padding="12"
+                             OpacityMask="White"
+                             CursorBlink="Never"
+                             TextBlink="False"
+                             UnfocusedCursorStyle="Hollow" />
+    </Border>
+    <Border x:Name="CompletionPanel"
+            IsVisible="False"
+            ClipToBounds="True"
+            CornerRadius="9"
+            BorderBrush="{DynamicResource Line}"
+            BorderThickness="1"
+            HorizontalAlignment="Left"
+            VerticalAlignment="Top"
+            Background="{DynamicResource Surface}">
+      <Grid RowDefinitions="Auto,*">
+        <Grid Height="28"
+              Background="{DynamicResource SurfaceSubtle}"
+              ColumnDefinitions="Auto,Auto,*,Auto"
+              ColumnSpacing="5">
+          <arc:Button x:Name="CompletionBackButton"
+                      IsVisible="False"
+                      Focusable="False"
+                      Variant="Ghost"
+                      Size="Small"
+                      Width="20"
+                      Height="20"
+                      MinWidth="0"
+                      MinHeight="0"
+                      Padding="0"
+                      VerticalAlignment="Center"
+                      Click="OnCompletionBackClick">
+            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ArrowLeft}" Size="12" />
+          </arc:Button>
+          <arc:ArcGlyph Grid.Column="1"
+                        Margin="4,0,0,0"
+                        Data="{x:Static arc:ArcIcons.Terminal}"
+                        Size="12"
+                        Foreground="{DynamicResource Accent}" />
+          <TextBlock x:Name="CompletionBranchLabel"
+                     Grid.Column="2"
+                     FontSize="{DynamicResource UiFontSize10}"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource Muted}"
+                     TextTrimming="CharacterEllipsis"
+                     VerticalAlignment="Center" />
+          <StackPanel x:Name="CompletionKeys"
+                      Grid.Column="3"
+                      Orientation="Horizontal"
+                      VerticalAlignment="Center"
+                      Margin="0,0,9,0"
+                      Spacing="3">
+            <StackPanel.Styles>
+              <Style Selector="TextBlock">
+                <Setter Property="FontSize" Value="{DynamicResource UiFontSize10}" />
+                <Setter Property="Foreground" Value="{DynamicResource Subdued}" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+              </Style>
+            </StackPanel.Styles>
+            <Border Classes="completion-key"><TextBlock Text="↑" /></Border>
+            <Border Classes="completion-key"><TextBlock Text="↓" /></Border>
+            <TextBlock Text="{res:Loc Key=SshSuggestSelect}" />
+            <Border Classes="completion-key"><TextBlock Text="Tab" /></Border>
+            <TextBlock Text="{res:Loc Key=SshSuggestComplete}" />
+          </StackPanel>
+        </Grid>
+        <ScrollViewer x:Name="CompletionScrollViewer"
+                      Grid.Row="1">
+          <StackPanel x:Name="CompletionRows"
+                      Background="{DynamicResource Hairline}"
+                      Spacing="1" />
+        </ScrollViewer>
+      </Grid>
+    </Border>
+  </Grid>
 </UserControl>
